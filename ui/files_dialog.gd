@@ -17,7 +17,7 @@ var _report: Label
 var _close_button: Button
 
 const SOURCE_TITLES: Dictionary = {
-	"res": "Встроенные шаблоны · res://data/rooms",
+	"res": "Встроенные комнаты · res://data/rooms",
 	"user": "Сохранённые комнаты · user://rooms",
 	"backup": "Автосейвы · user://backups",
 }

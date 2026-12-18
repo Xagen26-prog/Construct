@@ -1,6 +1,6 @@
 class_name MetaCommand
 extends EditorCommand
-## Изменение метаданных комнаты: room_type, biome, name, id.
+## Изменение метаданных комнаты: room_type, name, id.
 
 var room: RoomData
 var field: String

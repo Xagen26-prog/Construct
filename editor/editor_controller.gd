@@ -155,13 +155,6 @@ func set_room_type(room_type: String) -> bool:
 	return _execute(command, false)
 
 
-func set_biome(biome_id: String) -> bool:
-	if not GamePalette.is_valid_biome(biome_id) or room.biome == biome_id:
-		return false
-	_flush_preview()
-	var command: MetaCommand = MetaCommand.new(room, "biome", room.biome, biome_id, "Биом")
-	return _execute(command, false)
-
 
 func set_room_size(new_width: int, new_height: int) -> bool:
 	## Меняет ширину и высоту комнаты одной командой (Undo возвращает клетки).

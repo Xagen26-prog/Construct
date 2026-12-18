@@ -13,7 +13,6 @@ const LAYER_TOP_ORDER: Array = ["objects", "terrain", "back"]
 var id: String = ""
 var name: String = "Комната"
 var room_type: String = "combat"
-var biome: String = GamePalette.DEFAULT_BIOME
 var width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 var height: int = GameConfig.DEFAULT_ROOM_SIZE.y
 var layers: Dictionary = {}
@@ -22,11 +21,10 @@ var layers: Dictionary = {}
 var fx_markers: Dictionary = {}
 
 
-func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat", p_biome: String = GamePalette.DEFAULT_BIOME) -> void:
+func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") -> void:
 	width = p_width if p_width > 0 else GameConfig.DEFAULT_ROOM_SIZE.x
 	height = p_height if p_height > 0 else GameConfig.DEFAULT_ROOM_SIZE.y
 	room_type = p_room_type if GameConfig.is_valid_room_type(p_room_type) else "combat"
-	biome = p_biome if GamePalette.is_valid_biome(p_biome) else GamePalette.DEFAULT_BIOME
 	for layer_name in GameConfig.LAYERS:
 		layers[layer_name] = {}
 
@@ -205,13 +203,11 @@ func get_meta_value(field: String) -> Variant:
 			return name
 		"room_type":
 			return room_type
-		"biome":
-			return biome
 	return null
 
 
 func set_meta_value(field: String, value: Variant) -> bool:
-	## Редактируемые метаданные: id, name, room_type, biome.
+	## Редактируемые метаданные: id, name, room_type.
 	match field:
 		"id":
 			id = str(value)
@@ -224,11 +220,6 @@ func set_meta_value(field: String, value: Variant) -> bool:
 				return false
 			room_type = str(value)
 			return true
-		"biome":
-			if not GamePalette.is_valid_biome(str(value)):
-				return false
-			biome = str(value)
-			return true
 	return false
 
 
@@ -238,7 +229,7 @@ func set_meta_value(field: String, value: Variant) -> bool:
 
 func clone() -> RoomData:
 	## Глубокая копия без обращения к файлам. Свойства уже нормализованы.
-	var copy: RoomData = RoomData.new(width, height, room_type, biome)
+	var copy: RoomData = RoomData.new(width, height, room_type)
 	copy.id = id
 	copy.name = name
 	for cell in fx_markers.keys():
@@ -283,7 +274,6 @@ func to_dict() -> Dictionary:
 		"id": id,
 		"name": name,
 		"room_type": room_type,
-		"biome": biome,
 		"size": [width, height],
 		"connectors": connectors_out,
 		"spawn": spawn_out,
@@ -339,12 +329,8 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 	if not GameConfig.is_valid_room_type(room_type):
 		errors.append("Неизвестный тип комнаты «%s» — взят combat." % room_type)
 		room_type = "combat"
-	var biome: String = str(meta.get("biome", GamePalette.DEFAULT_BIOME))
-	if not GamePalette.is_valid_biome(biome):
-		warnings.append("Неизвестный биом «%s» — взят %s." % [biome, GamePalette.DEFAULT_BIOME])
-		biome = GamePalette.DEFAULT_BIOME
-
-	var room: RoomData = RoomData.new(w, h, room_type, biome)
+	# Поле meta.biome из старых комнат безопасно игнорируется.
+	var room: RoomData = RoomData.new(w, h, room_type)
 	room.id = str(meta.get("id", ""))
 	room.name = str(meta.get("name", "Комната"))
 

@@ -350,16 +350,9 @@ func _connect_signals() -> void:
 
 
 func _load_initial_room() -> void:
-	var result: Dictionary = SaveSystem.load_room("res://data/rooms/start.json")
-	var room: Variant = result.get("room", null)
-	if bool(result.get("ok", false)) and room is RoomData:
-		controller.replace_room(room)
-		_status_text = ""
-	else:
-		var blank: RoomData = RoomData.new(GameConfig.DEFAULT_ROOM_SIZE.x, GameConfig.DEFAULT_ROOM_SIZE.y, "start", GamePalette.DEFAULT_BIOME)
-		controller.replace_room(blank)
-		var messages: Array = result.get("errors", [])
-		_status_text = "Стартовый шаблон не загружен: %s" % ("; ".join(messages) if not messages.is_empty() else "неизвестная ошибка")
+	var blank: RoomData = RoomData.new(GameConfig.DEFAULT_ROOM_SIZE.x, GameConfig.DEFAULT_ROOM_SIZE.y, "start")
+	controller.replace_room(blank)
+	_status_text = ""
 	_update_test_button()
 	_refresh_info()
 
@@ -647,8 +640,8 @@ func _refresh_info() -> void:
 	else:
 		parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
 		parts.append(Registry.title_of(controller.active_item_id))
-		parts.append("%s, %dx%d, %s" % [
-			GameConfig.room_type_title(room.room_type), room.width, room.height, GamePalette.biome_title(room.biome),
+		parts.append("%s, %dx%d" % [
+			GameConfig.room_type_title(room.room_type), room.width, room.height,
 		])
 		if _status_text != "":
 			parts.append(_status_text)
@@ -890,10 +883,9 @@ func _on_run_next_pressed() -> void:
 func _make_blank_run_room(room_type: String = "combat") -> RoomData:
 	## Новая пустая комната без деталей. Размер берётся из настроек забега.
 	var plan_options: Dictionary = _pending_plan.get("options", {})
-	var biome: String = str(plan_options.get("biome", GamePalette.DEFAULT_BIOME))
 	var width: int = clampi(int(plan_options.get("room_width", GameConfig.DEFAULT_ROOM_SIZE.x)), GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x)
 	var height: int = clampi(int(plan_options.get("room_height", GameConfig.DEFAULT_ROOM_SIZE.y)), GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y)
-	var room: RoomData = RoomData.new(width, height, room_type, biome)
+	var room: RoomData = RoomData.new(width, height, room_type)
 	room.name = GameConfig.room_type_title(room_type)
 	return room
 

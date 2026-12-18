@@ -23,7 +23,6 @@ const LENGTH_MIN: int = 1
 const LENGTH_MAX: int = 100
 const DEFAULT_OPTIONS: Dictionary = {
 	"seed": "1",
-	"biome": "cave",
 	"difficulty": "normal",
 	"length": 7,
 	"room_width": 16,
@@ -90,9 +89,6 @@ static func normalize_options(raw: Dictionary) -> Dictionary:
 	var seed_text: String = str(raw.get("seed", DEFAULT_OPTIONS["seed"])).strip_edges()
 	if seed_text == "":
 		seed_text = str(DEFAULT_OPTIONS["seed"])
-	var biome: String = str(raw.get("biome", GamePalette.DEFAULT_BIOME))
-	if not GamePalette.is_valid_biome(biome):
-		biome = GamePalette.DEFAULT_BIOME
 	var difficulty: String = str(raw.get("difficulty", "normal"))
 	if not DIFFICULTY_ORDER.has(difficulty):
 		difficulty = "normal"
@@ -101,7 +97,6 @@ static func normalize_options(raw: Dictionary) -> Dictionary:
 	var room_height: int = clampi(int(raw.get("room_height", int(DEFAULT_OPTIONS["room_height"]))), GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y)
 	return {
 		"seed": seed_text,
-		"biome": biome,
 		"difficulty": difficulty,
 		"length": length_value,
 		"room_width": room_width,
@@ -155,7 +150,6 @@ static func generate(raw_options: Dictionary, templates_by_type: Dictionary) -> 
 		var room: RoomData = _choose_orientation(template, rng)
 		room = resize_room(room, int(options["room_width"]), int(options["room_height"]))
 		room.room_type = room_type
-		room.biome = str(options["biome"])
 		room.id = "run_%d_%02d" % [seed_value, index]
 		if room.name.strip_edges() == "":
 			room.name = GameConfig.room_type_title(room_type)
@@ -240,7 +234,7 @@ static func resize_room(room: RoomData, new_width: int, new_height: int) -> Room
 		return room
 	var old_width: int = room.width
 	var old_height: int = room.height
-	var result: RoomData = RoomData.new(target_width, target_height, room.room_type, room.biome)
+	var result: RoomData = RoomData.new(target_width, target_height, room.room_type)
 	result.id = room.id
 	result.name = room.name
 	var dx_span: float = float(maxi(target_width - 1, 1))
@@ -346,7 +340,7 @@ static func _prune_resize_entry_objects(room: RoomData) -> void:
 static func mirror_room(room: RoomData) -> RoomData:
 	## Зеркальная копия по горизонтали: клетки x → width - 1 - x,
 	## door_left ↔ door_right, направление патруля меняется на противоположное.
-	var result: RoomData = RoomData.new(room.width, room.height, room.room_type, room.biome)
+	var result: RoomData = RoomData.new(room.width, room.height, room.room_type)
 	result.id = room.id
 	result.name = room.name
 	for layer_name in GameConfig.LAYERS:

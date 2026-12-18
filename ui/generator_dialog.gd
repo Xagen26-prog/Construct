@@ -204,7 +204,6 @@ func _on_generate_pressed() -> void:
 		return
 	var options: Dictionary = {
 		"seed": seed_text,
-		"biome": GamePalette.DEFAULT_BIOME,
 		"difficulty": str(RunGenerator.DIFFICULTY_ORDER[clampi(_difficulty_option.selected, 0, RunGenerator.DIFFICULTY_ORDER.size() - 1)]),
 		"length": length_value,
 		"room_width": room_size.x,

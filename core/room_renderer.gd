@@ -53,8 +53,8 @@ static func world_size(room: RoomData) -> Vector2:
 	return Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE))
 
 
-static func biome_colors(room: RoomData) -> Dictionary:
-	return GamePalette.biome_colors(room.biome)
+static func background_colors() -> Dictionary:
+	return GamePalette.room_colors()
 
 
 static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") -> int:
@@ -83,7 +83,7 @@ static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") ->
 
 
 static func draw_background(canvas: CanvasItem, room: RoomData) -> void:
-	var colors: Dictionary = biome_colors(room)
+	var colors: Dictionary = background_colors()
 	var cell: float = float(GameConfig.CELL_SIZE)
 	var size: Vector2 = world_size(room)
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), colors["bg"])
@@ -121,7 +121,7 @@ static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> 
 
 
 static func draw_terrain(canvas: CanvasItem, room: RoomData) -> void:
-	var colors: Dictionary = biome_colors(room)
+	var colors: Dictionary = background_colors()
 	for row in room.get_ordered_entries(GameConfig.LAYER_TERRAIN):
 		var cell: Vector2i = row.cell
 		var item_id: String = str(row.entry.id)

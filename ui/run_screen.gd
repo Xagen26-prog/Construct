@@ -176,7 +176,6 @@ func setup(payload: Dictionary) -> void:
 		_rooms = [_single_source.clone()]
 		_options = {
 			"seed": "",
-			"biome": _single_source.biome,
 			"difficulty": "normal",
 			"length": 1,
 			"double_jump": true,

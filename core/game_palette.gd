@@ -1,6 +1,6 @@
 class_name GamePalette
 extends RefCounted
-## Палитра интерфейса и цвета биомов.
+## Палитра интерфейса и цвета фона комнаты.
 ## Используется рендерером комнаты, HUD и UI-темой (этап 2).
 
 # --- Интерфейс ---
@@ -22,49 +22,16 @@ const GOLD := Color("#fbbf24")
 const RELIC := Color("#c084fc")
 const SCRIM := Color(0.02, 0.04, 0.08, 0.78)
 
-# --- Биомы ---
-## bg — фон комнаты, band — полоса фона, floor — подмес к цвету тайлов,
-## tint — акцент биома, fog — дальний план.
-const BIOMES: Dictionary = {
-	"forest": {
-		"title": "Лес",
-		"bg": Color("#0f1b17"),
-		"band": Color("#13251c"),
-		"floor": Color("#28412f"),
-		"tint": Color("#4ade80"),
-		"fog": Color("#1c3a2b"),
-	},
-	"cave": {
-		"title": "Пещера",
-		"bg": Color("#101425"),
-		"band": Color("#161b33"),
-		"floor": Color("#2b3153"),
-		"tint": Color("#60a5fa"),
-		"fog": Color("#1b2242"),
-	},
-	"foundry": {
-		"title": "Завод",
-		"bg": Color("#1b1310"),
-		"band": Color("#271914"),
-		"floor": Color("#3a2a25"),
-		"tint": Color("#fb923c"),
-		"fog": Color("#38231b"),
-	},
-}
-const BIOME_ORDER: Array = ["forest", "cave", "foundry"]
-const DEFAULT_BIOME: String = "cave"
+# --- Фон комнаты ---
+## bg — фон комнаты, band — полоса фона, floor — подмес к цвету тайлов, fog — дальний план.
+const ROOM_BG := Color("#101425")
+const ROOM_BAND := Color("#161b33")
+const ROOM_FLOOR := Color("#2b3153")
+const ROOM_FOG := Color("#1b2242")
 
 
-static func is_valid_biome(biome: String) -> bool:
-	return BIOMES.has(biome)
-
-
-static func biome_title(biome: String) -> String:
-	return str(BIOMES.get(biome, {}).get("title", biome))
-
-
-static func biome_colors(biome: String) -> Dictionary:
-	return BIOMES.get(biome, BIOMES[DEFAULT_BIOME])
+static func room_colors() -> Dictionary:
+	return {"bg": ROOM_BG, "band": ROOM_BAND, "floor": ROOM_FLOOR, "fog": ROOM_FOG}
 
 
 static func with_alpha(color: Color, alpha: float) -> Color:

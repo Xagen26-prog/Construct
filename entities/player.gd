@@ -135,6 +135,7 @@ func _physics_process(delta: float) -> void:
 	var in_water: bool = bool(env.get("water", false))
 	var in_lava: bool = bool(env.get("lava", false))
 	var in_acid: bool = bool(env.get("acid", false))
+	var in_liquid: bool = in_water or in_lava or in_acid
 	var on_ground: bool = is_on_floor()
 	var on_mud: bool = on_ground and bool(env.get("mud", false))
 	var on_ice: bool = on_ground and bool(env.get("ice", false))
@@ -164,7 +165,8 @@ func _physics_process(delta: float) -> void:
 	var jump_held: bool = _input_enabled and Input.is_action_pressed("jump")
 
 	# Койот-тайм и запас воздушных прыжков обновляются, пока игрок на опоре.
-	if is_on_floor():
+	# В жидкости игрок плавает: прыжки не расходуются и можно плыть вверх.
+	if is_on_floor() or in_liquid:
 		_coyote_left = GameConfig.COYOTE_TIME
 		_air_jumps_left = 1 if double_jump_enabled else 0
 
@@ -190,13 +192,20 @@ func _physics_process(delta: float) -> void:
 		if facing != previous_facing:
 			queue_redraw()
 
-		# Буфер прыжка: сначала прыжок с земли/койот-тайма, затем воздушный.
+		# Буфер прыжка: в жидкости — плавание без ограничения, иначе земля/койот-тайм/воздушный.
 		if _jump_buffer_left > 0.0:
-			if _coyote_left > 0.0:
+			if in_liquid:
+				_perform_jump(jump_impulse, false, false)
+			elif _coyote_left > 0.0:
 				_perform_jump(jump_impulse, false)
 			elif _air_jumps_left > 0:
 				_air_jumps_left -= 1
 				_perform_jump(jump_impulse * GameConfig.DOUBLE_JUMP_FACTOR, true)
+		# Удержание прыжка в жидкости — непрерывное всплытие.
+		if in_liquid and jump_held and velocity.y > -jump_impulse * 0.55:
+			velocity.y = -jump_impulse
+			_jump_cut_done = false
+			_coyote_left = 0.0
 
 		# Переменная высота: отпускание кнопки один раз режет скорость подъёма.
 		if not jump_held and not _jump_cut_done and velocity.y < 0.0:
@@ -257,13 +266,13 @@ func _tick_timers(delta: float) -> void:
 		modulate.a = 1.0
 
 
-func _perform_jump(impulse: float, is_air_jump: bool) -> void:
+func _perform_jump(impulse: float, is_air_jump: bool, spawn_fx: bool = true) -> void:
 	velocity.y = -impulse
 	_jump_buffer_left = 0.0
 	_coyote_left = 0.0
 	_jump_cut_done = false
 	_dash_left = 0.0
-	if not is_air_jump:
+	if not is_air_jump and spawn_fx:
 		_ctx_call("on_player_jump", [position])
 	jumped.emit(is_air_jump)
 
