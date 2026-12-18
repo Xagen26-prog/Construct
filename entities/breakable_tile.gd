@@ -58,10 +58,14 @@ func take_hit(amount: int) -> void:
 		return
 	hp -= amount
 	if hp > 0:
+		if ctx != null and ctx.has_method("fx_play"):
+			ctx.fx_play("breakable_hit", position)
 		queue_redraw()
 		return
 	_broken = true
-	if ctx != null and ctx.has_method("fx_burst"):
+	if ctx != null and ctx.has_method("fx_play"):
+		ctx.fx_play("breakable_break", position)
+	elif ctx != null and ctx.has_method("fx_burst"):
 		ctx.fx_burst(position, Color("#d6a45f"), 10)
 	if ctx != null and ctx.has_method("on_breakable_broken"):
 		ctx.on_breakable_broken(position)

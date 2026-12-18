@@ -35,6 +35,7 @@ var load_button: Button
 var undo_button: Button
 var redo_button: Button
 var grid_button: Button
+var fx_button: Button
 var generator_button: Button
 var room_size_button: Button
 var room_type_option: OptionButton
@@ -254,6 +255,11 @@ func _build_topbar() -> void:
 	grid_button.button_pressed = true
 	grid_button.toggled.connect(_set_grid_enabled)
 	row1.add_child(grid_button)
+	fx_button = UiKit.button("Эффекты: вкл", false, 48, 142)
+	fx_button.toggle_mode = true
+	fx_button.button_pressed = true
+	fx_button.toggled.connect(_set_fx_preview_enabled)
+	row1.add_child(fx_button)
 	generator_button = UiKit.button("Забег", false, 48, 96, false, true)
 	generator_button.pressed.connect(_open_generator_dialog)
 	row1.add_child(generator_button)
@@ -511,6 +517,15 @@ func _set_grid_enabled(enabled: bool) -> void:
 	if grid_button != null:
 		grid_button.set_pressed_no_signal(enabled)
 		grid_button.text = "Сетка: вкл" if enabled else "Сетка: выкл"
+
+
+func _set_fx_preview_enabled(enabled: bool) -> void:
+	if canvas == null:
+		return
+	canvas.set_fx_preview_enabled(enabled)
+	if fx_button != null:
+		fx_button.set_pressed_no_signal(enabled)
+		fx_button.text = "Эффекты: вкл" if enabled else "Эффекты: выкл"
 
 
 func _on_tool_button_pressed(tool_id: String) -> void:

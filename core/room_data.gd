@@ -17,6 +17,9 @@ var biome: String = GamePalette.DEFAULT_BIOME
 var width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 var height: int = GameConfig.DEFAULT_ROOM_SIZE.y
 var layers: Dictionary = {}
+## Акцентные эффекты-эмиттеры: Vector2i -> fx_id из FxRegistry (не больше лимита).
+## В JSON пишутся только если есть, старые комнаты без поля грузятся как обычно.
+var fx_markers: Dictionary = {}
 
 
 func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat", p_biome: String = GamePalette.DEFAULT_BIOME) -> void:
@@ -238,6 +241,8 @@ func clone() -> RoomData:
 	var copy: RoomData = RoomData.new(width, height, room_type, biome)
 	copy.id = id
 	copy.name = name
+	for cell in fx_markers.keys():
+		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
 		var source: Dictionary = layers.get(layer_name, {})
 		var target: Dictionary = copy.layers[layer_name]
@@ -274,17 +279,25 @@ func to_dict() -> Dictionary:
 				"props": entry.get("props", {}).duplicate(true),
 			}
 		layers_out[layer_name] = layer_out
+	var meta_out: Dictionary = {
+		"id": id,
+		"name": name,
+		"room_type": room_type,
+		"biome": biome,
+		"size": [width, height],
+		"connectors": connectors_out,
+		"spawn": spawn_out,
+	}
+	if not fx_markers.is_empty():
+		var fx_out: Array = []
+		var sorted_cells: Array = fx_markers.keys()
+		sorted_cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+		for cell in sorted_cells:
+			fx_out.append({"x": cell.x, "y": cell.y, "fx_id": str(fx_markers[cell])})
+		meta_out["fx_markers"] = fx_out
 	return {
 		"version": SCHEMA_VERSION,
-		"meta": {
-			"id": id,
-			"name": name,
-			"room_type": room_type,
-			"biome": biome,
-			"size": [width, height],
-			"connectors": connectors_out,
-			"spawn": spawn_out,
-		},
+		"meta": meta_out,
 		"layers": layers_out,
 	}
 
@@ -334,6 +347,36 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 	var room: RoomData = RoomData.new(w, h, room_type, biome)
 	room.id = str(meta.get("id", ""))
 	room.name = str(meta.get("name", "Комната"))
+
+	# Акцентные эффекты: опциональное поле meta.fx_markers. Старые JSON без него
+	# загружаются без предупреждений, неизвестный fx_id безопасно пропускается.
+	if meta.has("fx_markers"):
+		var fx_raw: Variant = meta.get("fx_markers", null)
+		if fx_raw is Array:
+			for raw_marker in fx_raw:
+				if not (raw_marker is Dictionary):
+					warnings.append("meta.fx_markers: запись не является объектом — пропущена.")
+					continue
+				var raw_x: Variant = raw_marker.get("x", null)
+				var raw_y: Variant = raw_marker.get("y", null)
+				if not (typeof(raw_x) == TYPE_INT or typeof(raw_x) == TYPE_FLOAT) or not (typeof(raw_y) == TYPE_INT or typeof(raw_y) == TYPE_FLOAT):
+					warnings.append("meta.fx_markers: неверные координаты — запись пропущена.")
+					continue
+				var fx_cell: Vector2i = Vector2i(int(round(float(raw_x))), int(round(float(raw_y))))
+				if not room.in_bounds(fx_cell):
+					warnings.append("meta.fx_markers: клетка (%d, %d) вне комнаты — пропущена." % [fx_cell.x, fx_cell.y])
+					continue
+				var fx_id: String = str(raw_marker.get("fx_id", ""))
+				if not FxRegistry.is_valid_accent(fx_id):
+					warnings.append("meta.fx_markers: неизвестный акцентный эффект «%s» в клетке (%d, %d) — пропущен." % [fx_id, fx_cell.x, fx_cell.y])
+					FxRegistry.warn_unknown(fx_id, "RoomData.from_dict")
+					continue
+				if room.fx_markers.size() >= FxRegistry.MAX_ACCENTS_PER_ROOM:
+					warnings.append("meta.fx_markers: превышен лимит %d эффектов — лишние пропущены." % FxRegistry.MAX_ACCENTS_PER_ROOM)
+					break
+				room.fx_markers[fx_cell] = fx_id
+		else:
+			warnings.append("meta.fx_markers должен быть массивом — пропущен.")
 
 	var layers_raw: Variant = root.get("layers", null)
 	if not (layers_raw is Dictionary):

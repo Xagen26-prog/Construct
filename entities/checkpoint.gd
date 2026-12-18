@@ -31,7 +31,9 @@ func _on_body_entered(body: Node) -> void:
 		return
 	activated = true
 	queue_redraw()
-	if ctx != null and ctx.has_method("fx_burst"):
+	if ctx != null and ctx.has_method("fx_play"):
+		ctx.fx_play("checkpoint_lit", position + Vector2(0.0, -8.0))
+	elif ctx != null and ctx.has_method("fx_burst"):
 		ctx.fx_burst(position + Vector2(0.0, -8.0), Color("#fb923c"), 10)
 	if ctx != null and ctx.has_method("on_checkpoint"):
 		ctx.on_checkpoint(position)

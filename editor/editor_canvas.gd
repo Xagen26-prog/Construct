@@ -16,8 +16,10 @@ const PINCH_ZOOM_FACTOR: float = 1.0
 
 var controller: EditorController = null
 var show_grid: bool = true
+var fx_preview_enabled: bool = true
 var zoom: float = 1.0
 var pan: Vector2 = Vector2.ZERO
+var _fx_time: float = 0.0
 
 var _hover_cell: Vector2i = INVALID_CELL
 var _pointer_down: bool = false
@@ -44,6 +46,7 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(160.0, 160.0)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	set_process(true)
 	if not resized.is_connected(_on_resized):
 		resized.connect(_on_resized)
 	if not mouse_exited.is_connected(_on_mouse_exited):
@@ -120,6 +123,23 @@ func set_show_grid(enabled: bool) -> void:
 	queue_redraw()
 
 
+func set_fx_preview_enabled(enabled: bool) -> void:
+	fx_preview_enabled = enabled
+	if not enabled:
+		_fx_time = 0.0
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	## Анимация маркеров — только когда есть акценты и включён предпросмотр.
+	if not fx_preview_enabled or controller == null or controller.room == null:
+		return
+	if controller.room.fx_markers.is_empty():
+		return
+	_fx_time = fmod(_fx_time + delta, 100.0)
+	queue_redraw()
+
+
 # ---------------------------------------------------------------------------
 # Отрисовка
 # ---------------------------------------------------------------------------
@@ -156,6 +176,8 @@ func _draw_overlays(room: RoomData) -> void:
 	if hover_valid:
 		var hover_rect: Rect2 = GameConfig.cell_rect(_hover_cell)
 		draw_rect(hover_rect, Color(1.0, 1.0, 1.0, 0.35), false, maxf(1.0, 1.2 * px))
+
+	_draw_fx_accents(room, px)
 
 	var tool: String = controller.tool
 	if tool == "hand":
@@ -198,6 +220,43 @@ func _draw_overlays(room: RoomData) -> void:
 				if target_cell != controller.selected_cell:
 					ItemVisuals.draw_entry(self, entry, GameConfig.cell_to_center(target_cell), 0.62)
 				draw_rect(GameConfig.cell_rect(target_cell).grow(1.0), GamePalette.ACCENT, false, 2.5 * px)
+
+
+func _draw_fx_accents(room: RoomData, px: float) -> void:
+	## Маркеры-эмиттеры: при включённом предпросмотре лёгкая анимация,
+	## при выключенном — только тусклая точка, чтобы маркер не терялся.
+	if room.fx_markers.is_empty():
+		return
+	for cell in room.fx_markers.keys():
+		if not room.in_bounds(cell):
+			continue
+		var fx_id: String = str(room.fx_markers[cell])
+		var preset: Dictionary = FxRegistry.get_preset(fx_id)
+		if preset.is_empty():
+			continue
+		var center: Vector2 = GameConfig.cell_to_center(cell)
+		var colors: Array = preset.get("colors", ["#ffffff"])
+		var color: Color = Color(str(colors[0]))
+		if not fx_preview_enabled:
+			draw_arc(center, 7.0, 0.0, TAU, 16, Color(color.r, color.g, color.b, 0.55), 2.0 * px)
+			draw_circle(center, 2.5, Color(color.r, color.g, color.b, 0.65))
+			continue
+		var pulse: float = 0.5 + 0.5 * sin(_fx_time * 4.0 + float(cell.x + cell.y))
+		draw_circle(center, 12.0 + pulse * 3.0, Color(color.r, color.g, color.b, 0.14))
+		for index in range(3):
+			var phase: float = fmod(_fx_time * 1.3 + float(index) * 0.33, 1.0)
+			var rise: float = phase * 24.0
+			var drift: float = sin((_fx_time + float(index)) * 3.0) * 5.0
+			var p: Vector2 = center + Vector2(drift, -rise)
+			var alpha: float = (1.0 - phase) * 0.9
+			if str(preset.get("shape", "spark")) == "puff":
+				draw_circle(p, 2.2 + phase * 2.4, Color(color.r, color.g, color.b, alpha * 0.6))
+			else:
+				draw_rect(Rect2(p - Vector2(1.6, 1.6), Vector2(3.2, 3.2)), Color(color.r, color.g, color.b, alpha))
+		if fx_id == "accent_torch":
+			draw_colored_polygon(PackedVector2Array([center + Vector2(0.0, -18.0), center + Vector2(6.0, -3.0), center + Vector2(0.0, 4.0), center + Vector2(-6.0, -3.0)]), Color("#fde047", 0.85))
+		elif fx_id == "accent_sparks":
+			draw_arc(center, 8.0, 0.0, TAU, 16, Color(color.r, color.g, color.b, 0.7), 2.0 * px)
 
 
 # ---------------------------------------------------------------------------

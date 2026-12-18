@@ -122,9 +122,13 @@ func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO) -> void:
 	_flash_left = 0.12
 	modulate = Color(1.0, 0.65, 0.65)
 	if hp > 0:
+		if ctx != null and ctx.has_method("fx_play"):
+			ctx.fx_play("enemy_hit", position)
 		queue_redraw()
 		return
-	if ctx != null and ctx.has_method("fx_burst"):
+	if ctx != null and ctx.has_method("fx_play"):
+		ctx.fx_play("enemy_death", position)
+	elif ctx != null and ctx.has_method("fx_burst"):
 		ctx.fx_burst(position, Color("#fb7185"), 10)
 	if ctx != null and ctx.has_method("on_enemy_killed"):
 		ctx.on_enemy_killed(position)

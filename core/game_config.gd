@@ -79,6 +79,13 @@ const MUD_ACCEL_FACTOR: float = 0.6
 const ICE_FRICTION: float = 90.0
 const ICE_ACCELERATION: float = 320.0
 
+# --- Визуальные эффекты ---
+## Короткий hitstop и лёгкий толчок экрана при уроне/разрушении.
+const FX_HITSTOP_SCALE: float = 0.05
+const FX_HITSTOP_TIME: float = 0.05
+const FX_SHAKE_WEAK: float = 4.0
+const FX_SHAKE_STRONG: float = 7.0
+
 # --- Рывок и урон ---
 const DASH_SPEED: float = 620.0
 const DASH_TIME: float = 0.14

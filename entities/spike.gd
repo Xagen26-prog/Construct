@@ -34,6 +34,8 @@ func _on_body_entered(body: Node) -> void:
 		return
 	var player: Player = body
 	var run_ctx: Node = ctx if ctx != null else player.ctx
+	if run_ctx != null and run_ctx.has_method("fx_play"):
+		run_ctx.fx_play("spike_hit", position + Vector2(0.0, 14.0))
 	if run_ctx != null and run_ctx.has_method("on_player_hit"):
 		run_ctx.on_player_hit(damage, position)
 	else:

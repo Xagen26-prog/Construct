@@ -103,6 +103,7 @@ func _rebuild() -> void:
 	var meta: Label = UiKit.label("%s · клетка (%d, %d)" % [layer_title, cell.x, cell.y], 13, GamePalette.TEXT_MUTED, true)
 	_content.add_child(meta)
 	_content.add_child(UiKit.separator())
+	_build_accent_row(cell)
 
 	var props: Array = item.get("props", [])
 	if props.is_empty():
@@ -112,6 +113,43 @@ func _rebuild() -> void:
 	for schema in props:
 		if schema is Dictionary:
 			_build_prop_row(schema, values.get(str(schema.get("key", "")), schema.get("default")))
+
+
+func _build_accent_row(cell: Vector2i) -> void:
+	## Компактный выбор акцентного эффекта-эмиттера для выбранной клетки.
+	## Хранится в метаданных комнаты, в клетки слоёв и JSON-карты не пишется.
+	if controller == null or controller.room == null:
+		return
+	_content.add_child(UiKit.label("Акцентный эффект", 13, GamePalette.TEXT_MUTED, true))
+	var option: OptionButton = OptionButton.new()
+	option.custom_minimum_size = Vector2(0.0, 48.0)
+	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	option.focus_mode = Control.FOCUS_NONE
+	option.add_item("Нет")
+	var ids: Array = [""]
+	for fx_id in FxRegistry.accent_presets():
+		var preset: Dictionary = FxRegistry.get_preset(str(fx_id))
+		option.add_item(str(preset.get("title", fx_id)))
+		ids.append(str(fx_id))
+	var current: String = str(controller.room.fx_markers.get(cell, ""))
+	var selected_index: int = maxi(ids.find(current), 0)
+	if option.item_count > 0:
+		option.select(selected_index)
+	if ids.size() <= 1:
+		option.disabled = true
+	option.item_selected.connect(_on_accent_selected.bind(cell))
+	_content.add_child(option)
+
+
+func _on_accent_selected(index: int, cell: Vector2i) -> void:
+	if controller == null:
+		return
+	var ids: Array = [""]
+	for fx_id in FxRegistry.accent_presets():
+		ids.append(str(fx_id))
+	if index < 0 or index >= ids.size():
+		return
+	controller.set_accent_fx(cell, str(ids[index]))
 
 
 func _build_prop_row(schema: Dictionary, value: Variant) -> void:

@@ -10,6 +10,7 @@ var old_height: int
 var new_width: int
 var new_height: int
 var removed: Array = []
+var removed_fx: Dictionary = {}
 
 
 func _init(p_room: RoomData = null, p_new_width: int = 0, p_new_height: int = 0) -> void:
@@ -26,8 +27,13 @@ func execute() -> void:
 	if room == null:
 		return
 	removed.clear()
+	removed_fx.clear()
 	room.width = new_width
 	room.height = new_height
+	for fx_cell in room.fx_markers.keys():
+		if not room.in_bounds(fx_cell):
+			removed_fx[fx_cell] = str(room.fx_markers[fx_cell])
+			room.fx_markers.erase(fx_cell)
 	for layer_name in GameConfig.LAYERS:
 		if not room.layers.has(layer_name):
 			continue
@@ -53,3 +59,6 @@ func undo() -> void:
 	for item in removed:
 		room.set_entry(str(item.layer), item.cell, item.entry)
 	removed.clear()
+	for fx_cell in removed_fx.keys():
+		room.fx_markers[fx_cell] = str(removed_fx[fx_cell])
+	removed_fx.clear()

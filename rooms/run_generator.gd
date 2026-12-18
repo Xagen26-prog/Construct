@@ -262,6 +262,14 @@ static func resize_room(room: RoomData, new_width: int, new_height: int) -> Room
 				result.set_entry(layer_name, target_cell, {"id": str(entry.id), "props": entry.props.duplicate(true)})
 	_repair_resize_bounds(result)
 	_prune_resize_entry_objects(result)
+	# Акцентные эффекты: переносим по высоте в пределах новых границ (без спама в JSON).
+	for fx_cell in room.fx_markers.keys():
+		var target_cell: Vector2i = Vector2i(
+			clampi(int(round(float(fx_cell.x) * dx_span / old_span)), 0, target_width - 1),
+			fx_cell.y + dy
+		)
+		if result.in_bounds(target_cell) and not result.fx_markers.has(target_cell) and result.fx_markers.size() < FxRegistry.MAX_ACCENTS_PER_ROOM:
+			result.fx_markers[target_cell] = str(room.fx_markers[fx_cell])
 	return result
 
 

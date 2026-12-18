@@ -301,6 +301,29 @@ func select_at(cell: Vector2i) -> bool:
 	return true
 
 
+func set_accent_fx(cell: Vector2i, fx_id: String) -> bool:
+	## Акцентный эффект-эмиттер в клетке (метаданные комнаты, не клетка слоя).
+	## Жёсткий лимит на комнату; неизвестный fx_id игнорируется с сообщением.
+	if room == null or not room.in_bounds(cell):
+		return false
+	var before: String = str(room.fx_markers.get(cell, ""))
+	if fx_id == "":
+		if before == "":
+			return false
+	else:
+		if not FxRegistry.is_valid_accent(fx_id):
+			status_message.emit("Неизвестный акцентный эффект: %s." % fx_id)
+			return false
+		if before == fx_id:
+			return false
+		if before == "" and room.fx_markers.size() >= FxRegistry.MAX_ACCENTS_PER_ROOM:
+			status_message.emit("Лимит акцентных эффектов: %d на комнату." % FxRegistry.MAX_ACCENTS_PER_ROOM)
+			return false
+	_flush_preview()
+	var command: FxAccentCommand = FxAccentCommand.new(room, cell, before, fx_id)
+	return _execute(command, false)
+
+
 func clear_selection() -> void:
 	if selected_cell == null and selected_layer == "":
 		return

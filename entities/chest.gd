@@ -44,7 +44,9 @@ func _on_body_entered(body: Node) -> void:
 	var runtime: Node = get_parent()
 	if runtime != null and runtime.has_method("drop_loot"):
 		runtime.drop_loot(loot_type, amount, drop_origin)
-	if ctx != null and ctx.has_method("fx_burst"):
+	if ctx != null and ctx.has_method("fx_play"):
+		ctx.fx_play("chest_open", drop_origin)
+	elif ctx != null and ctx.has_method("fx_burst"):
 		ctx.fx_burst(drop_origin, Color("#fbbf24"), 10)
 	if ctx != null and ctx.has_method("notify"):
 		ctx.notify("Сундук открыт")

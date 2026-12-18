@@ -52,6 +52,7 @@ var _overlay_retry_button: Button
 var _overlay_new_seed_button: Button
 var _overlay_editor_button: Button
 var _overlay_touch_button: Button
+var _overlay_shake_button: Button
 var _overlay_mode: String = ""
 
 var _stats: Dictionary = {"coins": 0, "relics": 0, "kills": 0, "time": 0.0}
@@ -63,6 +64,22 @@ var _toast_left: float = 0.0
 var _touch_enabled: bool = false
 var _touch_available: bool = false
 var _configured: bool = false
+
+# Визуальные эффекты: вспышка урона, тряска, hitstop, акценты и жидкости.
+var screen_shake_enabled: bool = true
+var hitstop_enabled: bool = true
+var _damage_flash: float = 0.0
+var _shake_time: float = 0.0
+var _shake_strength: float = 0.0
+var _shake_offset: Vector2 = Vector2.ZERO
+var _applied_view_origin: Vector2 = Vector2.ZERO
+var _hitstop_until_ms: int = 0
+var _hitstop_active: bool = false
+var _fx_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _liquid_cells: Dictionary = {}
+var _accents: Array = []
+var _accent_timers: Array = []
+var _ambient_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -89,6 +106,7 @@ func _ready() -> void:
 	_fx.name = "Fx"
 	_fx.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_fx)
+	_fx_rng.seed = 246813579
 
 	_build_hud()
 
@@ -286,6 +304,13 @@ func _build_overlay() -> void:
 	_overlay_touch_button.toggled.connect(_on_overlay_touch_toggled)
 	root.add_child(_overlay_touch_button)
 
+	_overlay_shake_button = UiKit.button("Тряска экрана: вкл", false, 48)
+	_overlay_shake_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_overlay_shake_button.toggle_mode = true
+	_overlay_shake_button.button_pressed = true
+	_overlay_shake_button.toggled.connect(_on_overlay_shake_toggled)
+	root.add_child(_overlay_shake_button)
+
 	_overlay_editor_button = UiKit.button("Стоп · в редактор", false, 50, 0, true)
 	_overlay_editor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_overlay_editor_button.pressed.connect(_close_to_editor)
@@ -299,6 +324,13 @@ func _build_overlay() -> void:
 func _reset_and_start() -> void:
 	if get_tree() != null:
 		get_tree().paused = false
+	_stop_hitstop()
+	if _fx != null:
+		_fx.clear()
+	_damage_flash = 0.0
+	_shake_time = 0.0
+	_shake_strength = 0.0
+	_shake_offset = Vector2.ZERO
 	_finished = false
 	_paused_game = false
 	_overlay.visible = false
@@ -320,6 +352,12 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 	_room_index = clampi(index, 0, maxi(_rooms.size() - 1, 0))
 	_room = _rooms[_room_index] if not _rooms.is_empty() else null
 	_fx.clear()
+	_stop_hitstop()
+	_damage_flash = 0.0
+	_shake_time = 0.0
+	_shake_strength = 0.0
+	_shake_offset = Vector2.ZERO
+	_scan_room_fx()
 	if _room == null:
 		_runtime.clear()
 		return
@@ -399,6 +437,7 @@ func _load_templates() -> Dictionary:
 
 
 func _close_to_editor() -> void:
+	_stop_hitstop()
 	if get_tree() != null:
 		get_tree().paused = false
 	_paused_game = false
@@ -408,6 +447,7 @@ func _close_to_editor() -> void:
 
 
 func _exit_tree() -> void:
+	_stop_hitstop()
 	if is_inside_tree() and get_tree() != null:
 		get_tree().paused = false
 	if _touch_controls != null and is_instance_valid(_touch_controls):
@@ -432,6 +472,8 @@ func _pause() -> void:
 	_overlay_new_seed_button.visible = not _single_mode
 	_overlay_touch_button.set_pressed_no_signal(_touch_enabled)
 	_overlay_touch_button.text = "Экранные кнопки: %s" % ("вкл" if _touch_enabled else "выкл")
+	_overlay_shake_button.set_pressed_no_signal(screen_shake_enabled)
+	_overlay_shake_button.text = "Тряска экрана: %s" % ("вкл" if screen_shake_enabled else "выкл")
 	_overlay.visible = true
 	if _touch_controls != null:
 		_touch_controls.set_active(false)
@@ -453,6 +495,13 @@ func _finish(won: bool, title: String) -> void:
 		return
 	_finished = true
 	_paused_game = false
+	_stop_hitstop()
+	if _fx != null:
+		_fx.clear()
+	_damage_flash = 0.0
+	_shake_time = 0.0
+	_shake_strength = 0.0
+	_shake_offset = Vector2.ZERO
 	_player.set_input_enabled(false)
 	if _touch_controls != null:
 		_touch_controls.set_active(false)
@@ -466,7 +515,17 @@ func _finish(won: bool, title: String) -> void:
 	_overlay_new_seed_button.visible = not _single_mode
 	_overlay_touch_button.set_pressed_no_signal(_touch_enabled)
 	_overlay_touch_button.text = "Экранные кнопки: %s" % ("вкл" if _touch_enabled else "выкл")
+	_overlay_shake_button.set_pressed_no_signal(screen_shake_enabled)
+	_overlay_shake_button.text = "Тряска экрана: %s" % ("вкл" if screen_shake_enabled else "выкл")
 	_overlay.visible = true
+
+
+func _on_overlay_shake_toggled(pressed: bool) -> void:
+	screen_shake_enabled = pressed
+	_overlay_shake_button.text = "Тряска экрана: %s" % ("вкл" if screen_shake_enabled else "выкл")
+	if not screen_shake_enabled:
+		_shake_time = 0.0
+		_shake_strength = 0.0
 
 
 func _on_overlay_touch_toggled(pressed: bool) -> void:
@@ -524,7 +583,9 @@ func on_player_fell() -> void:
 		return
 	var applied: bool = _player.take_damage(FALL_DAMAGE, _player.position)
 	if applied and not _finished and not _player.is_dead:
-		fx_burst(_player.position, GamePalette.DANGER, 8)
+		fx_play("player_hurt", _player.position)
+		_damage_flash = 1.0
+		_add_shake(GameConfig.FX_SHAKE_WEAK)
 		_player.reset_for_room(_respawn_pos, 0.8)
 		notify("Падение!")
 
@@ -533,7 +594,10 @@ func on_player_hit(amount: int, source_pos: Vector2) -> void:
 	if _finished or _paused_game or _player == null:
 		return
 	if _player.take_damage(amount, source_pos):
-		fx_burst(_player.position, GamePalette.DANGER, 9)
+		fx_play("player_hurt", _player.position)
+		_damage_flash = 1.0
+		_add_shake(GameConfig.FX_SHAKE_STRONG)
+		_apply_hitstop(GameConfig.FX_HITSTOP_TIME)
 
 
 func on_player_hazard(kind: String, source_pos: Vector2) -> void:
@@ -541,8 +605,130 @@ func on_player_hazard(kind: String, source_pos: Vector2) -> void:
 	if _finished or _paused_game or _player == null:
 		return
 	if _player.take_damage(1, Vector2.ZERO, false):
-		var color: Color = Color("#84cc16") if kind == "acid" else Color("#fb923c")
-		fx_burst(source_pos, color, 7)
+		fx_play("acid_spit" if kind == "acid" else "lava_contact", source_pos)
+		_damage_flash = 0.65
+		_add_shake(GameConfig.FX_SHAKE_WEAK * 0.6)
+
+
+# ---------------------------------------------------------------------------
+# Контекстные эффекты материалов и движения (через FxPool и пресеты)
+# ---------------------------------------------------------------------------
+
+func on_player_jump(pos: Vector2) -> void:
+	if _finished or _paused_game:
+		return
+	fx_play("jump_dust", pos + Vector2(0.0, 22.0))
+	var step_id: String = FxRegistry.preset_for_material(_ground_material(pos), "step")
+	if step_id != "":
+		fx_play(step_id, pos + Vector2(0.0, 22.0), 0.6)
+
+
+func on_player_landed(pos: Vector2, impact_speed: float) -> void:
+	if _finished or _paused_game:
+		return
+	var scale_value: float = clampf(impact_speed / 500.0, 0.5, 1.4)
+	var land_id: String = FxRegistry.preset_for_material(_ground_material(pos), "land")
+	if land_id != "":
+		fx_play(land_id, pos + Vector2(0.0, 22.0), scale_value)
+	if impact_speed > 260.0:
+		fx_play("land_dust", pos + Vector2(0.0, 22.0), scale_value)
+
+
+func on_player_step(pos: Vector2) -> void:
+	if _finished or _paused_game:
+		return
+	var step_id: String = FxRegistry.preset_for_material(_ground_material(pos), "step")
+	if step_id != "":
+		fx_play(step_id, pos + Vector2(0.0, 22.0))
+
+
+func on_player_enter_water(pos: Vector2, fall_speed: float) -> void:
+	if _finished or _paused_game:
+		return
+	var scale_value: float = clampf(fall_speed / 400.0, 0.6, 1.6)
+	fx_play("water_enter", pos, scale_value)
+
+
+func on_player_in_water(pos: Vector2) -> void:
+	if _finished or _paused_game:
+		return
+	fx_play("water_ripple", pos + Vector2(0.0, -8.0))
+
+
+func on_player_ice_slide(pos: Vector2) -> void:
+	if _finished or _paused_game:
+		return
+	fx_play("ice_step", pos + Vector2(0.0, 22.0), 0.8)
+
+
+func _ground_material(center: Vector2) -> String:
+	## Материал твёрдой опоры под ногами игрока.
+	if _room == null:
+		return ""
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var cell: Vector2i = Vector2i(int(floor(center.x / cell_size)), int(floor((center.y + 25.0) / cell_size)))
+	var entry: Variant = _room.get_entry(GameConfig.LAYER_TERRAIN, cell)
+	if entry == null:
+		return ""
+	return FxRegistry.material_key(str(entry.id))
+
+
+func _scan_room_fx() -> void:
+	## Собирает жидкости для фоновых эффектов и акцентные эмиттеры комнаты.
+	_liquid_cells = {"water": [], "lava": [], "acid": []}
+	_accents.clear()
+	_accent_timers.clear()
+	_ambient_timer = 0.0
+	if _room == null:
+		return
+	for row in _room.get_ordered_entries(GameConfig.LAYER_TERRAIN):
+		var effect: String = Registry.effect_of(str(row.entry.id))
+		if _liquid_cells.has(effect):
+			var list: Array = _liquid_cells[effect]
+			list.append(row.cell)
+	for fx_cell in _room.fx_markers.keys():
+		if _accents.size() >= FxRegistry.MAX_ACCENTS_PER_ROOM:
+			break
+		if not _room.in_bounds(fx_cell):
+			continue
+		var fx_id: String = str(_room.fx_markers[fx_cell])
+		if not FxRegistry.is_valid_accent(fx_id):
+			FxRegistry.warn_unknown(fx_id, "RunScreen")
+			continue
+		_accents.append({"id": fx_id, "cell": fx_cell, "pos": GameConfig.cell_to_center(fx_cell)})
+		_accent_timers.append(_fx_rng.randf_range(0.0, 0.5))
+
+
+func _tick_fx(delta: float) -> void:
+	## Акценты и редкие фоновые эффекты жидкостей рядом с игроком.
+	if _room == null:
+		return
+	for index in range(_accents.size()):
+		_accent_timers[index] = float(_accent_timers[index]) - delta
+		if float(_accent_timers[index]) <= 0.0:
+			var accent: Dictionary = _accents[index]
+			var preset: Dictionary = FxRegistry.get_preset(str(accent.id))
+			_accent_timers[index] = maxf(float(preset.get("cooldown", 0.5)) * _fx_rng.randf_range(0.8, 1.25), 0.2)
+			fx_play(str(accent.id), accent.pos + Vector2(0.0, -10.0))
+	_ambient_timer -= delta
+	if _ambient_timer > 0.0:
+		return
+	_ambient_timer = 0.28
+	var player_pos: Vector2 = _player.position if _player != null and is_instance_valid(_player) else Vector2.ZERO
+	var max_dist: float = float(GameConfig.CELL_SIZE * 9)
+	for effect in ["lava", "acid", "water"]:
+		var cells: Array = _liquid_cells.get(effect, [])
+		if cells.is_empty():
+			continue
+		var ambient_id: String = FxRegistry.preset_for_material(effect, "ambient")
+		if ambient_id == "":
+			continue
+		for _attempt in range(3):
+			var cell: Vector2i = cells[_fx_rng.randi_range(0, cells.size() - 1)]
+			var cell_pos: Vector2 = GameConfig.cell_to_center(cell)
+			if cell_pos.distance_to(player_pos) <= max_dist:
+				fx_play(ambient_id, cell_pos + Vector2(0.0, -6.0))
+				break
 
 
 func get_player_environment(center: Vector2) -> Dictionary:
@@ -598,15 +784,15 @@ func on_pickup(pickup: Node, local_pos: Vector2) -> void:
 		"coin":
 			var value: int = maxi(int(pickup.get("value")), 1)
 			_stats["coins"] = int(_stats["coins"]) + value
-			fx_burst(local_pos, GamePalette.GOLD, 7)
+			fx_play("pickup_coin", local_pos)
 		"relic":
 			_stats["relics"] = int(_stats["relics"]) + 1
-			fx_burst(local_pos, GamePalette.RELIC, 10)
+			fx_play("pickup_relic", local_pos)
 			notify("Реликвия получена!")
 		"heart":
 			var heal_amount: int = maxi(int(pickup.get("amount")), 1)
 			if _player.heal(heal_amount):
-				fx_burst(local_pos, GamePalette.DANGER, 8)
+				fx_play("pickup_heal", local_pos)
 			else:
 				notify("HP уже полон")
 	_refresh_hud()
@@ -625,11 +811,11 @@ func try_buy(price: int, loot_type: String, local_pos: Vector2) -> bool:
 	_stats["coins"] = int(_stats["coins"]) - cost
 	if loot_type == "relic":
 		_stats["relics"] = int(_stats["relics"]) + 1
-		fx_burst(local_pos + Vector2(0.0, -10.0), GamePalette.RELIC, 12)
+		fx_play("pickup_relic", local_pos + Vector2(0.0, -10.0))
 		notify("Куплена реликвия!")
 	else:
 		_player.heal(2)
-		fx_burst(local_pos + Vector2(0.0, -10.0), GamePalette.DANGER, 10)
+		fx_play("pickup_heal", local_pos + Vector2(0.0, -10.0))
 		notify("Куплено лечение!")
 	_refresh_hud()
 	return true
@@ -662,21 +848,54 @@ func try_transition(side: String) -> void:
 func on_exit_reached() -> void:
 	if _finished or _paused_game:
 		return
+	var exit_pos: Vector2 = _player.position if _player != null else Vector2.ZERO
+	fx_play("exit_reach", exit_pos)
 	_finish(true, "Комната пройдена!" if _single_mode else "Забег пройден!")
 
 
 func on_enemy_killed(_local_pos: Vector2) -> void:
 	_stats["kills"] = int(_stats["kills"]) + 1
+	_add_shake(GameConfig.FX_SHAKE_WEAK)
+	_apply_hitstop(GameConfig.FX_HITSTOP_TIME * 0.6)
 	_refresh_hud()
 
 
 func on_breakable_broken(_local_pos: Vector2) -> void:
-	pass
+	_add_shake(GameConfig.FX_SHAKE_WEAK * 0.7)
+	_apply_hitstop(GameConfig.FX_HITSTOP_TIME * 0.5)
 
 
 func fx_burst(local_pos: Vector2, color: Color = Color("#fbbf24"), count: int = 8) -> void:
 	if _fx != null:
 		_fx.burst(local_pos, color, count)
+
+
+func fx_play(preset_id: String, local_pos: Vector2, count_scale: float = 1.0) -> int:
+	## Единая точка запуска эффектов из FxRegistry через FxPool.
+	if _fx == null or _finished:
+		return 0
+	return _fx.play(preset_id, local_pos, count_scale)
+
+
+func _apply_hitstop(seconds: float) -> void:
+	if not hitstop_enabled or seconds <= 0.0:
+		return
+	Engine.time_scale = GameConfig.FX_HITSTOP_SCALE
+	_hitstop_until_ms = Time.get_ticks_msec() + int(round(seconds * 1000.0))
+	_hitstop_active = true
+
+
+func _stop_hitstop() -> void:
+	if _hitstop_active:
+		Engine.time_scale = 1.0
+		_hitstop_active = false
+
+
+func _add_shake(strength: float) -> void:
+	if not screen_shake_enabled:
+		return
+	_shake_strength = maxf(_shake_strength, strength)
+	_shake_time = maxf(_shake_time, 0.18)
 
 
 func notify(text: String) -> void:
@@ -784,13 +1003,15 @@ func _update_view(snap: bool, delta: float = 0.0) -> void:
 	var next_origin: Vector2 = target_origin
 	if not snap:
 		next_origin = _origin.lerp(target_origin, clampf(delta * VIEW_FOLLOW_SPEED, 0.0, 1.0))
-	var changed: bool = not next_origin.is_equal_approx(_origin) or not _view_ready
 	_origin = next_origin
+	var render_origin: Vector2 = _origin + _shake_offset
+	var changed: bool = not render_origin.is_equal_approx(_applied_view_origin) or not _view_ready
+	_applied_view_origin = render_origin
 	_view_ready = true
 	for layer_node in [_runtime, _actors, _fx]:
 		if layer_node != null:
 			var node_2d: Node2D = layer_node
-			node_2d.position = _origin
+			node_2d.position = render_origin
 			node_2d.scale = Vector2.ONE
 	if changed:
 		queue_redraw()
@@ -799,6 +1020,8 @@ func _update_view(snap: bool, delta: float = 0.0) -> void:
 func _process(delta: float) -> void:
 	if not _configured:
 		return
+	if _hitstop_active and Time.get_ticks_msec() >= _hitstop_until_ms:
+		_stop_hitstop()
 	if _paused_game or _finished:
 		return
 	_stats["time"] = float(_stats.get("time", 0.0)) + delta
@@ -808,17 +1031,31 @@ func _process(delta: float) -> void:
 		_toast_left -= delta
 		if _toast_left <= 0.0 and _toast_label != null:
 			_toast_label.visible = false
+	if _damage_flash > 0.0:
+		_damage_flash = maxf(0.0, _damage_flash - delta * 3.2)
+		queue_redraw()
+	if _shake_time > 0.0 and screen_shake_enabled:
+		_shake_time = maxf(0.0, _shake_time - delta)
+		var falloff: float = _shake_time / 0.18
+		_shake_offset = Vector2(_fx_rng.randf_range(-1.0, 1.0), _fx_rng.randf_range(-1.0, 1.0)) * _shake_strength * falloff
+	elif not _shake_offset.is_zero_approx():
+		_shake_offset = Vector2.ZERO
+		_shake_strength = 0.0
 	if _room != null and _player != null and is_instance_valid(_player):
 		_update_view(false, delta)
+		_tick_fx(delta)
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#060a12"))
 	if _room == null:
 		return
-	draw_set_transform(_origin, 0.0, Vector2.ONE)
+	var view_origin: Vector2 = _applied_view_origin
+	draw_set_transform(view_origin, 0.0, Vector2.ONE)
 	RoomRenderer.draw_background(self, _room)
 	RoomRenderer.draw_terrain(self, _room)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var room_rect: Rect2 = Rect2(_origin, RoomRenderer.world_size(_room))
+	var room_rect: Rect2 = Rect2(view_origin, RoomRenderer.world_size(_room))
 	draw_rect(room_rect.grow(2.0), GamePalette.with_alpha(GamePalette.STROKE, 0.85), false, 2.0)
+	if _damage_flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.22, 0.18, 0.22 * clampf(_damage_flash, 0.0, 1.0)))

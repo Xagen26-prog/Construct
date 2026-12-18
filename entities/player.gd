@@ -36,6 +36,9 @@ var _dash_direction: int = 1
 var _iframes_left: float = 0.0
 var _jump_cut_done: bool = true
 var _fall_reported: bool = false
+var _was_on_floor: bool = false
+var _step_timer: float = 0.0
+var _was_in_water: bool = false
 
 
 func _ready() -> void:
@@ -90,6 +93,9 @@ func reset_for_room(spawn_position: Vector2, grant_iframes: float = 0.35) -> voi
 	_dash_left = 0.0
 	_jump_cut_done = true
 	_fall_reported = false
+	_was_on_floor = false
+	_step_timer = 0.0
+	_was_in_water = false
 	_air_jumps_left = 1 if double_jump_enabled else 0
 	if grant_iframes > 0.0:
 		_iframes_left = maxf(_iframes_left, grant_iframes)
@@ -199,6 +205,7 @@ func _physics_process(delta: float) -> void:
 
 		velocity.y = minf(velocity.y + gravity * delta, max_fall)
 
+	var fall_speed_before: float = maxf(velocity.y, 0.0)
 	move_and_slide()
 
 	if is_on_floor():
@@ -206,6 +213,28 @@ func _physics_process(delta: float) -> void:
 		_air_jumps_left = 1 if double_jump_enabled else 0
 		_jump_cut_done = true
 		_fall_reported = false
+
+	# Контекстные эффекты материалов и движения (всё через пул и кулдауны).
+	var on_floor_now: bool = is_on_floor()
+	if on_floor_now and not _was_on_floor and fall_speed_before > 120.0:
+		_ctx_call("on_player_landed", [position, fall_speed_before])
+	_was_on_floor = on_floor_now
+	if on_floor_now and absf(velocity.x) > 90.0:
+		_step_timer -= delta
+		if _step_timer <= 0.0:
+			_step_timer = 0.22
+			_ctx_call("on_player_step", [position])
+	else:
+		_step_timer = minf(_step_timer, 0.06)
+	if in_water:
+		if not _was_in_water:
+			_ctx_call("on_player_enter_water", [position, maxf(fall_speed_before, velocity.y)])
+		_ctx_call("on_player_in_water", [position])
+	_was_in_water = in_water
+	if on_ice and absf(velocity.x) > 120.0:
+		_ctx_call("on_player_ice_slide", [position])
+	if _dash_left > 0.0:
+		_ctx_call("fx_play", ["dash_trail", position])
 
 	if ctx != null and ctx.has_method("on_player_hazard"):
 		if in_lava:
@@ -234,7 +263,14 @@ func _perform_jump(impulse: float, is_air_jump: bool) -> void:
 	_coyote_left = 0.0
 	_jump_cut_done = false
 	_dash_left = 0.0
+	if not is_air_jump:
+		_ctx_call("on_player_jump", [position])
 	jumped.emit(is_air_jump)
+
+
+func _ctx_call(method: String, args: Array = []) -> void:
+	if ctx != null and is_instance_valid(ctx) and ctx.has_method(method):
+		ctx.callv(method, args)
 
 
 func _start_dash(move_dir: float) -> void:
