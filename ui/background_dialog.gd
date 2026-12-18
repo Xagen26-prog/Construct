@@ -387,7 +387,7 @@ func _rebuild_tab() -> void:
 # Вкладка «База»
 # ---------------------------------------------------------------------------
 
-func _add_slider(parent: Control, caption: String, target: Dictionary, key: String, lo: float, hi: float, step: float, fallback: float = 0.0) -> HSlider:
+func _add_slider(parent: Control, caption: String, target: Dictionary, key: String, lo: float, hi: float, step: float, fallback: float = 0.0, decimals: int = 2) -> HSlider:
 	## Ползунок, который пишет значение в словарь target[key] и обновляет превью.
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
@@ -403,12 +403,12 @@ func _add_slider(parent: Control, caption: String, target: Dictionary, key: Stri
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.custom_minimum_size = Vector2(150.0, 28.0)
 	row.add_child(slider)
-	var value_label: Label = UiKit.label("%.2f" % float(slider.value), 12, GamePalette.TEXT)
+	var value_label: Label = UiKit.label("%.*f" % [decimals, float(slider.value)], 12, GamePalette.TEXT)
 	value_label.custom_minimum_size = Vector2(44.0, 0.0)
 	row.add_child(value_label)
 	slider.value_changed.connect(func(value: float) -> void:
 		target[key] = value
-		value_label.text = "%.2f" % value
+		value_label.text = "%.*f" % [decimals, value]
 		_refresh_preview()
 	)
 	return slider
@@ -549,8 +549,8 @@ func _build_base_tab() -> void:
 		_add_slider(_tab_host, "Сдвиг Y", base, "y", -2.0, 2.0, 0.01)
 		_add_slider(_tab_host, "Ширина", base, "w", 0.05, 4.0, 0.01, 1.0)
 		_add_slider(_tab_host, "Высота", base, "h", 0.05, 4.0, 0.01, 1.0)
-		_add_slider(_tab_host, "Автоскролл X", base, "autoscroll_x", -2.0, 2.0, 0.01)
-		_add_slider(_tab_host, "Автоскролл Y", base, "autoscroll_y", -2.0, 2.0, 0.01)
+		_add_slider(_tab_host, "Автоскролл X", base, "autoscroll_x", -2.0, 2.0, 0.0001, 0.0, 4)
+		_add_slider(_tab_host, "Автоскролл Y", base, "autoscroll_y", -2.0, 2.0, 0.0001, 0.0, 4)
 		var base_tile_check: CheckBox = CheckBox.new()
 		base_tile_check.text = "Бесшовный повтор по X (плитка сохраняет пропорции)"
 		base_tile_check.button_pressed = bool(base.get("tile_x", false))
@@ -664,8 +664,8 @@ func _build_parallax_tab() -> void:
 		var layer_ref: Dictionary = _config.parallax.layers[index]
 		_add_slider(card_box, "Скорость X (от камеры)", layer_ref, "scroll_x", 0.0, 1.5, 0.01, Backgrounds.DEFAULT_FAR_SCROLL_X)
 		_add_slider(card_box, "Скорость Y", layer_ref, "scroll_y", 0.0, 0.5, 0.01, Backgrounds.DEFAULT_FAR_SCROLL_Y)
-		_add_slider(card_box, "Автоскролл X", layer_ref, "autoscroll_x", -2.0, 2.0, 0.01, 0.02)
-		_add_slider(card_box, "Автоскролл Y", layer_ref, "autoscroll_y", -2.0, 2.0, 0.01, 0.0)
+		_add_slider(card_box, "Автоскролл X", layer_ref, "autoscroll_x", -2.0, 2.0, 0.0001, 0.02, 4)
+		_add_slider(card_box, "Автоскролл Y", layer_ref, "autoscroll_y", -2.0, 2.0, 0.0001, 0.0, 4)
 		_add_slider(card_box, "Сдвиг X (доля комнаты)", layer_ref, "x", -1.0, 1.0, 0.01)
 		_add_slider(card_box, "Сдвиг Y (доля комнаты)", layer_ref, "y", -1.0, 1.0, 0.01)
 		_add_slider(card_box, "Ширина (доля комнаты)", layer_ref, "w", 0.1, 3.0, 0.01, 1.0)
@@ -827,7 +827,7 @@ func _build_props_tab() -> void:
 		var auto_x_slider: HSlider = HSlider.new()
 		auto_x_slider.min_value = -2.0
 		auto_x_slider.max_value = 2.0
-		auto_x_slider.step = 0.01
+		auto_x_slider.step = 0.0001
 		auto_x_slider.value = float(prop.get("autoscroll_x", 0.01))
 		auto_x_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		auto_x_slider.custom_minimum_size = Vector2(160.0, 28.0)
@@ -843,7 +843,7 @@ func _build_props_tab() -> void:
 		var auto_y_slider: HSlider = HSlider.new()
 		auto_y_slider.min_value = -2.0
 		auto_y_slider.max_value = 2.0
-		auto_y_slider.step = 0.01
+		auto_y_slider.step = 0.0001
 		auto_y_slider.value = float(prop.get("autoscroll_y", 0.0))
 		auto_y_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		auto_y_slider.custom_minimum_size = Vector2(160.0, 28.0)

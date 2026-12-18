@@ -7,6 +7,7 @@ extends Control
 
 signal save_requested(path: String)
 signal load_requested(path: String)
+signal delete_requested(path: String)
 signal closed
 
 var default_save_name: String = "room"
@@ -124,6 +125,9 @@ func refresh_list() -> void:
 			summary = "%s · %s · %dx%d" % [str(entry.get("name", "")), str(entry.get("type_title", "")), int(entry.get("width", 0)), int(entry.get("height", 0))]
 		else:
 			summary = "ошибка чтения — нажмите, чтобы увидеть отчёт"
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var row_button: Button = UiKit.button("%s   [%s]" % [path, summary], false, 48, 0)
 		row_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row_button.clip_text = true
@@ -131,7 +135,12 @@ func refresh_list() -> void:
 		row_button.add_theme_font_size_override("font_size", 14)
 		row_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row_button.pressed.connect(_on_load_row_pressed.bind(path))
-		_list_box.add_child(row_button)
+		row.add_child(row_button)
+		var delete_button: Button = UiKit.button("Удалить", false, 48, 90, true)
+		delete_button.disabled = source == "res"
+		delete_button.pressed.connect(_on_delete_row_pressed.bind(path))
+		row.add_child(delete_button)
+		_list_box.add_child(row)
 
 
 func show_report(ok: bool, text: String) -> void:
@@ -165,6 +174,10 @@ func _on_save_submitted(text: String) -> void:
 
 func _on_load_row_pressed(path: String) -> void:
 	load_requested.emit(path)
+
+
+func _on_delete_row_pressed(path: String) -> void:
+	delete_requested.emit(path)
 
 
 func _on_close_pressed() -> void:

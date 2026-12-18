@@ -696,12 +696,14 @@ func _open_files_dialog() -> void:
 		dialog.default_save_name = "room_%s" % controller.room.room_type
 	dialog.save_requested.connect(_on_save_requested.bind(dialog))
 	dialog.load_requested.connect(_on_load_requested.bind(dialog))
+	dialog.delete_requested.connect(_on_delete_requested.bind(dialog))
 	dialog.closed.connect(_on_modal_closed.bind(dialog))
 	_open_modal(dialog)
 
 
 func _on_save_requested(path: String, dialog: FilesDialog) -> void:
-	var result: Dictionary = SaveSystem.save_room(controller.room, path)
+	var rooms_to_save: Array = _rooms if not _rooms.is_empty() else ([controller.room] if controller != null and controller.room != null else [])
+	var result: Dictionary = SaveSystem.save_project(rooms_to_save, path)
 	if bool(result.get("ok", false)):
 		_status_text = "Сохранено: %s" % str(result.get("path", path))
 		_refresh_info()
@@ -712,9 +714,9 @@ func _on_save_requested(path: String, dialog: FilesDialog) -> void:
 
 
 func _on_load_requested(path: String, dialog: FilesDialog) -> void:
-	var result: Dictionary = SaveSystem.load_room(path)
-	var room: Variant = result.get("room", null)
-	if not bool(result.get("ok", false)) or not (room is RoomData):
+	var result: Dictionary = SaveSystem.load_project(path)
+	var rooms: Array = result.get("rooms", [])
+	if not bool(result.get("ok", false)) or rooms.is_empty():
 		var load_errors: Array = result.get("errors", [])
 		dialog.show_report(false, "Не удалось загрузить:\n%s" % ("\n".join(load_errors) if not load_errors.is_empty() else "неизвестная ошибка"))
 		return
@@ -723,25 +725,34 @@ func _on_load_requested(path: String, dialog: FilesDialog) -> void:
 		messages.append("Ошибка: %s" % str(message))
 	for message in result.get("warnings", []):
 		messages.append("Замечание: %s" % str(message))
+	_rooms = []
+	for raw_room in rooms:
+		if raw_room is RoomData:
+			_rooms.append((raw_room as RoomData).clone())
 	if _rooms.is_empty():
-		_rooms.append(room)
-		_room_index = 0
-	else:
-		_room_index = clampi(_room_index, 0, _rooms.size() - 1)
-		_rooms[_room_index] = room
-	controller.replace_room(room)
+		_rooms.append(controller.room)
+	_room_index = 0
+	if controller != null and not _rooms.is_empty():
+		controller.replace_room(_rooms[0])
 	_update_room_bar()
 	_status_text = "Загружено: %s" % path
 	_refresh_info()
 	if messages.is_empty():
 		_close_modal(dialog)
 	else:
-		dialog.show_report(false, "Комната загружена с замечаниями:\n%s" % "\n".join(messages))
+		dialog.show_report(false, "Проект загружен с замечаниями:\n%s" % "\n".join(messages))
 		dialog.refresh_list()
 
 
-# ---------------------------------------------------------------------------
-# Комнаты редактора
+func _on_delete_requested(path: String, dialog: FilesDialog) -> void:
+	var result: Dictionary = SaveSystem.delete_room(path)
+	if bool(result.get("ok", false)):
+		_status_text = "Удалено: %s" % path
+		_refresh_info()
+		dialog.refresh_list()
+		return
+	var errors: Array = result.get("errors", [])
+	dialog.show_report(false, "Не удалось удалить:\n%s" % ("\n".join(errors) if not errors.is_empty() else "неизвестная ошибка"))
 # ---------------------------------------------------------------------------
 
 func _update_room_bar() -> void:
