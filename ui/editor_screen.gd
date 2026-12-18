@@ -873,20 +873,13 @@ func _on_run_next_pressed() -> void:
 
 
 func _make_blank_run_room(room_type: String = "combat") -> RoomData:
-	## Новая пустая комната с базовой разметкой: стены, пол, двери и точка входа.
-	var biome: String = str(_pending_plan.get("options", {}).get("biome", GamePalette.DEFAULT_BIOME))
-	var size: Vector2i = GameConfig.DEFAULT_ROOM_SIZE
-	var room: RoomData = RoomData.new(size.x, size.y, room_type, biome)
+	## Новая пустая комната без деталей. Размер берётся из настроек забега.
+	var plan_options: Dictionary = _pending_plan.get("options", {})
+	var biome: String = str(plan_options.get("biome", GamePalette.DEFAULT_BIOME))
+	var width: int = clampi(int(plan_options.get("room_width", GameConfig.DEFAULT_ROOM_SIZE.x)), GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x)
+	var height: int = clampi(int(plan_options.get("room_height", GameConfig.DEFAULT_ROOM_SIZE.y)), GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y)
+	var room: RoomData = RoomData.new(width, height, room_type, biome)
 	room.name = GameConfig.room_type_title(room_type)
-	for y in range(size.y):
-		room.set_entry(GameConfig.LAYER_TERRAIN, Vector2i(0, y), Registry.make_entry("stone"))
-		room.set_entry(GameConfig.LAYER_TERRAIN, Vector2i(size.x - 1, y), Registry.make_entry("stone"))
-	for x in range(1, size.x - 1):
-		room.set_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, size.y - 1), Registry.make_entry("stone"))
-	var door_y: int = size.y - 2
-	room.set_entry(GameConfig.LAYER_OBJECTS, Vector2i(0, door_y), Registry.make_entry("door_left"))
-	room.set_entry(GameConfig.LAYER_OBJECTS, Vector2i(size.x - 1, door_y), Registry.make_entry("door_right"))
-	room.set_entry(GameConfig.LAYER_OBJECTS, Vector2i(2, door_y), Registry.make_entry("player_spawn"))
 	return room
 
 

@@ -26,6 +26,8 @@ const DEFAULT_OPTIONS: Dictionary = {
 	"biome": "cave",
 	"difficulty": "normal",
 	"length": 7,
+	"room_width": 16,
+	"room_height": 10,
 	"double_jump": true,
 	"dash": true,
 }
@@ -95,11 +97,15 @@ static func normalize_options(raw: Dictionary) -> Dictionary:
 	if not DIFFICULTY_ORDER.has(difficulty):
 		difficulty = "normal"
 	var length_value: int = clampi(int(raw.get("length", int(DEFAULT_OPTIONS["length"]))), LENGTH_MIN, LENGTH_MAX)
+	var room_width: int = clampi(int(raw.get("room_width", int(DEFAULT_OPTIONS["room_width"]))), GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x)
+	var room_height: int = clampi(int(raw.get("room_height", int(DEFAULT_OPTIONS["room_height"]))), GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y)
 	return {
 		"seed": seed_text,
 		"biome": biome,
 		"difficulty": difficulty,
 		"length": length_value,
+		"room_width": room_width,
+		"room_height": room_height,
 		"double_jump": bool(raw.get("double_jump", true)),
 		"dash": bool(raw.get("dash", true)),
 	}
@@ -147,6 +153,7 @@ static func generate(raw_options: Dictionary, templates_by_type: Dictionary) -> 
 			return _failure(options, seed_value, errors, warnings)
 		var template: RoomData = valid_templates[rng.randi_range(0, valid_templates.size() - 1)]
 		var room: RoomData = _choose_orientation(template, rng)
+		room = resize_room(room, int(options["room_width"]), int(options["room_height"]))
 		room.room_type = room_type
 		room.biome = str(options["biome"])
 		room.id = "run_%d_%02d" % [seed_value, index]
@@ -221,6 +228,111 @@ static func generate(raw_options: Dictionary, templates_by_type: Dictionary) -> 
 		"links": links,
 		"report": _build_report(rooms),
 	}
+
+
+static func resize_room(room: RoomData, new_width: int, new_height: int) -> RoomData:
+	## Приводит комнату к заданному размеру. По ширине содержимое растягивается
+	## пропорционально, по высоте сдвигается к полу (низ сохраняется).
+	## Боковые стены и пол достраиваются, чтобы комната оставалась замкнутой.
+	var target_width: int = clampi(new_width, GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x)
+	var target_height: int = clampi(new_height, GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y)
+	if target_width == room.width and target_height == room.height:
+		return room
+	var old_width: int = room.width
+	var old_height: int = room.height
+	var result: RoomData = RoomData.new(target_width, target_height, room.room_type, room.biome)
+	result.id = room.id
+	result.name = room.name
+	var dx_span: float = float(maxi(target_width - 1, 1))
+	var old_span: float = float(maxi(old_width - 1, 1))
+	var dy: int = target_height - old_height
+	for layer_name in GameConfig.LAYERS:
+		for row in room.get_ordered_entries(layer_name):
+			var source_cell: Vector2i = row.cell
+			var target_cell: Vector2i = source_cell + Vector2i(0, dy)
+			if target_cell.y < 0 or target_cell.y >= target_height:
+				continue
+			target_cell.x = clampi(int(round(float(source_cell.x) * dx_span / old_span)), 0, target_width - 1)
+			var entry: Dictionary = row.entry
+			if not result.has_entry(layer_name, target_cell):
+				result.set_entry(layer_name, target_cell, {"id": str(entry.id), "props": entry.props.duplicate(true)})
+				continue
+			var existing: Variant = result.get_entry(layer_name, target_cell)
+			if _resize_priority(layer_name, str(entry.id)) > _resize_priority(layer_name, str(existing.id)):
+				result.set_entry(layer_name, target_cell, {"id": str(entry.id), "props": entry.props.duplicate(true)})
+	_repair_resize_bounds(result)
+	_prune_resize_entry_objects(result)
+	return result
+
+
+static func _resize_priority(layer_name: String, item_id: String) -> int:
+	if layer_name == GameConfig.LAYER_OBJECTS:
+		if item_id == "door_left" or item_id == "door_right":
+			return 7
+		if item_id == "exit_portal":
+			return 6
+		return 5 if Registry.is_marker(item_id) else 2
+	if layer_name == GameConfig.LAYER_TERRAIN:
+		return 4 if Registry.is_solid_tile(item_id) else 3
+	return 1
+
+
+static func _repair_resize_bounds(room: RoomData) -> void:
+	## Достраивает пол и боковые стены там, где после масштабирования остались пустоты.
+	## Двери и другие объекты в клетке не перезаписываются.
+	for x in range(room.width):
+		var floor_cell: Vector2i = Vector2i(x, room.height - 1)
+		if not room.has_entry(GameConfig.LAYER_TERRAIN, floor_cell):
+			room.set_entry(GameConfig.LAYER_TERRAIN, floor_cell, Registry.make_entry("stone"))
+	for y in range(room.height):
+		for x in [0, room.width - 1]:
+			var wall_cell: Vector2i = Vector2i(int(x), y)
+			if room.has_entry(GameConfig.LAYER_TERRAIN, wall_cell) or room.has_entry(GameConfig.LAYER_OBJECTS, wall_cell):
+				continue
+			room.set_entry(GameConfig.LAYER_TERRAIN, wall_cell, Registry.make_entry("stone"))
+	var spawn_raw: Variant = room.get_spawn_cell()
+	var spawn_valid: bool = false
+	if spawn_raw != null:
+		var spawn_here: Vector2i = spawn_raw
+		var support: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, spawn_here + Vector2i(0, 1))
+		spawn_valid = not room.has_entry(GameConfig.LAYER_TERRAIN, spawn_here) and support != null and Registry.is_solid_tile(str(support.id))
+	if not spawn_valid:
+		# Точка входа потерялась или попала в стену при сжатии — ставим на свободную клетку у пола.
+		if spawn_raw != null:
+			room.remove_entry(GameConfig.LAYER_OBJECTS, spawn_raw)
+		var spawn_row: int = room.height - 2
+		if spawn_row < 0:
+			spawn_row = 0
+		for x in range(1, room.width):
+			var spawn_cell: Vector2i = Vector2i(x, spawn_row)
+			if room.has_entry(GameConfig.LAYER_TERRAIN, spawn_cell) or room.has_entry(GameConfig.LAYER_OBJECTS, spawn_cell):
+				continue
+			var support: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, spawn_cell + Vector2i(0, 1))
+			if support == null or not Registry.is_solid_tile(str(support.id)):
+				continue
+			room.set_entry(GameConfig.LAYER_OBJECTS, spawn_cell, Registry.make_entry("player_spawn"))
+			break
+
+
+static func _prune_resize_entry_objects(room: RoomData) -> void:
+	## После сжатия убирает врагов и шипы, которые оказались слишком близко ко входу.
+	var left_raw: Variant = room.get_connector_cell("left")
+	if left_raw == null:
+		return
+	var door_cell: Vector2i = left_raw
+	var to_remove: Array = []
+	for row in room.get_ordered_entries(GameConfig.LAYER_OBJECTS):
+		var item_id: String = str(row.entry.id)
+		var cell: Vector2i = row.cell
+		if item_id == "walker":
+			var patrol_range: int = int(row.entry.props.get("range", PATROL_RANGE_DEFAULT))
+			if cell.x - patrol_range - door_cell.x < ENTRY_SAFE_DISTANCE:
+				to_remove.append(cell)
+		elif item_id == "spikes":
+			if cell.x - door_cell.x < ENTRY_SAFE_DISTANCE:
+				to_remove.append(cell)
+	for cell in to_remove:
+		room.remove_entry(GameConfig.LAYER_OBJECTS, cell)
 
 
 static func mirror_room(room: RoomData) -> RoomData:

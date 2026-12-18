@@ -1,15 +1,17 @@
 class_name GeneratorDialog
 extends Control
-## Окно генератора забега: seed + «Новый seed», биом, сложность, длина 1..100,
-## опциональные двойной прыжок и рывок. «Собрать забег» отдаёт options наверх.
+## Окно генератора забега: seed + «Новый seed», сложность, длина 1..100,
+## размер комнат, опциональные двойной прыжок и рывок.
+## «Собрать забег» отдаёт options наверх.
 
 signal generate_requested(options: Dictionary)
 signal closed
 
 var _seed_edit: LineEdit
-var _biome_option: OptionButton
 var _difficulty_option: OptionButton
 var _length_edit: LineEdit
+var _width_edit: LineEdit
+var _height_edit: LineEdit
 var _double_jump_check: CheckButton
 var _dash_check: CheckButton
 var _error_label: Label
@@ -62,20 +64,16 @@ func _build() -> void:
 	seed_row.add_child(new_seed_button)
 	new_seed_button.pressed.connect(_on_new_seed_pressed)
 
-	# --- Биом ---
-	root.add_child(UiKit.label("Биом", 13, GamePalette.TEXT_MUTED))
-	_biome_option = OptionButton.new()
-	_biome_option.custom_minimum_size = Vector2(0.0, 48.0)
-	_biome_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_biome_option.focus_mode = Control.FOCUS_NONE
-	var default_biome_index: int = 0
-	for index in range(GamePalette.BIOME_ORDER.size()):
-		var biome_id: String = str(GamePalette.BIOME_ORDER[index])
-		_biome_option.add_item(GamePalette.biome_title(biome_id))
-		if biome_id == GamePalette.DEFAULT_BIOME:
-			default_biome_index = index
-	_biome_option.select(default_biome_index)
-	root.add_child(_biome_option)
+	# --- Размер комнат ---
+	root.add_child(UiKit.label("Размер комнат, клеток (от %d×%d до %d×%d)" % [
+		GameConfig.MIN_ROOM_SIZE.x, GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.y,
+	], 13, GamePalette.TEXT_MUTED))
+	var size_row: HBoxContainer = HBoxContainer.new()
+	size_row.add_theme_constant_override("separation", 8)
+	root.add_child(size_row)
+	_width_edit = _build_size_edit(size_row, "Ширина", GameConfig.DEFAULT_ROOM_SIZE.x)
+	size_row.add_child(UiKit.label("×", 16, GamePalette.TEXT))
+	_height_edit = _build_size_edit(size_row, "Высота", GameConfig.DEFAULT_ROOM_SIZE.y)
 
 	# --- Сложность ---
 	root.add_child(UiKit.label("Сложность", 13, GamePalette.TEXT_MUTED))
@@ -143,6 +141,28 @@ func _build() -> void:
 	bottom.add_child(generate_button)
 
 
+func _build_size_edit(parent: HBoxContainer, title: String, value: int) -> LineEdit:
+	parent.add_child(UiKit.label(title, 13, GamePalette.TEXT_MUTED))
+	var edit: LineEdit = LineEdit.new()
+	edit.text = str(value)
+	edit.max_length = 3
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	UiKit.input_height(edit, 48)
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit.text_changed.connect(func(_text: String) -> void: _error_label.visible = false)
+	parent.add_child(edit)
+	return edit
+
+
+func _parse_size() -> Vector2i:
+	var width_text: String = _width_edit.text.strip_edges()
+	var height_text: String = _height_edit.text.strip_edges()
+	if not width_text.is_valid_int() or not height_text.is_valid_int():
+		return Vector2i(-1, -1)
+	return Vector2i(int(width_text), int(height_text))
+
+
 func _change_length(delta: int) -> void:
 	var current: int = int(_length_edit.text.strip_edges()) if _length_edit.text.strip_edges().is_valid_int() else 7
 	var next: int = clampi(current + delta, RunGenerator.LENGTH_MIN, RunGenerator.LENGTH_MAX)
@@ -175,11 +195,20 @@ func _on_generate_pressed() -> void:
 	if length_value < RunGenerator.LENGTH_MIN or length_value > RunGenerator.LENGTH_MAX:
 		show_error("Длина забега должна быть целым числом от %d до %d." % [RunGenerator.LENGTH_MIN, RunGenerator.LENGTH_MAX])
 		return
+	var room_size: Vector2i = _parse_size()
+	if room_size.x < GameConfig.MIN_ROOM_SIZE.x or room_size.x > GameConfig.MAX_ROOM_SIZE.x:
+		show_error("Ширина комнат должна быть целым числом от %d до %d." % [GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x])
+		return
+	if room_size.y < GameConfig.MIN_ROOM_SIZE.y or room_size.y > GameConfig.MAX_ROOM_SIZE.y:
+		show_error("Высота комнат должна быть целым числом от %d до %d." % [GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y])
+		return
 	var options: Dictionary = {
 		"seed": seed_text,
-		"biome": str(GamePalette.BIOME_ORDER[clampi(_biome_option.selected, 0, GamePalette.BIOME_ORDER.size() - 1)]),
+		"biome": GamePalette.DEFAULT_BIOME,
 		"difficulty": str(RunGenerator.DIFFICULTY_ORDER[clampi(_difficulty_option.selected, 0, RunGenerator.DIFFICULTY_ORDER.size() - 1)]),
 		"length": length_value,
+		"room_width": room_size.x,
+		"room_height": room_size.y,
 		"double_jump": _double_jump_check.button_pressed,
 		"dash": _dash_check.button_pressed,
 	}
