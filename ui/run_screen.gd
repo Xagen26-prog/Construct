@@ -972,6 +972,8 @@ func _process(delta: float) -> void:
 		_bg_time += delta
 		_update_view(false, delta)
 		_tick_fx(delta)
+		# Автоскролл фона должен обновляться каждый кадр, даже без движения игрока.
+		queue_redraw()
 
 
 func _draw() -> void:
