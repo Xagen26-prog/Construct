@@ -147,11 +147,20 @@ func build_ui() -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 12))
 	panel.custom_minimum_size = Vector2(760.0, 0.0)
+	panel.custom_maximum_size = Vector2(760.0, 620.0)
 	center.add_child(panel)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 8)
-	panel.add_child(content)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
 
 	content.add_child(UiKit.label("Фон комнаты", 20, GamePalette.TEXT))
 	var hint: Label = UiKit.label("Три независимых слоя: база, параллакс и пропы. Загруженные картинки открываются в оригинальном размере, их можно двигать, менять им размер и включить бесшовный повтор по X. Собранный фон можно сохранить как пресет.", 12, GamePalette.TEXT_MUTED, true)
