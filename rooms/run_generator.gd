@@ -19,8 +19,8 @@ const DIFFICULTY_TITLES: Dictionary = {
 	"normal": "Обычная",
 	"hard": "Сложная",
 }
-const LENGTH_MIN: int = 5
-const LENGTH_MAX: int = 12
+const LENGTH_MIN: int = 1
+const LENGTH_MAX: int = 100
 const DEFAULT_OPTIONS: Dictionary = {
 	"seed": "1",
 	"biome": "cave",
@@ -155,10 +155,11 @@ static func generate(raw_options: Dictionary, templates_by_type: Dictionary) -> 
 		rooms.append(room)
 
 	# 2. Обязательные стороны: старт должен иметь right, выход — left.
-	if not rooms[0].has_connector("right") and rooms[0].has_connector("left"):
-		rooms[0] = mirror_room(rooms[0])
-	if not rooms[rooms.size() - 1].has_connector("left") and rooms[rooms.size() - 1].has_connector("right"):
-		rooms[rooms.size() - 1] = mirror_room(rooms[rooms.size() - 1])
+	if rooms.size() > 1:
+		if not rooms[0].has_connector("right") and rooms[0].has_connector("left"):
+			rooms[0] = mirror_room(rooms[0])
+		if not rooms[rooms.size() - 1].has_connector("left") and rooms[rooms.size() - 1].has_connector("right"):
+			rooms[rooms.size() - 1] = mirror_room(rooms[rooms.size() - 1])
 
 	# 3. Сшивка: right комнаты i → left комнаты i+1.
 	for index in range(rooms.size() - 1):
@@ -254,7 +255,14 @@ static func mirror_room(room: RoomData) -> RoomData:
 # ---------------------------------------------------------------------------
 
 static func _build_sequence(length_value: int, rng: RandomNumberGenerator) -> Array:
-	var middle_count: int = maxi(length_value - 3, 2)
+	var total: int = clampi(length_value, LENGTH_MIN, LENGTH_MAX)
+	# Забег из одной комнаты — сразу комната выхода.
+	if total <= 1:
+		return ["exit"]
+	if total == 2:
+		return ["start", "exit"]
+	var has_boss: bool = total >= 5
+	var middle_count: int = total - 2 - (1 if has_boss else 0)
 	var middle: Array = []
 	if middle_count >= 4:
 		# Гарантируем все четыре типа, остальные слоты — по весам.
@@ -264,13 +272,16 @@ static func _build_sequence(length_value: int, rng: RandomNumberGenerator) -> Ar
 	elif middle_count == 3:
 		middle = ["combat", "trap"]
 		middle.append(_pick_weighted(rng, {"treasure": 2, "shop": 2, "trap": 1}))
-	else:
+	elif middle_count == 2:
 		middle = ["combat"]
 		middle.append(_pick_weighted(rng, {"trap": 3, "treasure": 2, "shop": 2}))
+	elif middle_count == 1:
+		middle = [_pick_weighted(rng, {"combat": 4, "trap": 3, "treasure": 2, "shop": 2})]
 	_shuffle(middle, rng)
 	var result: Array = ["start"]
 	result.append_array(middle)
-	result.append("boss")
+	if has_boss:
+		result.append("boss")
 	result.append("exit")
 	return result
 

@@ -65,6 +65,17 @@ var _used_plan_on_test: bool = false
 var _templates_cache: Dictionary = {}
 var _run_screen: RunScreen = null
 
+# Режим редактирования забега: список комнат, переключение, добавление и удаление.
+var run_bar: HBoxContainer
+var run_room_option: OptionButton
+var run_prev_button: Button
+var run_next_button: Button
+var run_add_button: Button
+var run_delete_button: Button
+var run_exit_button: Button
+var _run_room_index: int = 0
+var _room_before_run: RoomData = null
+
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -287,6 +298,38 @@ func _build_topbar() -> void:
 	row2.add_child(fit_button)
 	_sync_tool_buttons()
 
+	# ----- Строка 3: комнаты забега (видна, когда собран забег) -----
+	run_bar = _make_scroll_row(rows)
+	run_bar.visible = false
+	run_bar.get_parent().visible = false
+	run_bar.get_parent().name = "RunBarScroll"
+	run_bar.add_child(UiKit.label("Комнаты забега:", 14, GamePalette.TEXT_MUTED))
+	run_prev_button = UiKit.button("◀", false, 48, 48)
+	run_prev_button.add_theme_font_size_override("font_size", 20)
+	run_prev_button.pressed.connect(_on_run_prev_pressed)
+	run_bar.add_child(run_prev_button)
+	run_room_option = OptionButton.new()
+	run_room_option.custom_minimum_size = Vector2(230.0, 48.0)
+	run_room_option.focus_mode = Control.FOCUS_NONE
+	run_room_option.fit_to_longest_item = false
+	run_room_option.clip_text = true
+	run_room_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	run_room_option.item_selected.connect(_on_run_room_selected)
+	run_bar.add_child(run_room_option)
+	run_next_button = UiKit.button("▶", false, 48, 48)
+	run_next_button.add_theme_font_size_override("font_size", 20)
+	run_next_button.pressed.connect(_on_run_next_pressed)
+	run_bar.add_child(run_next_button)
+	run_add_button = UiKit.button("+ Комната", false, 48, 130)
+	run_add_button.pressed.connect(_on_run_add_room_pressed)
+	run_bar.add_child(run_add_button)
+	run_delete_button = UiKit.button("Удалить комнату", false, 48, 164)
+	run_delete_button.pressed.connect(_on_run_delete_room_pressed)
+	run_bar.add_child(run_delete_button)
+	run_exit_button = UiKit.button("Выйти из забега", false, 48, 160)
+	run_exit_button.pressed.connect(_on_run_exit_pressed)
+	run_bar.add_child(run_exit_button)
+
 
 func _connect_signals() -> void:
 	controller.history_changed.connect(_on_history_changed)
@@ -442,12 +485,12 @@ func _on_run_closed(run: RunScreen) -> void:
 	visible = true
 	_set_modal_layer_visible(false)
 	if _used_plan_on_test:
-		_pending_plan = {}
 		_used_plan_on_test = false
-		_status_text = "Забег завершён. Возврат в редактор."
+		_status_text = "Забег завершён. Комнаты забега остались в редакторе."
 	else:
 		_status_text = "Возврат в редактор. Правки на месте."
 	_update_test_button()
+	_update_run_bar()
 	_refresh_info()
 	if canvas != null and canvas.is_inside_tree():
 		canvas.grab_focus()
@@ -572,15 +615,20 @@ func _refresh_info() -> void:
 	var room: RoomData = controller.room
 	if not _pending_plan.is_empty():
 		var plan_options: Dictionary = _pending_plan.get("options", {})
-		parts.append("Забег: seed %s, %d комнат, %s" % [
+		var plan_rooms: Array = _pending_plan.get("rooms", [])
+		parts.append("Забег: seed %s, %d %s, %s" % [
 			str(plan_options.get("seed", "?")),
-			_pending_plan.get("rooms", []).size(),
+			plan_rooms.size(),
+			_rooms_word(plan_rooms.size()),
 			str(RunGenerator.DIFFICULTY_TITLES.get(str(plan_options.get("difficulty", "normal")), "Обычная")),
 		])
+		parts.append("Комната %d/%d: %s, %dx%d" % [
+			_run_room_index + 1, maxi(plan_rooms.size(), 1),
+			GameConfig.room_type_title(room.room_type), room.width, room.height,
+		])
+		parts.append("нажмите «Тест забега»")
 		if _status_text != "":
 			parts.append(_status_text)
-		else:
-			parts.append("нажмите «Тест забега»")
 	else:
 		parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
 		parts.append(Registry.title_of(controller.active_item_id))
@@ -691,9 +739,7 @@ func _on_load_requested(path: String, dialog: FilesDialog) -> void:
 		messages.append("Ошибка: %s" % str(message))
 	for message in result.get("warnings", []):
 		messages.append("Замечание: %s" % str(message))
-	_pending_plan = {}
-	_used_plan_on_test = false
-	_update_test_button()
+	_clear_run_editing()
 	controller.replace_room(room)
 	_status_text = "Загружено: %s" % path
 	_refresh_info()
@@ -734,12 +780,190 @@ func _on_generate_requested(options: Dictionary, dialog: GeneratorDialog) -> voi
 		if dialog != null and is_instance_valid(dialog):
 			dialog.show_error("\n".join(errors) if not errors.is_empty() else "Генератор не смог собрать забег.")
 		return
+	var plan_rooms: Array = plan.get("rooms", [])
+	if plan_rooms.is_empty():
+		if dialog != null and is_instance_valid(dialog):
+			dialog.show_error("Генератор вернул пустой список комнат.")
+		return
+	if _pending_plan.is_empty():
+		_room_before_run = controller.room
 	_pending_plan = plan
 	_used_plan_on_test = false
-	_status_text = ""
+	_run_room_index = 0
+	_status_text = "Забег собран. Редактируйте комнаты и переключайтесь между ними."
+	controller.replace_room(plan_rooms[0])
 	_update_test_button()
+	_update_run_bar()
 	_refresh_info()
 	_close_modal(dialog)
+	if canvas != null and canvas.is_inside_tree():
+		canvas.fit_view()
+
+
+# ---------------------------------------------------------------------------
+# Редактирование комнат забега
+# ---------------------------------------------------------------------------
+
+func _rooms_word(count: int) -> String:
+	if count % 10 == 1 and count % 100 != 11:
+		return "комната"
+	if count % 10 >= 2 and count % 10 <= 4 and (count % 100 < 10 or count % 100 >= 20):
+		return "комнаты"
+	return "комнат"
+
+
+func _run_bar_scroll() -> Control:
+	return run_bar.get_parent() as Control if run_bar != null else null
+
+
+func _update_run_bar() -> void:
+	var scroll: Control = _run_bar_scroll()
+	if scroll == null:
+		return
+	var active: bool = not _pending_plan.is_empty()
+	scroll.visible = active
+	if not active:
+		return
+	var plan_rooms: Array = _pending_plan.get("rooms", [])
+	_run_room_index = clampi(_run_room_index, 0, maxi(plan_rooms.size() - 1, 0))
+	run_room_option.clear()
+	for index in range(plan_rooms.size()):
+		var room: RoomData = plan_rooms[index]
+		run_room_option.add_item("%d. %s (%dx%d)" % [index + 1, GameConfig.room_type_title(room.room_type), room.width, room.height])
+	if run_room_option.item_count > 0:
+		run_room_option.select(_run_room_index)
+	run_prev_button.disabled = _run_room_index <= 0
+	run_next_button.disabled = _run_room_index >= plan_rooms.size() - 1
+	run_delete_button.disabled = plan_rooms.size() <= 1
+
+
+func _switch_run_room(index: int) -> void:
+	var plan_rooms: Array = _pending_plan.get("rooms", [])
+	if plan_rooms.is_empty():
+		return
+	var target: int = clampi(index, 0, plan_rooms.size() - 1)
+	_run_room_index = target
+	var room: RoomData = plan_rooms[target]
+	if room != null:
+		controller.replace_room(room)
+		_status_text = ""
+	_update_run_bar()
+	_refresh_info()
+	if canvas != null and canvas.is_inside_tree():
+		canvas.fit_view()
+
+
+func _on_run_room_selected(index: int) -> void:
+	if _pending_plan.is_empty() or index == _run_room_index:
+		return
+	_switch_run_room(index)
+
+
+func _on_run_prev_pressed() -> void:
+	if _pending_plan.is_empty():
+		return
+	_switch_run_room(_run_room_index - 1)
+
+
+func _on_run_next_pressed() -> void:
+	if _pending_plan.is_empty():
+		return
+	_switch_run_room(_run_room_index + 1)
+
+
+func _make_blank_run_room(room_type: String = "combat") -> RoomData:
+	## Новая пустая комната с базовой разметкой: стены, пол, двери и точка входа.
+	var biome: String = str(_pending_plan.get("options", {}).get("biome", GamePalette.DEFAULT_BIOME))
+	var size: Vector2i = GameConfig.DEFAULT_ROOM_SIZE
+	var room: RoomData = RoomData.new(size.x, size.y, room_type, biome)
+	room.name = GameConfig.room_type_title(room_type)
+	for y in range(size.y):
+		room.set_entry(GameConfig.LAYER_TERRAIN, Vector2i(0, y), Registry.make_entry("stone"))
+		room.set_entry(GameConfig.LAYER_TERRAIN, Vector2i(size.x - 1, y), Registry.make_entry("stone"))
+	for x in range(1, size.x - 1):
+		room.set_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, size.y - 1), Registry.make_entry("stone"))
+	var door_y: int = size.y - 2
+	room.set_entry(GameConfig.LAYER_OBJECTS, Vector2i(0, door_y), Registry.make_entry("door_left"))
+	room.set_entry(GameConfig.LAYER_OBJECTS, Vector2i(size.x - 1, door_y), Registry.make_entry("door_right"))
+	room.set_entry(GameConfig.LAYER_OBJECTS, Vector2i(2, door_y), Registry.make_entry("player_spawn"))
+	return room
+
+
+func _rebuild_run_links() -> void:
+	var plan_rooms: Array = _pending_plan.get("rooms", [])
+	var links: Array = []
+	for index in range(plan_rooms.size() - 1):
+		var from_room: RoomData = plan_rooms[index]
+		var to_room: RoomData = plan_rooms[index + 1]
+		links.append({
+			"from_room": index,
+			"from_side": "right",
+			"from_cell": from_room.get_connector_cell("right"),
+			"to_room": index + 1,
+			"to_side": "left",
+			"to_cell": to_room.get_connector_cell("left"),
+		})
+	_pending_plan["links"] = links
+	var sequence: Array = []
+	for room in plan_rooms:
+		sequence.append((room as RoomData).room_type)
+	_pending_plan["sequence"] = sequence
+	var raw_options: Dictionary = _pending_plan.get("options", {}).duplicate(true)
+	raw_options["length"] = plan_rooms.size()
+	_pending_plan["options"] = raw_options
+
+
+func _on_run_add_room_pressed() -> void:
+	if _pending_plan.is_empty():
+		return
+	var plan_rooms: Array = _pending_plan.get("rooms", [])
+	var room: RoomData = _make_blank_run_room()
+	var insert_at: int = clampi(_run_room_index + 1, 0, plan_rooms.size())
+	plan_rooms.insert(insert_at, room)
+	_rebuild_run_links()
+	_run_room_index = insert_at
+	_switch_run_room(insert_at)
+	_status_text = "Комната добавлена после %d." % insert_at
+	_refresh_info()
+
+
+func _on_run_delete_room_pressed() -> void:
+	if _pending_plan.is_empty():
+		return
+	var plan_rooms: Array = _pending_plan.get("rooms", [])
+	if plan_rooms.size() <= 1:
+		_status_text = "Нельзя удалить единственную комнату забега."
+		_refresh_info()
+		return
+	var removed_index: int = _run_room_index
+	plan_rooms.remove_at(removed_index)
+	_rebuild_run_links()
+	_run_room_index = clampi(removed_index, 0, plan_rooms.size() - 1)
+	_switch_run_room(_run_room_index)
+	_status_text = "Комната %d удалена." % (removed_index + 1)
+	_refresh_info()
+
+
+func _on_run_exit_pressed() -> void:
+	if _pending_plan.is_empty():
+		return
+	var restore: RoomData = _room_before_run
+	_clear_run_editing()
+	if restore != null:
+		controller.replace_room(restore)
+	_status_text = "Выход из забега."
+	_refresh_info()
+	if canvas != null and canvas.is_inside_tree():
+		canvas.fit_view()
+
+
+func _clear_run_editing() -> void:
+	_pending_plan = {}
+	_room_before_run = null
+	_run_room_index = 0
+	_used_plan_on_test = false
+	_update_test_button()
+	_update_run_bar()
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 class_name GeneratorDialog
 extends Control
-## Окно генератора забега: seed + «Новый seed», биом, сложность, длина 5..12,
+## Окно генератора забега: seed + «Новый seed», биом, сложность, длина 1..100,
 ## опциональные двойной прыжок и рывок. «Собрать забег» отдаёт options наверх.
 
 signal generate_requested(options: Dictionary)
@@ -9,8 +9,7 @@ signal closed
 var _seed_edit: LineEdit
 var _biome_option: OptionButton
 var _difficulty_option: OptionButton
-var _length_slider: HSlider
-var _length_label: Label
+var _length_edit: LineEdit
 var _double_jump_check: CheckButton
 var _dash_check: CheckButton
 var _error_label: Label
@@ -90,32 +89,27 @@ func _build() -> void:
 	root.add_child(_difficulty_option)
 
 	# --- Длина ---
-	root.add_child(UiKit.label("Длина забега, комнат", 13, GamePalette.TEXT_MUTED))
+	root.add_child(UiKit.label("Длина забега, комнат (от %d до %d)" % [RunGenerator.LENGTH_MIN, RunGenerator.LENGTH_MAX], 13, GamePalette.TEXT_MUTED))
 	var length_row: HBoxContainer = HBoxContainer.new()
 	length_row.add_theme_constant_override("separation", 8)
 	root.add_child(length_row)
 	var less_button: Button = UiKit.button("−", false, 48, 48)
 	less_button.add_theme_font_size_override("font_size", 22)
 	length_row.add_child(less_button)
-	_length_slider = HSlider.new()
-	_length_slider.min_value = float(RunGenerator.LENGTH_MIN)
-	_length_slider.max_value = float(RunGenerator.LENGTH_MAX)
-	_length_slider.step = 1.0
-	_length_slider.value = 7.0
-	_length_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_length_slider.custom_minimum_size = Vector2(80.0, 44.0)
-	_length_slider.focus_mode = Control.FOCUS_NONE
-	length_row.add_child(_length_slider)
+	_length_edit = LineEdit.new()
+	_length_edit.text = "7"
+	_length_edit.max_length = 3
+	_length_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_length_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	UiKit.input_height(_length_edit, 48)
+	_length_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	length_row.add_child(_length_edit)
 	var more_button: Button = UiKit.button("+", false, 48, 48)
 	more_button.add_theme_font_size_override("font_size", 22)
 	length_row.add_child(more_button)
-	_length_label = UiKit.label("7 комнат", 15, GamePalette.TEXT)
-	_length_label.custom_minimum_size = Vector2(98.0, 0.0)
-	_length_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	length_row.add_child(_length_label)
-	less_button.pressed.connect(_change_length.bind(-1.0))
-	more_button.pressed.connect(_change_length.bind(1.0))
-	_length_slider.value_changed.connect(_on_length_changed)
+	less_button.pressed.connect(_change_length.bind(-1))
+	more_button.pressed.connect(_change_length.bind(1))
+	_length_edit.text_changed.connect(func(_text: String) -> void: _error_label.visible = false)
 
 	# --- Способности ---
 	root.add_child(UiKit.label("Способности игрока", 13, GamePalette.TEXT_MUTED))
@@ -149,21 +143,18 @@ func _build() -> void:
 	bottom.add_child(generate_button)
 
 
-func _change_length(delta: float) -> void:
-	_length_slider.value = clampf(_length_slider.value + delta, float(RunGenerator.LENGTH_MIN), float(RunGenerator.LENGTH_MAX))
+func _change_length(delta: int) -> void:
+	var current: int = int(_length_edit.text.strip_edges()) if _length_edit.text.strip_edges().is_valid_int() else 7
+	var next: int = clampi(current + delta, RunGenerator.LENGTH_MIN, RunGenerator.LENGTH_MAX)
+	_length_edit.text = str(next)
+	_error_label.visible = false
 
 
-func _on_length_changed(value: float) -> void:
-	var count: int = int(round(value))
-	_length_label.text = "%d %s" % [count, _rooms_word(count)]
-
-
-func _rooms_word(count: int) -> String:
-	if count % 10 == 1 and count % 100 != 11:
-		return "комната"
-	if count % 10 >= 2 and count % 10 <= 4 and (count % 100 < 10 or count % 100 >= 20):
-		return "комнаты"
-	return "комнат"
+func _parse_length() -> int:
+	var text: String = _length_edit.text.strip_edges()
+	if not text.is_valid_int():
+		return -1
+	return int(text)
 
 
 func _on_new_seed_pressed() -> void:
@@ -180,11 +171,15 @@ func _on_generate_pressed() -> void:
 	if seed_text == "":
 		seed_text = RunGenerator.make_seed_text()
 		_seed_edit.text = seed_text
+	var length_value: int = _parse_length()
+	if length_value < RunGenerator.LENGTH_MIN or length_value > RunGenerator.LENGTH_MAX:
+		show_error("Длина забега должна быть целым числом от %d до %d." % [RunGenerator.LENGTH_MIN, RunGenerator.LENGTH_MAX])
+		return
 	var options: Dictionary = {
 		"seed": seed_text,
 		"biome": str(GamePalette.BIOME_ORDER[clampi(_biome_option.selected, 0, GamePalette.BIOME_ORDER.size() - 1)]),
 		"difficulty": str(RunGenerator.DIFFICULTY_ORDER[clampi(_difficulty_option.selected, 0, RunGenerator.DIFFICULTY_ORDER.size() - 1)]),
-		"length": int(round(_length_slider.value)),
+		"length": length_value,
 		"double_jump": _double_jump_check.button_pressed,
 		"dash": _dash_check.button_pressed,
 	}
