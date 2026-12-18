@@ -149,8 +149,10 @@ func _draw() -> void:
 	if controller == null or controller.room == null:
 		return
 	var room: RoomData = controller.room
+	var view_transform: Transform2D = Transform2D(0.0, Vector2(zoom, zoom), 0.0, pan)
+	BackgroundController.apply_shader(self, BackgroundController.config_for_room(room), RoomRenderer.world_size(room))
 	draw_set_transform(pan, 0.0, Vector2(zoom, zoom))
-	RoomRenderer.draw_background(self, room)
+	RoomRenderer.draw_background(self, room, Vector2.ZERO, view_transform)
 	if show_grid:
 		RoomRenderer.draw_grid(self, room, zoom)
 	RoomRenderer.draw_terrain(self, room)

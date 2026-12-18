@@ -157,11 +157,19 @@ func set_room_type(room_type: String) -> bool:
 
 
 func set_background(background_id: String) -> bool:
-	## Меняет запечённый фон комнаты ("" — простой фон).
-	if not Backgrounds.is_valid_background(background_id) or room.background == background_id:
+	## Меняет фон комнаты на встроенную тему ("" — простой фон).
+	if not Backgrounds.is_valid_background(background_id):
+		return false
+	return set_background_config(Backgrounds.theme_config(background_id), "Фон")
+
+
+func set_background_config(new_config: Dictionary, label: String = "Фон") -> bool:
+	## Меняет весь конфиг фона (база, параллакс, пропы) одной командой Undo.
+	var clean: Dictionary = BackgroundController.normalize_config(new_config)
+	if room == null or clean == room.background_config:
 		return false
 	_flush_preview()
-	var command: MetaCommand = MetaCommand.new(room, "background", room.background, background_id, "Фон")
+	var command: MetaCommand = MetaCommand.new(room, "background_config", room.get_meta_value("background_config"), clean, label)
 	return _execute(command, true)
 
 

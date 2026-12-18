@@ -56,8 +56,8 @@ static func build_manifest(rooms: Array, _options: Dictionary = {}) -> Dictionar
 			var accent_id: String = str(room.fx_markers[fx_cell])
 			if FxRegistry.is_valid_accent(accent_id):
 				used_fx[accent_id] = true
-		if room.background != "":
-			used_backgrounds[room.background] = true
+		for bg_path in BackgroundController.asset_paths_for_room(room):
+			used_backgrounds[str(bg_path)] = true
 	var errors: Array = []
 	var warnings: Array = []
 	if room_infos.is_empty():
@@ -76,9 +76,8 @@ static func build_manifest(rooms: Array, _options: Dictionary = {}) -> Dictionar
 	if not used_fx.is_empty():
 		for asset_path in FxRegistry.ASSETS:
 			_add_asset(assets, str(asset_path))
-	for bg_id in used_backgrounds.keys():
-		for bg_path in Backgrounds.asset_paths(str(bg_id)):
-			_add_asset(assets, str(bg_path))
+	for bg_path in used_backgrounds.keys():
+		_add_asset(assets, str(bg_path))
 
 	var asset_list: Array = assets.keys()
 	asset_list.sort()

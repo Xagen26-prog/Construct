@@ -1,10 +1,13 @@
 class_name Backgrounds
 extends RefCounted
-## Фоны комнат.
+## Реестр тем фона комнат.
 ## ITEMS с "layered" = true — наборы из двух слоёв (пиксель-арт):
 ## base (вертикальный градиент) и far (детальный дальний слой с бесшовным
-## повтором по горизонтали). Пропы в фон не входят — это отдельные объекты.
+## повтором по горизонтали). Пропы в тему не входят — это отдельные объекты.
 ## Остальные — готовые запечённые картинки-сцены.
+##
+## Полный конфиг фона комнаты (тема + база + параллакс + пропы) собирает и
+## рисует BackgroundController; здесь только каталог встроенных тем.
 
 const ITEMS: Array = [
 	{"id": "forest", "title": "Лес", "path": "res://assets/backgrounds/forest.png"},
@@ -13,15 +16,18 @@ const ITEMS: Array = [
 	{"id": "desert", "title": "Пустыня", "path": "res://assets/backgrounds/desert.png"},
 	{"id": "sky", "title": "Небо", "path": "res://assets/backgrounds/sky.png"},
 	{"id": "dungeon", "title": "Подземелье", "path": "res://assets/backgrounds/dungeon.png"},
-	{"id": "layers_forest", "title": "Лес — слои", "layered": true, "dir": "res://assets/backgrounds/layers/forest/"},
-	{"id": "layers_snow", "title": "Снежная локация", "layered": true, "dir": "res://assets/backgrounds/layers/snow/"},
-	{"id": "layers_castle", "title": "Замок — слои", "layered": true, "dir": "res://assets/backgrounds/layers/castle/"},
-	{"id": "layers_night", "title": "Звёздная ночь", "layered": true, "dir": "res://assets/backgrounds/layers/night/"},
-	{"id": "layers_meadow", "title": "Луг с горами", "layered": true, "dir": "res://assets/backgrounds/layers/meadow/"},
-	{"id": "layers_desert", "title": "Пустыня — слои", "layered": true, "dir": "res://assets/backgrounds/layers/desert/"},
+	{"id": "layers_forest", "title": "Лес — слои", "layered": true, "dir": "res://assets/backgrounds/layers/forest/", "base_colors": ["#1f6e56", "#072a23"]},
+	{"id": "layers_snow", "title": "Снежная локация", "layered": true, "dir": "res://assets/backgrounds/layers/snow/", "base_colors": ["#9ad4ee", "#163a5c"]},
+	{"id": "layers_castle", "title": "Замок — слои", "layered": true, "dir": "res://assets/backgrounds/layers/castle/", "base_colors": ["#4a3a70", "#120c26"]},
+	{"id": "layers_night", "title": "Звёздная ночь", "layered": true, "dir": "res://assets/backgrounds/layers/night/", "base_colors": ["#273a82", "#070a24"]},
+	{"id": "layers_meadow", "title": "Луг с горами", "layered": true, "dir": "res://assets/backgrounds/layers/meadow/", "base_colors": ["#a4e4ea", "#236b8e"]},
+	{"id": "layers_desert", "title": "Пустыня — слои", "layered": true, "dir": "res://assets/backgrounds/layers/desert/", "base_colors": ["#f0c682", "#6e3f1d"]},
 ]
 
 const LAYER_NAMES: Array = ["base", "far_layer"]
+const DEFAULT_FAR_SCROLL_X: float = 0.35
+const DEFAULT_FAR_SCROLL_Y: float = 0.03
+const DEFAULT_FAR_HEIGHT: float = 0.62
 
 static var _textures: Dictionary = {}
 static var _layers: Dictionary = {}
@@ -110,6 +116,40 @@ static func get_texture(background_id: String) -> Texture2D:
 	var texture: Texture2D = _load_texture(path_of(background_id))
 	_textures[background_id] = texture
 	return texture
+
+
+static func theme_config(background_id: String) -> Dictionary:
+	## Конфиг фона по умолчанию для встроенной темы (пути и параметры).
+	## Пустой словарь — «Без фона» или неизвестная тема.
+	var item: Dictionary = get_item(background_id)
+	if item.is_empty():
+		return {}
+	var base: Dictionary = {"mode": "gradient", "color": "#1a2a40", "color2": "#0c1626", "path": "", "shader": "gradient_grain"}
+	var parallax: Dictionary = {"enabled": false, "layers": []}
+	if bool(item.get("layered", false)):
+		var colors: Array = item.get("base_colors", ["#1f6e56", "#072a23"])
+		base.color = str(colors[0])
+		base.color2 = str(colors[1]) if colors.size() > 1 else str(colors[0])
+		parallax = {
+			"enabled": true,
+			"layers": [{
+				"id": "far",
+				"path": layer_path(background_id, "far_layer"),
+				"scroll_x": DEFAULT_FAR_SCROLL_X,
+				"scroll_y": DEFAULT_FAR_SCROLL_Y,
+				"height": DEFAULT_FAR_HEIGHT,
+				"tile_x": true,
+			}],
+		}
+	else:
+		base.mode = "image"
+		base.path = str(item.get("path", ""))
+	return {
+		"theme_id": background_id,
+		"base": base,
+		"parallax": parallax,
+		"props": [],
+	}
 
 
 static func get_layers(background_id: String) -> Dictionary:

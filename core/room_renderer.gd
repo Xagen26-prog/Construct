@@ -82,59 +82,9 @@ static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") ->
 	return mask
 
 
-static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO) -> void:
-	var size: Vector2 = world_size(room)
-	var layers: Dictionary = Backgrounds.get_layers(room.background)
-	if not layers.is_empty():
-		_draw_layered_background(canvas, room, layers, parallax)
-		return
-	# Запечённый фон растягивается на всю комнату; небольшой запас по краям
-	# позволяет сдвигать его для параллакса без появления пустых полос.
-	var bg_texture: Texture2D = Backgrounds.get_texture(room.background)
-	if bg_texture != null:
-		var pad: float = 0.06
-		var over_size: Vector2 = size * (1.0 + pad * 2.0)
-		var shift: Vector2 = Vector2(clampf(parallax.x, -1.0, 1.0), clampf(parallax.y, -1.0, 1.0)) * size * pad
-		var dest: Rect2 = Rect2(-size * pad + shift, over_size)
-		canvas.draw_texture_rect(bg_texture, dest, false)
-		return
-	var colors: Dictionary = background_colors()
-	var cell: float = float(GameConfig.CELL_SIZE)
-	canvas.draw_rect(Rect2(Vector2.ZERO, size), colors["bg"])
-	# Дальний план: горизонтальные полосы через ряд, создают глубину без текстур.
-	var band: Color = colors["band"]
-	for row in range(0, room.height, 2):
-		canvas.draw_rect(Rect2(0.0, float(row) * cell, size.x, cell), Color(band.r, band.g, band.b, 0.55))
-	# Верхняя дымка.
-	var fog: Color = colors["fog"]
-	canvas.draw_rect(Rect2(0.0, 0.0, size.x, cell * 2.0), Color(fog.r, fog.g, fog.b, 0.35))
-	canvas.draw_rect(Rect2(0.0, cell * 2.0, size.x, cell * 1.5), Color(fog.r, fog.g, fog.b, 0.16))
-	# Дальние колонны-силуэты (только как фон, не влияют на коллизии).
-	for index in range(1, room.width, 4):
-		var x: float = float(index) * cell + cell * 0.5
-		var column_width: float = cell * 0.8
-		var top: float = cell * 1.2
-		var bottom: float = size.y - cell
-		canvas.draw_rect(Rect2(x - column_width * 0.5, top, column_width, bottom - top), Color(band.r, band.g, band.b, 0.65))
-		canvas.draw_rect(Rect2(x - column_width * 0.5, top, column_width * 0.28, maxf(bottom - top, 0.0)), Color(fog.r, fog.g, fog.b, 0.45))
-
-
-static func _draw_layered_background(canvas: CanvasItem, room: RoomData, layers: Dictionary, parallax: Vector2) -> void:
-	## База растягивается на комнату, дальний слой тайлится по горизонтали
-	## со сдвигом от параллакса. Пропы в фон не входят.
-	var size: Vector2 = world_size(room)
-	var base: Texture2D = layers.get("base")
-	if base != null:
-		canvas.draw_texture_rect(base, Rect2(Vector2.ZERO, size), false)
-	var far: Texture2D = layers.get("far")
-	if far != null and far.get_height() > 0:
-		var tile_h: float = size.y * 0.62
-		var tile_w: float = tile_h * float(far.get_width()) / float(far.get_height())
-		var shift: float = clampf(parallax.x, -1.0, 1.0) * size.x * 0.035
-		var x: float = -fposmod(shift, tile_w)
-		while x < size.x:
-			canvas.draw_texture_rect(far, Rect2(x, size.y - tile_h, tile_w, tile_h), false)
-			x += tile_w
+static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY) -> void:
+	## База → слои параллакса → пропы. Вся логика в BackgroundController.
+	BackgroundController.draw(canvas, room, BackgroundController.config_for_room(room), parallax, view_transform)
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:

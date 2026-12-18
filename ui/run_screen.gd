@@ -974,8 +974,9 @@ func _draw() -> void:
 	if _room == null:
 		return
 	var view_origin: Vector2 = _applied_view_origin
+	BackgroundController.apply_shader(self, BackgroundController.config_for_room(_room), RoomRenderer.world_size(_room))
 	draw_set_transform(view_origin, 0.0, Vector2.ONE)
-	RoomRenderer.draw_background(self, _room, _background_parallax())
+	RoomRenderer.draw_background(self, _room, _background_parallax(), Transform2D(0.0, view_origin))
 	RoomRenderer.draw_terrain(self, _room)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var room_rect: Rect2 = Rect2(view_origin, RoomRenderer.world_size(_room))

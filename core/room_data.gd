@@ -14,6 +14,9 @@ var id: String = ""
 var name: String = "Комната"
 var room_type: String = "combat"
 var background: String = ""
+## Лёгкий конфиг фона: тема, база, параллакс, пропы (см. BackgroundController).
+## Пустой словарь — «Без фона» или старая комната без конфига.
+var background_config: Dictionary = {}
 var width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 var height: int = GameConfig.DEFAULT_ROOM_SIZE.y
 var layers: Dictionary = {}
@@ -206,6 +209,8 @@ func get_meta_value(field: String) -> Variant:
 			return room_type
 		"background":
 			return background
+		"background_config":
+			return background_config.duplicate(true)
 	return null
 
 
@@ -227,6 +232,13 @@ func set_meta_value(field: String, value: Variant) -> bool:
 			if not Backgrounds.is_valid_background(str(value)):
 				return false
 			background = str(value)
+			background_config = Backgrounds.theme_config(background)
+			return true
+		"background_config":
+			if not (value is Dictionary):
+				return false
+			background_config = value.duplicate(true)
+			background = str(background_config.get("theme_id", ""))
 			return true
 	return false
 
@@ -241,6 +253,7 @@ func clone() -> RoomData:
 	copy.id = id
 	copy.name = name
 	copy.background = background
+	copy.background_config = background_config.duplicate(true)
 	for cell in fx_markers.keys():
 		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
@@ -287,7 +300,9 @@ func to_dict() -> Dictionary:
 		"connectors": connectors_out,
 		"spawn": spawn_out,
 	}
-	if background != "":
+	if not background_config.is_empty():
+		meta_out["background"] = background_config.duplicate(true)
+	elif background != "":
 		meta_out["background"] = background
 	if not fx_markers.is_empty():
 		var fx_out: Array = []
@@ -343,11 +358,24 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 	# Поле meta.biome из старых комнат безопасно игнорируется.
 	var room: RoomData = RoomData.new(w, h, room_type)
 	var raw_background: Variant = meta.get("background", "")
-	var bg_id: String = str(raw_background) if raw_background != null else ""
-	if bg_id != "" and not Backgrounds.is_valid_background(bg_id):
-		warnings.append("Неизвестный фон «%s» — используется простой фон." % bg_id)
-		bg_id = ""
-	room.background = bg_id
+	if raw_background is Dictionary:
+		# Новый формат: лёгкий конфиг фона (тема + база + параллакс + пропы).
+		var raw_text: String = JSON.stringify(raw_background)
+		if raw_text != "{}":
+			var clean_bg: Dictionary = BackgroundController.normalize_config(raw_background, warnings)
+			if clean_bg.is_empty() and not (raw_background as Dictionary).is_empty():
+				warnings.append("Фон: пустой или некорректный конфиг — используется простой фон.")
+			room.background_config = clean_bg
+			room.background = str(clean_bg.get("theme_id", ""))
+	else:
+		# Старый формат: строка с id фона.
+		var bg_id: String = str(raw_background) if raw_background != null else ""
+		if bg_id != "" and not Backgrounds.is_valid_background(bg_id):
+			warnings.append("Неизвестный фон «%s» — используется простой фон." % bg_id)
+			bg_id = ""
+		room.background = bg_id
+		if bg_id != "":
+			room.background_config = Backgrounds.theme_config(bg_id)
 	room.id = str(meta.get("id", ""))
 	room.name = str(meta.get("name", "Комната"))
 

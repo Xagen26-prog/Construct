@@ -612,8 +612,13 @@ func _refresh_info() -> void:
 		GameConfig.room_type_title(room.room_type), room.width, room.height,
 	])
 	parts.append("комната %d/%d" % [_room_index + 1, maxi(_rooms.size(), 1)])
-	if room.background != "":
-		parts.append("фон: %s" % Backgrounds.title_of(room.background))
+	var bg_config: Dictionary = BackgroundController.config_for_room(room)
+	if not bg_config.is_empty():
+		var bg_label: String = "фон: %s" % BackgroundController.title_of_config(bg_config)
+		var prop_count: int = (bg_config.get("props", []) as Array).size()
+		if prop_count > 0:
+			bg_label += ", пропов: %d" % prop_count
+		parts.append(bg_label)
 	if _status_text != "":
 		parts.append(_status_text)
 	if _hover_cell.x >= 0 and room.in_bounds(_hover_cell):
@@ -828,15 +833,15 @@ func _on_room_delete_pressed() -> void:
 func _open_background_dialog() -> void:
 	if modal_layer.visible or _run_screen != null or controller.room == null:
 		return
-	var dialog: BackgroundDialog = BackgroundDialog.new(controller.room.background)
-	dialog.background_selected.connect(_on_background_selected.bind(dialog))
+	var dialog: BackgroundDialog = BackgroundDialog.new(controller.room)
+	dialog.background_config_applied.connect(_on_background_config_applied.bind(dialog))
 	dialog.closed.connect(_on_modal_closed.bind(dialog))
 	_open_modal(dialog)
 
 
-func _on_background_selected(background_id: String, dialog: BackgroundDialog) -> void:
-	if controller.set_background(background_id):
-		_status_text = "Фон: %s" % Backgrounds.title_of(background_id)
+func _on_background_config_applied(config: Dictionary, dialog: BackgroundDialog) -> void:
+	if controller.set_background_config(config, "Фон"):
+		_status_text = "Фон: %s" % BackgroundController.title_of_config(controller.room.background_config)
 	else:
 		_status_text = ""
 	_refresh_info()
