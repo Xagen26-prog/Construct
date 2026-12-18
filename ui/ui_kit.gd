@@ -88,10 +88,10 @@ static func style_button(button: Button, accent: bool = false, danger: bool = fa
 		border = GamePalette.DANGER
 		font_color = GamePalette.TEXT
 		font_pressed = GamePalette.TEXT
-	button.add_theme_stylebox_override("normal", panel_style(normal, 10, border, 1, 14, 9))
-	button.add_theme_stylebox_override("hover", panel_style(hover, 10, border.lightened(0.2), 1, 14, 9))
-	button.add_theme_stylebox_override("pressed", panel_style(pressed, 10, GamePalette.ACCENT if not accent else GamePalette.TEXT, 2, 14, 9))
-	button.add_theme_stylebox_override("disabled", panel_style(disabled, 10, border.darkened(0.35), 1, 14, 9))
+	button.add_theme_stylebox_override("normal", panel_style(normal, 4, border, 1, 6, 4))
+	button.add_theme_stylebox_override("hover", panel_style(hover, 4, border.lightened(0.2), 1, 6, 4))
+	button.add_theme_stylebox_override("pressed", panel_style(pressed, 4, GamePalette.ACCENT if not accent else GamePalette.TEXT, 2, 6, 4))
+	button.add_theme_stylebox_override("disabled", panel_style(disabled, 4, border.darkened(0.35), 1, 6, 4))
 	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	button.add_theme_color_override("font_color", font_color)
 	button.add_theme_color_override("font_hover_color", font_color.lightened(0.12) if not accent else font_color)
@@ -104,7 +104,8 @@ static func style_button(button: Button, accent: bool = false, danger: bool = fa
 static func button(text: String, accent: bool = false, min_height: int = 48, min_width: int = 0, danger: bool = false, teal: bool = false) -> Button:
 	var node: Button = Button.new()
 	node.text = text
-	node.custom_minimum_size = Vector2(float(min_width), float(min_height))
+	node.custom_minimum_size = Vector2(round(float(min_width) / 2.5), round(float(min_height) / 2.5))
+	node.add_theme_font_size_override("font_size", 10)
 	node.focus_mode = Control.FOCUS_NONE
 	node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	style_button(node, accent, danger, teal)
@@ -112,9 +113,11 @@ static func button(text: String, accent: bool = false, min_height: int = 48, min
 
 
 static func input_height(node: Control, height: int = 48) -> void:
-	node.custom_minimum_size.y = float(height)
+	node.custom_minimum_size.y = round(float(height) / 2.5)
 	if node is LineEdit:
-		node.add_theme_font_size_override("font_size", 16)
+		node.add_theme_font_size_override("font_size", 10)
+	elif node is OptionButton:
+		node.add_theme_font_size_override("font_size", 10)
 
 
 static func fill_width(node: Control) -> void:

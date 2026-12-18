@@ -129,7 +129,7 @@ static func config_for_room(room: RoomData) -> Dictionary:
 
 
 static func default_base() -> Dictionary:
-	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false}
+	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false, "autoscroll_x": 0.02, "autoscroll_y": 0.0}
 
 
 static func base_rect(base: Dictionary, size: Vector2) -> Rect2:
@@ -215,6 +215,8 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 		base_out.w = _clamp_float(base.get("w", 1.0), 0.05, 4.0, 1.0)
 		base_out.h = _clamp_float(base.get("h", 1.0), 0.05, 4.0, 1.0)
 		base_out.tile_x = bool(base.get("tile_x", false))
+		base_out.autoscroll_x = _auto_scroll_value(base, "x")
+		base_out.autoscroll_y = _auto_scroll_value(base, "y")
 
 	var parallax_out: Dictionary = {"enabled": false, "layers": []}
 	var parallax_raw: Variant = source.get("parallax", {})
@@ -733,7 +735,7 @@ static func draw(canvas: CanvasItem, room: RoomData, config: Dictionary, paralla
 		_draw_plain_fallback(canvas, room, size)
 		canvas.draw_set_transform_matrix(view_transform)
 		return
-	_draw_base(canvas, cfg.get("base", {}), size)
+	_draw_base(canvas, cfg.get("base", {}), size, time)
 	_draw_parallax(canvas, cfg.get("parallax", {}), size, parallax, time)
 	_draw_props(canvas, cfg.get("props", []), size, parallax, view_transform, time)
 	canvas.draw_set_transform_matrix(view_transform)
@@ -759,7 +761,7 @@ static func _draw_plain_fallback(canvas: CanvasItem, room: RoomData, size: Vecto
 		canvas.draw_rect(Rect2(x - column_width * 0.5, top, column_width * 0.28, maxf(bottom - top, 0.0)), Color(fog.r, fog.g, fog.b, 0.45))
 
 
-static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2) -> void:
+static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2, time: float = 0.0) -> void:
 	var mode: String = str(base.get("mode", "solid"))
 	var color: Color = Color.html(str(base.get("color", "#16233a")))
 	var color2: Color = Color.html(str(base.get("color2", "#0b1322")))
@@ -779,6 +781,11 @@ static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2) -> v
 			var texture: Texture2D = _load_texture(str(base.get("path", "")))
 			if texture != null and texture.get_width() > 0 and texture.get_height() > 0:
 				var image_rect: Rect2 = base_rect(base, size)
+				var auto_x: float = _auto_scroll_value(base, "x")
+				var auto_y: float = _auto_scroll_value(base, "y")
+				# Автоскролл базы: линейный дрейф по времени.
+				image_rect.position.x += time * auto_x * size.x
+				image_rect.position.y += time * auto_y * size.y
 				if bool(base.get("tile_x", false)):
 					_draw_tiled_x(canvas, texture, image_rect, size.x)
 				else:
