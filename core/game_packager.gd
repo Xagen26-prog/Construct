@@ -77,7 +77,8 @@ static func build_manifest(rooms: Array, _options: Dictionary = {}) -> Dictionar
 		for asset_path in FxRegistry.ASSETS:
 			_add_asset(assets, str(asset_path))
 	for bg_id in used_backgrounds.keys():
-		_add_asset(assets, Backgrounds.path_of(str(bg_id)))
+		for bg_path in Backgrounds.asset_paths(str(bg_id)):
+			_add_asset(assets, str(bg_path))
 
 	var asset_list: Array = assets.keys()
 	asset_list.sort()
