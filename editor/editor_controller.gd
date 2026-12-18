@@ -156,6 +156,15 @@ func set_room_type(room_type: String) -> bool:
 
 
 
+func set_background(background_id: String) -> bool:
+	## Меняет запечённый фон комнаты ("" — простой фон).
+	if not Backgrounds.is_valid_background(background_id) or room.background == background_id:
+		return false
+	_flush_preview()
+	var command: MetaCommand = MetaCommand.new(room, "background", room.background, background_id, "Фон")
+	return _execute(command, true)
+
+
 func set_room_size(new_width: int, new_height: int) -> bool:
 	## Меняет ширину и высоту комнаты одной командой (Undo возвращает клетки).
 	## Размер вне пределов GameConfig или совпадающий с текущим — false.

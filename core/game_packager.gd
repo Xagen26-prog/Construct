@@ -35,6 +35,7 @@ static func build_manifest(rooms: Array, _options: Dictionary = {}) -> Dictionar
 	## Возвращает {"ok", "assets", "items", "fx", "rooms", "errors", "warnings"}.
 	var used_items: Dictionary = {}
 	var used_fx: Dictionary = {}
+	var used_backgrounds: Dictionary = {}
 	var room_infos: Array = []
 	for raw_room in rooms:
 		if not (raw_room is RoomData):
@@ -55,6 +56,8 @@ static func build_manifest(rooms: Array, _options: Dictionary = {}) -> Dictionar
 			var accent_id: String = str(room.fx_markers[fx_cell])
 			if FxRegistry.is_valid_accent(accent_id):
 				used_fx[accent_id] = true
+		if room.background != "":
+			used_backgrounds[room.background] = true
 	var errors: Array = []
 	var warnings: Array = []
 	if room_infos.is_empty():
@@ -73,6 +76,8 @@ static func build_manifest(rooms: Array, _options: Dictionary = {}) -> Dictionar
 	if not used_fx.is_empty():
 		for asset_path in FxRegistry.ASSETS:
 			_add_asset(assets, str(asset_path))
+	for bg_id in used_backgrounds.keys():
+		_add_asset(assets, Backgrounds.path_of(str(bg_id)))
 
 	var asset_list: Array = assets.keys()
 	asset_list.sort()

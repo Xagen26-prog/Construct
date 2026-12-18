@@ -53,7 +53,7 @@ enum PhysicsLayer {
 }
 
 # --- Игрок: базовые параметры ---
-## Эти числа использует и Reachability, поэтому меняйте их только здесь.
+## Эти числа использует и проверка достижимости, поэтому меняйте их только здесь.
 const PLAYER_MAX_HP: int = 5
 const MOVE_SPEED: float = 260.0
 const ACCELERATION: float = 2400.0

@@ -1,6 +1,6 @@
 class_name RunScreen
 extends Control
-## Игровой экран: одиночный тест комнаты или собранный генератором забег.
+## Игровой экран: тест одной комнаты из редактора.
 ## Рисует фон и платформы в _draw(), держит RoomRuntime, игрока, пул частиц,
 ## HUD, экранные кнопки, паузу и финальное окно. Возврат в редактор — сигнал closed.
 ##
@@ -18,7 +18,6 @@ const TOAST_TIME: float = 1.7
 ## Скорость плавного слежения камеры за игроком (доля на секунду).
 const VIEW_FOLLOW_SPEED: float = 9.0
 
-var _plan: Dictionary = {}
 var _rooms: Array = []
 var _single_mode: bool = true
 var _options: Dictionary = {}
@@ -49,7 +48,6 @@ var _overlay_title: Label
 var _overlay_stats: Label
 var _overlay_continue_button: Button
 var _overlay_retry_button: Button
-var _overlay_new_seed_button: Button
 var _overlay_editor_button: Button
 var _overlay_touch_button: Button
 var _overlay_shake_button: Button
@@ -145,42 +143,14 @@ func setup(payload: Dictionary) -> void:
 	_touch_available = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
 	_touch_enabled = _touch_available
 
-	var plan_raw: Variant = payload.get("plan", null)
-	var has_plan: bool = false
-	if plan_raw is Dictionary:
-		var plan_dict: Dictionary = plan_raw
-		if not plan_dict.is_empty() and bool(plan_dict.get("ok", false)) and plan_dict.get("rooms", []) is Array:
-			has_plan = true
-	if has_plan:
-		var plan: Dictionary = plan_raw
-		_plan = plan
-		_single_mode = false
-		_rooms = []
-		for room_raw in plan.get("rooms", []):
-			if room_raw is RoomData:
-				_rooms.append((room_raw as RoomData).clone())
-		if _rooms.is_empty():
-			_single_mode = true
-		var raw_options: Variant = plan.get("options", {})
-		_options = raw_options.duplicate(true) if raw_options is Dictionary else {}
-		_options = RunGenerator.normalize_options(_options)
-	if _single_mode:
-		_plan = {}
-		_rooms = []
-		_single_source = null
-		var room_raw: Variant = payload.get("room", null)
-		if room_raw is RoomData:
-			_single_source = (room_raw as RoomData).clone()
-		else:
-			_single_source = RoomData.new()
-		_rooms = [_single_source.clone()]
-		_options = {
-			"seed": "",
-			"difficulty": "normal",
-			"length": 1,
-			"double_jump": true,
-			"dash": true,
-		}
+	_single_source = null
+	var room_raw: Variant = payload.get("room", null)
+	if room_raw is RoomData:
+		_single_source = (room_raw as RoomData).clone()
+	else:
+		_single_source = RoomData.new()
+	_rooms = [_single_source.clone()]
+	_options = {"double_jump": true, "dash": true}
 	_reset_and_start()
 
 
@@ -292,11 +262,6 @@ func _build_overlay() -> void:
 	_overlay_retry_button.pressed.connect(_restart_same_seed)
 	root.add_child(_overlay_retry_button)
 
-	_overlay_new_seed_button = UiKit.button("Новый seed", false, 50, 0, false, true)
-	_overlay_new_seed_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_overlay_new_seed_button.pressed.connect(_restart_new_seed)
-	root.add_child(_overlay_new_seed_button)
-
 	_overlay_touch_button = UiKit.button("Экранные кнопки: выкл", false, 48)
 	_overlay_touch_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_overlay_touch_button.toggle_mode = true
@@ -393,46 +358,9 @@ func _clamp_cell(room: RoomData, cell: Vector2i) -> Vector2i:
 func _restart_same_seed() -> void:
 	if _player == null:
 		return
-	if _single_mode and _single_source != null:
+	if _single_source != null:
 		_rooms = [_single_source.clone()]
 	_reset_and_start()
-
-
-func _restart_new_seed() -> void:
-	if _single_mode:
-		return
-	var options: Dictionary = _options.duplicate(true)
-	options["seed"] = RunGenerator.make_seed_text()
-	var plan: Dictionary = RunGenerator.generate(options, _load_templates())
-	if not bool(plan.get("ok", false)):
-		var errors: Array = plan.get("errors", [])
-		var shown: Array = []
-		for index in range(mini(errors.size(), 5)):
-			shown.append(str(errors[index]))
-		_overlay_stats.text = "Не удалось собрать новый забег:\n%s" % "\n".join(shown)
-		return
-	_plan = plan
-	_rooms = []
-	for room_raw in plan.get("rooms", []):
-		if room_raw is RoomData:
-			_rooms.append((room_raw as RoomData).clone())
-	if _rooms.is_empty():
-		return
-	var plan_options: Variant = plan.get("options", {})
-	_options = RunGenerator.normalize_options(plan_options.duplicate(true) if plan_options is Dictionary else options)
-	_reset_and_start()
-
-
-func _load_templates() -> Dictionary:
-	var templates: Dictionary = {}
-	for room_type in GameConfig.ROOM_TYPES:
-		templates[str(room_type)] = []
-	for room_type in GameConfig.ROOM_TYPES:
-		var result: Dictionary = SaveSystem.load_room("res://data/rooms/%s.json" % str(room_type))
-		var room: Variant = result.get("room", null)
-		if bool(result.get("ok", false)) and room is RoomData:
-			templates[str(room_type)].append(room)
-	return templates
 
 
 func _close_to_editor() -> void:
@@ -468,7 +396,6 @@ func _pause() -> void:
 	_overlay_stats.text = "%s\n%s" % [_room_progress_text(), _pause_stats_text()]
 	_overlay_continue_button.visible = true
 	_overlay_retry_button.text = "Заново"
-	_overlay_new_seed_button.visible = not _single_mode
 	_overlay_touch_button.set_pressed_no_signal(_touch_enabled)
 	_overlay_touch_button.text = "Экранные кнопки: %s" % ("вкл" if _touch_enabled else "выкл")
 	_overlay_shake_button.set_pressed_no_signal(screen_shake_enabled)
@@ -511,7 +438,6 @@ func _finish(won: bool, title: String) -> void:
 	_overlay_stats.text = _finish_stats_text(won)
 	_overlay_continue_button.visible = false
 	_overlay_retry_button.text = "Заново"
-	_overlay_new_seed_button.visible = not _single_mode
 	_overlay_touch_button.set_pressed_no_signal(_touch_enabled)
 	_overlay_touch_button.text = "Экранные кнопки: %s" % ("вкл" if _touch_enabled else "выкл")
 	_overlay_shake_button.set_pressed_no_signal(screen_shake_enabled)
@@ -829,19 +755,9 @@ func on_checkpoint(local_pos: Vector2) -> void:
 	_refresh_hud()
 
 
-func try_transition(side: String) -> void:
-	if _finished or _paused_game or _single_mode or _room == null:
-		return
-	if _transition_lock > 0.0:
-		return
-	if side != "left" and side != "right":
-		return
-	var target_index: int = _room_index + (1 if side == "right" else -1)
-	if target_index < 0 or target_index >= _rooms.size():
-		return
-	var entry_side: String = "left" if side == "right" else "right"
-	_transition_lock = TRANSITION_COOLDOWN
-	_load_room(target_index, entry_side, false)
+func try_transition(_side: String) -> void:
+	## Переходы между комнатами в тесте не используются.
+	return
 
 
 func on_exit_reached() -> void:
@@ -849,7 +765,7 @@ func on_exit_reached() -> void:
 		return
 	var exit_pos: Vector2 = _player.position if _player != null else Vector2.ZERO
 	fx_play("exit_reach", exit_pos)
-	_finish(true, "Комната пройдена!" if _single_mode else "Забег пройден!")
+	_finish(true, "Комната пройдена!")
 
 
 func on_enemy_killed(_local_pos: Vector2) -> void:
@@ -924,6 +840,20 @@ func _refresh_hud() -> void:
 		_room_label.text = "Комната: %d/%d" % [_room_index + 1, maxi(_rooms.size(), 1)]
 
 
+func _background_parallax() -> Vector2:
+	## Нормированный сдвиг фона от положения игрока: дальний слой идёт медленнее.
+	if _room == null or _player == null or not is_instance_valid(_player):
+		return Vector2.ZERO
+	var world: Vector2 = RoomRenderer.world_size(_room)
+	if world.x <= 0.0 or world.y <= 0.0:
+		return Vector2.ZERO
+	var center: Vector2 = world * 0.5
+	return Vector2(
+		clampf((_player.position.x - center.x) / maxf(center.x, 1.0), -1.0, 1.0),
+		clampf((_player.position.y - center.y) / maxf(center.y, 1.0), -1.0, 1.0)
+	)
+
+
 func _room_progress_text() -> String:
 	if _room == null:
 		return "Комната: —"
@@ -937,25 +867,19 @@ func _pause_stats_text() -> String:
 		"Реликвии: %d" % int(_stats.get("relics", 0)),
 		"Время: %s" % _format_time(float(_stats.get("time", 0.0))),
 	]
-	if not _single_mode:
-		parts.append("Seed: %s" % str(_options.get("seed", "")))
 	return "   ".join(PackedStringArray(parts))
 
 
 func _finish_stats_text(won: bool) -> String:
 	var lines: Array = []
 	if won:
-		lines.append("Забег собран и пройден." if not _single_mode else "Комната пройдена.")
+		lines.append("Комната пройдена.")
 	else:
 		lines.append("HP закончились. Попробуйте ещё раз.")
 	lines.append("Монеты: %d   ·   Реликвии: %d   ·   Врагов побеждено: %d" % [
 		int(_stats.get("coins", 0)), int(_stats.get("relics", 0)), int(_stats.get("kills", 0)),
 	])
 	lines.append("Время: %s" % _format_time(float(_stats.get("time", 0.0))))
-	if not _single_mode:
-		lines.append("Seed: %s   ·   Комнат пройдено: %d/%d" % [
-			str(_options.get("seed", "")), _room_index + 1, maxi(_rooms.size(), 1),
-		])
 	return "\n".join(lines)
 
 
@@ -1051,7 +975,7 @@ func _draw() -> void:
 		return
 	var view_origin: Vector2 = _applied_view_origin
 	draw_set_transform(view_origin, 0.0, Vector2.ONE)
-	RoomRenderer.draw_background(self, _room)
+	RoomRenderer.draw_background(self, _room, _background_parallax())
 	RoomRenderer.draw_terrain(self, _room)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var room_rect: Rect2 = Rect2(view_origin, RoomRenderer.world_size(_room))

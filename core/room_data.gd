@@ -13,6 +13,7 @@ const LAYER_TOP_ORDER: Array = ["objects", "terrain", "back"]
 var id: String = ""
 var name: String = "Комната"
 var room_type: String = "combat"
+var background: String = ""
 var width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 var height: int = GameConfig.DEFAULT_ROOM_SIZE.y
 var layers: Dictionary = {}
@@ -203,6 +204,8 @@ func get_meta_value(field: String) -> Variant:
 			return name
 		"room_type":
 			return room_type
+		"background":
+			return background
 	return null
 
 
@@ -220,6 +223,11 @@ func set_meta_value(field: String, value: Variant) -> bool:
 				return false
 			room_type = str(value)
 			return true
+		"background":
+			if not Backgrounds.is_valid_background(str(value)):
+				return false
+			background = str(value)
+			return true
 	return false
 
 
@@ -232,6 +240,7 @@ func clone() -> RoomData:
 	var copy: RoomData = RoomData.new(width, height, room_type)
 	copy.id = id
 	copy.name = name
+	copy.background = background
 	for cell in fx_markers.keys():
 		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
@@ -278,6 +287,8 @@ func to_dict() -> Dictionary:
 		"connectors": connectors_out,
 		"spawn": spawn_out,
 	}
+	if background != "":
+		meta_out["background"] = background
 	if not fx_markers.is_empty():
 		var fx_out: Array = []
 		var sorted_cells: Array = fx_markers.keys()
@@ -331,6 +342,12 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		room_type = "combat"
 	# Поле meta.biome из старых комнат безопасно игнорируется.
 	var room: RoomData = RoomData.new(w, h, room_type)
+	var raw_background: Variant = meta.get("background", "")
+	var bg_id: String = str(raw_background) if raw_background != null else ""
+	if bg_id != "" and not Backgrounds.is_valid_background(bg_id):
+		warnings.append("Неизвестный фон «%s» — используется простой фон." % bg_id)
+		bg_id = ""
+	room.background = bg_id
 	room.id = str(meta.get("id", ""))
 	room.name = str(meta.get("name", "Комната"))
 

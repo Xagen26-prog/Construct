@@ -82,10 +82,20 @@ static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") ->
 	return mask
 
 
-static func draw_background(canvas: CanvasItem, room: RoomData) -> void:
+static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO) -> void:
+	var size: Vector2 = world_size(room)
+	# Запечённый фон растягивается на всю комнату; небольшой запас по краям
+	# позволяет сдвигать его для параллакса без появления пустых полос.
+	var bg_texture: Texture2D = Backgrounds.get_texture(room.background)
+	if bg_texture != null:
+		var pad: float = 0.06
+		var over_size: Vector2 = size * (1.0 + pad * 2.0)
+		var shift: Vector2 = Vector2(clampf(parallax.x, -1.0, 1.0), clampf(parallax.y, -1.0, 1.0)) * size * pad
+		var dest: Rect2 = Rect2(-size * pad + shift, over_size)
+		canvas.draw_texture_rect(bg_texture, dest, false)
+		return
 	var colors: Dictionary = background_colors()
 	var cell: float = float(GameConfig.CELL_SIZE)
-	var size: Vector2 = world_size(room)
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), colors["bg"])
 	# Дальний план: горизонтальные полосы через ряд, создают глубину без текстур.
 	var band: Color = colors["band"]
