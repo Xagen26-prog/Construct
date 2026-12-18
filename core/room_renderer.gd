@@ -82,9 +82,9 @@ static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") ->
 	return mask
 
 
-static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY) -> void:
+static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY, time: float = 0.0) -> void:
 	## База → слои параллакса → пропы. Вся логика в BackgroundController.
-	BackgroundController.draw(canvas, room, BackgroundController.config_for_room(room), parallax, view_transform)
+	BackgroundController.draw(canvas, room, BackgroundController.config_for_room(room), parallax, view_transform, time)
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:

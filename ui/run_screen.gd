@@ -71,6 +71,7 @@ var _shake_time: float = 0.0
 var _shake_strength: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
 var _applied_view_origin: Vector2 = Vector2.ZERO
+var _bg_time: float = 0.0
 var _hitstop_until_ms: int = 0
 var _hitstop_active: bool = false
 var _fx_rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -295,6 +296,7 @@ func _reset_and_start() -> void:
 	_shake_time = 0.0
 	_shake_strength = 0.0
 	_shake_offset = Vector2.ZERO
+	_bg_time = 0.0
 	_finished = false
 	_paused_game = false
 	_overlay.visible = false
@@ -848,9 +850,11 @@ func _background_parallax() -> Vector2:
 	if world.x <= 0.0 or world.y <= 0.0:
 		return Vector2.ZERO
 	var center: Vector2 = world * 0.5
+	# Сдвиг камеры: фон отстаёт от игрока (правильный параллакс),
+	# поэтому берём позицию игрока со знаком минус.
 	return Vector2(
-		clampf((_player.position.x - center.x) / maxf(center.x, 1.0), -1.0, 1.0),
-		clampf((_player.position.y - center.y) / maxf(center.y, 1.0), -1.0, 1.0)
+		clampf(-( _player.position.x - center.x) / maxf(center.x, 1.0), -1.0, 1.0),
+		clampf(-( _player.position.y - center.y) / maxf(center.y, 1.0), -1.0, 1.0)
 	)
 
 
@@ -965,6 +969,7 @@ func _process(delta: float) -> void:
 		_shake_offset = Vector2.ZERO
 		_shake_strength = 0.0
 	if _room != null and _player != null and is_instance_valid(_player):
+		_bg_time += delta
 		_update_view(false, delta)
 		_tick_fx(delta)
 
@@ -976,7 +981,7 @@ func _draw() -> void:
 	var view_origin: Vector2 = _applied_view_origin
 	BackgroundController.apply_shader(self, BackgroundController.config_for_room(_room), RoomRenderer.world_size(_room))
 	draw_set_transform(view_origin, 0.0, Vector2.ONE)
-	RoomRenderer.draw_background(self, _room, _background_parallax(), Transform2D(0.0, view_origin))
+	RoomRenderer.draw_background(self, _room, _background_parallax(), Transform2D(0.0, view_origin), _bg_time)
 	RoomRenderer.draw_terrain(self, _room)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var room_rect: Rect2 = Rect2(view_origin, RoomRenderer.world_size(_room))

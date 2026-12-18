@@ -639,6 +639,8 @@ func _build_parallax_tab() -> void:
 		var layer_ref: Dictionary = _config.parallax.layers[index]
 		_add_slider(card_box, "Скорость X (от камеры)", layer_ref, "scroll_x", 0.0, 1.5, 0.01, Backgrounds.DEFAULT_FAR_SCROLL_X)
 		_add_slider(card_box, "Скорость Y", layer_ref, "scroll_y", 0.0, 0.5, 0.01, Backgrounds.DEFAULT_FAR_SCROLL_Y)
+		_add_slider(card_box, "Автоскролл X", layer_ref, "autoscroll_x", -2.0, 2.0, 0.01, 0.02)
+		_add_slider(card_box, "Автоскролл Y", layer_ref, "autoscroll_y", -2.0, 2.0, 0.01, 0.0)
 		_add_slider(card_box, "Сдвиг X (доля комнаты)", layer_ref, "x", -1.0, 1.0, 0.01)
 		_add_slider(card_box, "Сдвиг Y (доля комнаты)", layer_ref, "y", -1.0, 1.0, 0.01)
 		_add_slider(card_box, "Ширина (доля комнаты)", layer_ref, "w", 0.1, 3.0, 0.01, 1.0)
@@ -793,6 +795,38 @@ func _build_props_tab() -> void:
 			scale_value.text = "%.2f" % value
 			_refresh_preview()
 		)
+		var auto_x_row: HBoxContainer = HBoxContainer.new()
+		auto_x_row.add_theme_constant_override("separation", 6)
+		_tab_host.add_child(auto_x_row)
+		auto_x_row.add_child(UiKit.label("Автоскролл X", 12, GamePalette.TEXT_MUTED))
+		var auto_x_slider: HSlider = HSlider.new()
+		auto_x_slider.min_value = -2.0
+		auto_x_slider.max_value = 2.0
+		auto_x_slider.step = 0.01
+		auto_x_slider.value = float(prop.get("autoscroll_x", 0.01))
+		auto_x_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		auto_x_slider.custom_minimum_size = Vector2(160.0, 28.0)
+		auto_x_row.add_child(auto_x_slider)
+		auto_x_slider.value_changed.connect(func(value: float) -> void:
+			prop["autoscroll_x"] = value
+			_refresh_preview()
+		)
+		var auto_y_row: HBoxContainer = HBoxContainer.new()
+		auto_y_row.add_theme_constant_override("separation", 6)
+		_tab_host.add_child(auto_y_row)
+		auto_y_row.add_child(UiKit.label("Автоскролл Y", 12, GamePalette.TEXT_MUTED))
+		var auto_y_slider: HSlider = HSlider.new()
+		auto_y_slider.min_value = -2.0
+		auto_y_slider.max_value = 2.0
+		auto_y_slider.step = 0.01
+		auto_y_slider.value = float(prop.get("autoscroll_y", 0.0))
+		auto_y_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		auto_y_slider.custom_minimum_size = Vector2(160.0, 28.0)
+		auto_y_row.add_child(auto_y_slider)
+		auto_y_slider.value_changed.connect(func(value: float) -> void:
+			prop["autoscroll_y"] = value
+			_refresh_preview()
+		)
 
 	# Авторазброс, очистка, сброс.
 	var auto_row: HBoxContainer = HBoxContainer.new()
@@ -851,9 +885,11 @@ func _scatter_props() -> void:
 			"x": snappedf(rng.randf_range(0.06, 0.94), 0.01),
 			"y": snappedf(rng.randf_range(0.55, 0.94), 0.01),
 			"scale": snappedf(rng.randf_range(0.7, 1.25), 0.05),
-			"flip": rng.randf() < 0.5,
-			"rotation": 0.0,
-			"depth": depth,
+					"flip": rng.randf() < 0.5,
+		"rotation": 0.0,
+		"depth": depth,
+		"autoscroll_x": 0.01,
+		"autoscroll_y": 0.0,
 		})
 		added += 1
 	_set_message("Разбросано пропов: %d (seed %d)." % [added, seed_value])
@@ -946,8 +982,10 @@ func _preview_pressed(norm: Vector2, _view_transform: Transform2D, world: Vector
 			"y": snappedf(y, 0.01),
 			"scale": 1.0,
 			"flip": false,
-			"rotation": 0.0,
-			"depth": 0,
+					"rotation": 0.0,
+		"depth": 0,
+		"autoscroll_x": 0.01,
+		"autoscroll_y": 0.0,
 		})
 		_selected_prop = _config.props.size() - 1
 		_drag = true
@@ -1093,6 +1131,8 @@ func _import_file(path: String, kind: String) -> void:
 				layer.w = float(layers[_replace_layer_index].get("w", 1.0))
 				layer.h = float(layers[_replace_layer_index].get("h", 1.0))
 				layer.tile_x = bool(layers[_replace_layer_index].get("tile_x", false))
+				layer.autoscroll_x = float(layers[_replace_layer_index].get("autoscroll_x", layer.autoscroll_x))
+				layer.autoscroll_y = float(layers[_replace_layer_index].get("autoscroll_y", layer.autoscroll_y))
 				layers[_replace_layer_index] = layer
 				_selected_layer = _replace_layer_index
 			elif layers.size() < BackgroundController.MAX_PARALLAX_LAYERS:

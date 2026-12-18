@@ -105,6 +105,8 @@ static func default_layer(path: String = "", layer_id: String = "far") -> Dictio
 		"path": path,
 		"scroll_x": Backgrounds.DEFAULT_FAR_SCROLL_X,
 		"scroll_y": Backgrounds.DEFAULT_FAR_SCROLL_Y,
+		"autoscroll_x": 0.02,
+		"autoscroll_y": 0.0,
 		"x": 0.0,
 		"y": 0.0,
 		"w": 1.0,
@@ -146,6 +148,25 @@ static func _clean_color(value: Variant, fallback: String) -> String:
 	if text == "" or not Color.html_is_valid(text):
 		return fallback
 	return Color.html(text).to_html(false)
+
+
+static func _auto_scroll_value(source: Dictionary, axis: String) -> float:
+	## Скорость автоскролла для оси "x" или "y" (доли комнаты в секунду).
+	## Поддерживаются алиасы autoscroll_x/auto_x/auto_scroll_x и autoscroll_y/...
+	var suffixes: Array = ["autoscroll", "auto", "auto_scroll", "scroll_auto"]
+	var candidates: Array = []
+	for suffix in suffixes:
+		candidates.append("%s_%s" % [str(suffix), axis])
+		candidates.append("%s%s" % [str(suffix), axis])
+	var found: Variant = null
+	for key in candidates:
+		if source.has(key):
+			found = source.get(key)
+			break
+	if found == null:
+		# Значение по умолчанию: лёгкий дрейф, чтобы фон «дышал» даже в покое.
+		found = 0.02 if axis == "x" else 0.0
+	return _clamp_float(found, -2.0, 2.0, 0.02 if axis == "x" else 0.0)
 
 
 static func _clamp_float(value: Variant, lo: float, hi: float, fallback: float) -> float:
@@ -236,6 +257,8 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 					"path": path,
 					"scroll_x": _clamp_float(layer.get("scroll_x", 0.35), 0.0, 1.5, 0.35),
 					"scroll_y": _clamp_float(layer.get("scroll_y", 0.03), 0.0, 0.5, 0.03),
+					"autoscroll_x": _auto_scroll_value(layer, "x"),
+					"autoscroll_y": _auto_scroll_value(layer, "y"),
 					"x": rect_x,
 					"y": rect_y,
 					"w": rect_w,
@@ -268,6 +291,8 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 				"flip": bool(prop.get("flip", false)),
 				"rotation": rotation,
 				"depth": clampi(int(_clamp_float(prop.get("depth", 0), -2.0, 2.0, 0.0)), -2, 2),
+				"autoscroll_x": _auto_scroll_value(prop, "x"),
+				"autoscroll_y": _auto_scroll_value(prop, "y"),
 			})
 
 	if source.is_empty():
@@ -698,7 +723,7 @@ static func list_custom_assets(kind: String = "") -> Array:
 # Отрисовка (редактор, превью диалога и рантайм)
 # ---------------------------------------------------------------------------
 
-static func draw(canvas: CanvasItem, room: RoomData, config: Dictionary, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY) -> void:
+static func draw(canvas: CanvasItem, room: RoomData, config: Dictionary, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY, time: float = 0.0) -> void:
 	if canvas == null or room == null:
 		return
 	var size: Vector2 = Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE))
@@ -709,8 +734,8 @@ static func draw(canvas: CanvasItem, room: RoomData, config: Dictionary, paralla
 		canvas.draw_set_transform_matrix(view_transform)
 		return
 	_draw_base(canvas, cfg.get("base", {}), size)
-	_draw_parallax(canvas, cfg.get("parallax", {}), size, parallax)
-	_draw_props(canvas, cfg.get("props", []), size, parallax, view_transform)
+	_draw_parallax(canvas, cfg.get("parallax", {}), size, parallax, time)
+	_draw_props(canvas, cfg.get("props", []), size, parallax, view_transform, time)
 	canvas.draw_set_transform_matrix(view_transform)
 
 
@@ -775,20 +800,25 @@ static func _draw_gradient(canvas: CanvasItem, rect: Rect2, top: Color, bottom: 
 	canvas.draw_polygon(points, colors_arr)
 
 
-static func layer_rect(layer: Dictionary, size: Vector2, shift: Vector2 = Vector2.ZERO) -> Rect2:
+static func layer_rect(layer: Dictionary, size: Vector2, shift: Vector2 = Vector2.ZERO, time: float = 0.0) -> Rect2:
 	## Прямоугольник слоя параллакса в пикселях комнаты: положение и размер
-	## в долях комнаты плюс сдвиг от камеры.
+	## в долях комнаты плюс сдвиг от камеры и автоскролл.
 	var scroll_x: float = clampf(float(layer.get("scroll_x", 0.35)), 0.0, 1.5)
 	var scroll_y: float = clampf(float(layer.get("scroll_y", 0.03)), 0.0, 0.5)
 	var shift_x: float = -clampf(shift.x, -1.0, 1.0) * scroll_x * size.x * 0.5
 	var shift_y: float = -clampf(shift.y, -1.0, 1.0) * scroll_y * size.y * 0.5
-	var x: float = float(layer.get("x", 0.0)) * size.x + shift_x
-	var y: float = float(layer.get("y", 0.0)) * size.y + shift_y
+	var auto_x: float = _auto_scroll_value(layer, "x")
+	var auto_y: float = _auto_scroll_value(layer, "y")
+	# Линейный дрейф: для повтора по X отрисовка сама заворачивает координату.
+	var auto_shift_x: float = time * auto_x * size.x
+	var auto_shift_y: float = time * auto_y * size.y
+	var x: float = float(layer.get("x", 0.0)) * size.x + shift_x + auto_shift_x
+	var y: float = float(layer.get("y", 0.0)) * size.y + shift_y + auto_shift_y
 	var w: float = maxf(float(layer.get("w", 1.0)), 0.05) * size.x
 	var h: float = maxf(float(layer.get("h", 1.0)), 0.05) * size.y
 	if bool(layer.get("tile_x", false)):
 		# При повторе по X слой занимает всю ширину комнаты, а высота берётся из h.
-		x = float(layer.get("x", 0.0)) * size.x + shift_x
+		x = float(layer.get("x", 0.0)) * size.x + shift_x + auto_shift_x
 		w = size.x
 	return Rect2(x, y, w, h)
 
@@ -803,7 +833,7 @@ static func _draw_tiled_x(canvas: CanvasItem, texture: Texture2D, rect: Rect2, l
 		x += tile_w
 
 
-static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vector2, shift: Vector2) -> void:
+static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vector2, shift: Vector2, time: float = 0.0) -> void:
 	if not bool(parallax.get("enabled", false)):
 		return
 	for raw_layer in parallax.get("layers", []):
@@ -813,14 +843,14 @@ static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vecto
 		var texture: Texture2D = _load_texture(str(layer.get("path", "")))
 		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
 			continue
-		var rect: Rect2 = layer_rect(layer, size, shift)
+		var rect: Rect2 = layer_rect(layer, size, shift, time)
 		if bool(layer.get("tile_x", false)):
 			_draw_tiled_x(canvas, texture, rect, size.x)
 		else:
 			canvas.draw_texture_rect(texture, rect, false)
 
 
-static func _draw_props(canvas: CanvasItem, props: Array, size: Vector2, shift: Vector2, view_transform: Transform2D) -> void:
+static func _draw_props(canvas: CanvasItem, props: Array, size: Vector2, shift: Vector2, view_transform: Transform2D, time: float = 0.0) -> void:
 	if props.is_empty():
 		return
 	var order: Array = []
@@ -845,6 +875,12 @@ static func _draw_props(canvas: CanvasItem, props: Array, size: Vector2, shift: 
 		var pos: Vector2 = Vector2(clampf(float(prop.get("x", 0.5)), 0.0, 1.0) * size.x, clampf(float(prop.get("y", 0.5)), 0.0, 1.0) * size.y)
 		# Лёгкий параллакс пропов в зависимости от глубины: дальние идут медленнее.
 		pos.x -= clampf(shift.x, -1.0, 1.0) * size.x * 0.02 * float(depth + 2)
+		# Автоскролл: проп медленно двигается даже без движения игрока.
+		var prop_auto_x: float = _auto_scroll_value(prop, "x")
+		var prop_auto_y: float = _auto_scroll_value(prop, "y")
+		# Линейный дрейф пропа.
+		pos.x += time * prop_auto_x * size.x
+		pos.y += time * prop_auto_y * size.y
 		var flip: bool = bool(prop.get("flip", false))
 		var rotation: float = float(prop.get("rotation", 0.0))
 		var local: Transform2D = Transform2D(rotation, Vector2(-1.0 if flip else 1.0, 1.0), 0.0, pos)
