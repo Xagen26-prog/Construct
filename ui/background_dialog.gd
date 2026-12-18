@@ -147,20 +147,11 @@ func build_ui() -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 12))
 	panel.custom_minimum_size = Vector2(760.0, 0.0)
-	panel.custom_maximum_size = Vector2(760.0, 620.0)
 	center.add_child(panel)
-
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_child(scroll)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 8)
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(content)
+	panel.add_child(content)
 
 	content.add_child(UiKit.label("Фон комнаты", 20, GamePalette.TEXT))
 	var hint: Label = UiKit.label("Три независимых слоя: база, параллакс и пропы. Загруженные картинки открываются в оригинальном размере, их можно двигать, менять им размер и включить бесшовный повтор по X. Собранный фон можно сохранить как пресет.", 12, GamePalette.TEXT_MUTED, true)
@@ -220,10 +211,17 @@ func build_ui() -> void:
 		tabs.add_child(tab_button)
 		_tab_buttons[tab_id] = tab_button
 
+	var tab_scroll: ScrollContainer = ScrollContainer.new()
+	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	tab_scroll.custom_minimum_size = Vector2(0.0, 320.0)
+	tab_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(tab_scroll)
+
 	_tab_host = VBoxContainer.new()
 	_tab_host.add_theme_constant_override("separation", 8)
-	_tab_host.custom_minimum_size = Vector2(0.0, 250.0)
-	content.add_child(_tab_host)
+	_tab_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_scroll.add_child(_tab_host)
 
 	_message_label = UiKit.label("", 12, GamePalette.TEXT_MUTED, true)
 	_message_label.custom_minimum_size = Vector2(0.0, 20.0)
