@@ -129,7 +129,7 @@ static func config_for_room(room: RoomData) -> Dictionary:
 
 
 static func default_base() -> Dictionary:
-	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false, "autoscroll_x": 0.02, "autoscroll_y": 0.0}
+	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false, "autoscroll_x": 0.02, "autoscroll_y": 0.0, "scroll_scale_x": 0.0, "scroll_scale_y": 0.0}
 
 
 static func base_rect(base: Dictionary, size: Vector2) -> Rect2:
@@ -167,6 +167,24 @@ static func _auto_scroll_value(source: Dictionary, axis: String) -> float:
 		# Значение по умолчанию: лёгкий дрейф, чтобы фон «дышал» даже в покое.
 		found = 0.02 if axis == "x" else 0.0
 	return _clamp_float(found, -2.0, 2.0, 0.02 if axis == "x" else 0.0)
+
+
+static func _base_scroll_scale(base: Dictionary, axis: String) -> float:
+	## Коэффициент реакции базы на движение игрока по оси "x" или "y".
+	## 0.0 — нет реакции. Поддерживаются ключи scroll_scale_x/scroll_scale_y,
+	## scroll_scale (массив) и scroll_x/scroll_y.
+	var index: int = 0 if axis == "x" else 1
+	var raw: Variant = null
+	var scalar_key: String = "scroll_scale_x" if axis == "x" else "scroll_scale_y"
+	if base.has(scalar_key):
+		raw = base.get(scalar_key)
+	elif base.has("scroll_scale") and base.get("scroll_scale") is Array:
+		var arr: Array = base.get("scroll_scale")
+		if arr.size() > index:
+			raw = arr[index]
+	elif base.has("scroll_x" if axis == "x" else "scroll_y"):
+		raw = base.get("scroll_x" if axis == "x" else "scroll_y")
+	return _clamp_float(raw, 0.0, 1.5, 0.0)
 
 
 static func _clamp_float(value: Variant, lo: float, hi: float, fallback: float) -> float:
@@ -217,6 +235,26 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 		base_out.tile_x = bool(base.get("tile_x", false))
 		base_out.autoscroll_x = _auto_scroll_value(base, "x")
 		base_out.autoscroll_y = _auto_scroll_value(base, "y")
+		# Реакция базы на движение игрока (параллакс-сдвиг). 0.0 — нет реакции.
+		var base_scroll_x_raw: Variant = null
+		var base_scroll_y_raw: Variant = null
+		var base_scroll_scale_raw: Variant = base.get("scroll_scale", null)
+		if base_scroll_scale_raw is Array:
+			var scroll_arr: Array = base_scroll_scale_raw
+			if scroll_arr.size() > 0:
+				base_scroll_x_raw = scroll_arr[0]
+			if scroll_arr.size() > 1:
+				base_scroll_y_raw = scroll_arr[1]
+		if base.has("scroll_scale_x"):
+			base_scroll_x_raw = base.get("scroll_scale_x")
+		if base.has("scroll_scale_y"):
+			base_scroll_y_raw = base.get("scroll_scale_y")
+		if base.has("scroll_x"):
+			base_scroll_x_raw = base.get("scroll_x")
+		if base.has("scroll_y"):
+			base_scroll_y_raw = base.get("scroll_y")
+		base_out["scroll_scale_x"] = _clamp_float(base_scroll_x_raw, 0.0, 1.5, 0.0)
+		base_out["scroll_scale_y"] = _clamp_float(base_scroll_y_raw, 0.0, 1.5, 0.0)
 
 	var parallax_out: Dictionary = {"enabled": false, "layers": []}
 	var parallax_raw: Variant = source.get("parallax", {})
@@ -735,7 +773,7 @@ static func draw(canvas: CanvasItem, room: RoomData, config: Dictionary, paralla
 		_draw_plain_fallback(canvas, room, size)
 		canvas.draw_set_transform_matrix(view_transform)
 		return
-	_draw_base(canvas, cfg.get("base", {}), size, time)
+	_draw_base(canvas, cfg.get("base", {}), size, parallax, time)
 	_draw_parallax(canvas, cfg.get("parallax", {}), size, parallax, time)
 	_draw_props(canvas, cfg.get("props", []), size, parallax, view_transform, time)
 	canvas.draw_set_transform_matrix(view_transform)
@@ -761,7 +799,7 @@ static func _draw_plain_fallback(canvas: CanvasItem, room: RoomData, size: Vecto
 		canvas.draw_rect(Rect2(x - column_width * 0.5, top, column_width * 0.28, maxf(bottom - top, 0.0)), Color(fog.r, fog.g, fog.b, 0.45))
 
 
-static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2, time: float = 0.0) -> void:
+static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2, shift: Vector2 = Vector2.ZERO, time: float = 0.0) -> void:
 	var mode: String = str(base.get("mode", "solid"))
 	var color: Color = Color.html(str(base.get("color", "#16233a")))
 	var color2: Color = Color.html(str(base.get("color2", "#0b1322")))
@@ -786,6 +824,11 @@ static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2, time
 				# Автоскролл базы: линейный дрейф по времени.
 				image_rect.position.x += time * auto_x * size.x
 				image_rect.position.y += time * auto_y * size.y
+				# Реакция базы на движение игрока (0.0 — нет реакции).
+				var base_scroll_x: float = _base_scroll_scale(base, "x")
+				var base_scroll_y: float = _base_scroll_scale(base, "y")
+				image_rect.position.x -= clampf(shift.x, -1.0, 1.0) * base_scroll_x * size.x * 0.5
+				image_rect.position.y -= clampf(shift.y, -1.0, 1.0) * base_scroll_y * size.y * 0.5
 				if bool(base.get("tile_x", false)):
 					_draw_tiled_x(canvas, texture, image_rect, size.x)
 				else:

@@ -551,6 +551,8 @@ func _build_base_tab() -> void:
 		_add_slider(_tab_host, "Высота", base, "h", 0.05, 4.0, 0.01, 1.0)
 		_add_slider(_tab_host, "Автоскролл X", base, "autoscroll_x", -2.0, 2.0, 0.0001, 0.0, 4)
 		_add_slider(_tab_host, "Автоскролл Y", base, "autoscroll_y", -2.0, 2.0, 0.0001, 0.0, 4)
+		_add_slider(_tab_host, "Реакция на движение X", base, "scroll_scale_x", 0.0, 1.5, 0.01, 0.0, 2)
+		_add_slider(_tab_host, "Реакция на движение Y", base, "scroll_scale_y", 0.0, 1.5, 0.01, 0.0, 2)
 		var base_tile_check: CheckBox = CheckBox.new()
 		base_tile_check.text = "Бесшовный повтор по X (плитка сохраняет пропорции)"
 		base_tile_check.button_pressed = bool(base.get("tile_x", false))
