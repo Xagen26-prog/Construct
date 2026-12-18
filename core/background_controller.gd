@@ -7,7 +7,7 @@ extends RefCounted
 ## {
 ##   "base": {"mode": "solid"|"gradient"|"shader"|"image", "color": "#..",
 ##            "color2": "#..", "path": "res://...", "shader": "gradient_grain",
-##            "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+##            "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false},
 ##   "parallax": {"enabled": true, "layers": [
 ##       {"id": "far"|"mid", "path": "res://...", "scroll_x": 0.35,
 ##        "scroll_y": 0.03, "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0,
@@ -17,8 +17,10 @@ extends RefCounted
 ## }
 ## Все координаты и размеры хранятся в долях комнаты, поэтому при изменении
 ## её размера фон, параллакс и пропы пересчитываются автоматически.
-## База и слои параллакса по умолчанию растянуты на всю комнату (x=0, y=0,
+## База и слои параллакса по умолчанию занимают всю комнату (x=0, y=0,
 ## w=1, h=1); их можно двигать (x, y) и менять им размер (w, h).
+## При tile_x=true картинка базы или слоя бесшовно повторяется по X
+## (плитка сохраняет пропорции, высота берётся из h).
 ## Собранный фон можно сохранить как именованный пресет (JSON).
 
 const CUSTOM_ROOT_RES: String = "res://assets/backgrounds/custom"
@@ -125,7 +127,14 @@ static func config_for_room(room: RoomData) -> Dictionary:
 
 
 static func default_base() -> Dictionary:
-	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false}
+
+
+static func base_rect(base: Dictionary, size: Vector2) -> Rect2:
+	## Прямоугольник базы-картинки в пикселях комнаты.
+	return Rect2(
+		Vector2(float(base.get("x", 0.0)) * size.x, float(base.get("y", 0.0)) * size.y),
+		Vector2(maxf(float(base.get("w", 1.0)), 0.05) * size.x, maxf(float(base.get("h", 1.0)), 0.05) * size.y))
 
 
 static func is_valid_color(text: String) -> bool:
@@ -184,6 +193,7 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 		base_out.y = _clamp_float(base.get("y", 0.0), -2.0, 2.0, 0.0)
 		base_out.w = _clamp_float(base.get("w", 1.0), 0.05, 4.0, 1.0)
 		base_out.h = _clamp_float(base.get("h", 1.0), 0.05, 4.0, 1.0)
+		base_out.tile_x = bool(base.get("tile_x", false))
 
 	var parallax_out: Dictionary = {"enabled": false, "layers": []}
 	var parallax_raw: Variant = source.get("parallax", {})
@@ -742,11 +752,12 @@ static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2) -> v
 				_draw_gradient(canvas, rect, color, color2)
 		"image":
 			var texture: Texture2D = _load_texture(str(base.get("path", "")))
-			if texture != null:
-				var image_rect: Rect2 = Rect2(
-					Vector2(float(base.get("x", 0.0)) * size.x, float(base.get("y", 0.0)) * size.y),
-					Vector2(maxf(float(base.get("w", 1.0)), 0.05) * size.x, maxf(float(base.get("h", 1.0)), 0.05) * size.y))
-				canvas.draw_texture_rect(texture, image_rect, false)
+			if texture != null and texture.get_width() > 0 and texture.get_height() > 0:
+				var image_rect: Rect2 = base_rect(base, size)
+				if bool(base.get("tile_x", false)):
+					_draw_tiled_x(canvas, texture, image_rect, size.x)
+				else:
+					canvas.draw_texture_rect(texture, image_rect, false)
 			else:
 				_draw_gradient(canvas, rect, color, color2)
 		_:
@@ -782,6 +793,16 @@ static func layer_rect(layer: Dictionary, size: Vector2, shift: Vector2 = Vector
 	return Rect2(x, y, w, h)
 
 
+static func _draw_tiled_x(canvas: CanvasItem, texture: Texture2D, rect: Rect2, limit_x: float) -> void:
+	## Бесшовный повтор по X: плитка сохраняет пропорции картинки.
+	var tile_h: float = rect.size.y
+	var tile_w: float = tile_h * float(texture.get_width()) / float(texture.get_height())
+	var x: float = fposmod(rect.position.x, maxf(tile_w, 1.0)) - tile_w
+	while x < limit_x:
+		canvas.draw_texture_rect(texture, Rect2(x, rect.position.y, tile_w, tile_h), false)
+		x += tile_w
+
+
 static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vector2, shift: Vector2) -> void:
 	if not bool(parallax.get("enabled", false)):
 		return
@@ -794,13 +815,7 @@ static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vecto
 			continue
 		var rect: Rect2 = layer_rect(layer, size, shift)
 		if bool(layer.get("tile_x", false)):
-			# Бесшовный повтор по X: размер плитки сохраняет пропорции картинки.
-			var tile_h: float = rect.size.y
-			var tile_w: float = tile_h * float(texture.get_width()) / float(texture.get_height())
-			var x: float = fposmod(rect.position.x, maxf(tile_w, 1.0)) - tile_w
-			while x < size.x:
-				canvas.draw_texture_rect(texture, Rect2(x, rect.position.y, tile_w, tile_h), false)
-				x += tile_w
+			_draw_tiled_x(canvas, texture, rect, size.x)
 		else:
 			canvas.draw_texture_rect(texture, rect, false)
 

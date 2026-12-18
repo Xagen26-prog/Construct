@@ -154,7 +154,7 @@ func build_ui() -> void:
 	panel.add_child(content)
 
 	content.add_child(UiKit.label("Фон комнаты", 20, GamePalette.TEXT))
-	var hint: Label = UiKit.label("Три независимых слоя: база, параллакс и пропы. Загруженные картинки растягиваются на всю комнату, их можно двигать и менять им размер. Собранный фон можно сохранить как пресет.", 12, GamePalette.TEXT_MUTED, true)
+	var hint: Label = UiKit.label("Три независимых слоя: база, параллакс и пропы. Загруженные картинки открываются в оригинальном размере, их можно двигать, менять им размер и включить бесшовный повтор по X. Собранный фон можно сохранить как пресет.", 12, GamePalette.TEXT_MUTED, true)
 	content.add_child(hint)
 
 	# Сохранение и загрузка собранного фона.
@@ -490,6 +490,14 @@ func _build_base_tab() -> void:
 				_ensure_config()
 				_config.base["mode"] = "image"
 				_config.base["path"] = str(existing_option.get_item_metadata(index))
+				var picked_width: int = 0
+				var picked_height: int = 0
+				for asset in custom:
+					if str(asset.path) == str(_config.base.path):
+						picked_width = int(asset.width)
+						picked_height = int(asset.height)
+						break
+				_set_base_original_size(_config.base, picked_width, picked_height)
 				_set_message("База: %s" % str(existing_option.get_item_metadata(index)).get_file())
 				_after_change(true)
 			)
@@ -514,12 +522,22 @@ func _build_base_tab() -> void:
 		)
 		_tab_host.add_child(fill_button)
 		_tab_host.add_child(UiKit.label("Положение и размер картинки (доли комнаты). Можно также перетаскивать картинку прямо в превью.", 11, GamePalette.TEXT_MUTED, true))
-		_add_slider(_tab_host, "Сдвиг X", base, "x", -1.0, 1.0, 0.01)
-		_add_slider(_tab_host, "Сдвиг Y", base, "y", -1.0, 1.0, 0.01)
-		_add_slider(_tab_host, "Ширина", base, "w", 0.1, 3.0, 0.01, 1.0)
-		_add_slider(_tab_host, "Высота", base, "h", 0.1, 3.0, 0.01, 1.0)
+		_add_slider(_tab_host, "Сдвиг X", base, "x", -2.0, 2.0, 0.01)
+		_add_slider(_tab_host, "Сдвиг Y", base, "y", -2.0, 2.0, 0.01)
+		_add_slider(_tab_host, "Ширина", base, "w", 0.05, 4.0, 0.01, 1.0)
+		_add_slider(_tab_host, "Высота", base, "h", 0.05, 4.0, 0.01, 1.0)
+		var base_tile_check: CheckBox = CheckBox.new()
+		base_tile_check.text = "Бесшовный повтор по X (плитка сохраняет пропорции)"
+		base_tile_check.button_pressed = bool(base.get("tile_x", false))
+		base_tile_check.toggled.connect(func(pressed: bool) -> void:
+			_ensure_config()
+			_config.base["tile_x"] = pressed
+			_set_message("База повторяется по X." if pressed else "Повтор базы по X выключен.")
+			_refresh_preview()
+		)
+		_tab_host.add_child(base_tile_check)
 	else:
-		_tab_host.add_child(UiKit.label("Заливка, градиент и шейдер всегда занимают всю комнату. Для картинки выберите тип «Картинка с ПК» или перетащите файл в окно. Картинка растягивается на всю комнату, её можно двигать и менять размер.", 12, GamePalette.TEXT_MUTED, true))
+		_tab_host.add_child(UiKit.label("Заливка, градиент и шейдер всегда занимают всю комнату. Для картинки выберите тип «Картинка с ПК» или перетащите файл в окно. Картинка открывается в оригинальном размере, её можно двигать, менять размер и включить повтор по X.", 12, GamePalette.TEXT_MUTED, true))
 
 
 # ---------------------------------------------------------------------------
@@ -634,7 +652,7 @@ func _build_parallax_tab() -> void:
 		)
 		card_box.add_child(tile_check)
 
-	_tab_host.add_child(UiKit.label("Слой по умолчанию растянут на всю комнату. Перетаскивайте слой в превью, чтобы двигать его; размер меняйте ползунками. Слои идут от дальнего к ближнему. Пропы в параллакс не входят.", 12, GamePalette.TEXT_MUTED, true))
+	_tab_host.add_child(UiKit.label("Слой открывается в оригинальном размере. Перетаскивайте слой в превью, чтобы двигать его; размер меняйте ползунками. Слои идут от дальнего к ближнему. Пропы в параллакс не входят.", 12, GamePalette.TEXT_MUTED, true))
 
 
 # ---------------------------------------------------------------------------
@@ -863,9 +881,9 @@ func _draw_preview_overlay(canvas: CanvasItem, view_transform: Transform2D, worl
 		var base: Dictionary = _config.get("base", {})
 		if str(base.get("mode", "")) != "image":
 			return
-		var base_rect: Rect2 = Rect2(
-			Vector2(float(base.get("x", 0.0)) * world.x, float(base.get("y", 0.0)) * world.y),
-			Vector2(float(base.get("w", 1.0)) * world.x, float(base.get("h", 1.0)) * world.y))
+		var base_rect: Rect2 = BackgroundController.base_rect(base, world)
+		if bool(base.get("tile_x", false)):
+			base_rect = Rect2(0.0, base_rect.position.y, world.x, base_rect.size.y)
 		canvas.draw_set_transform_matrix(view_transform)
 		canvas.draw_rect(base_rect.grow(2.0), highlight, false, 2.0)
 		return
@@ -967,8 +985,8 @@ func _move_dragged_prop(norm: Vector2) -> void:
 			return
 		var delta: Vector2 = norm - _drag_last_norm
 		_drag_last_norm = norm
-		base["x"] = clampf(snappedf(float(base.get("x", 0.0)) + delta.x, 0.01), -1.0, 1.0)
-		base["y"] = clampf(snappedf(float(base.get("y", 0.0)) + delta.y, 0.01), -1.0, 1.0)
+		base["x"] = clampf(snappedf(float(base.get("x", 0.0)) + delta.x, 0.01), -2.0, 2.0)
+		base["y"] = clampf(snappedf(float(base.get("y", 0.0)) + delta.y, 0.01), -2.0, 2.0)
 		_refresh_preview()
 		return
 	if _tab == "parallax":
@@ -993,6 +1011,19 @@ func _move_dragged_prop(norm: Vector2) -> void:
 # ---------------------------------------------------------------------------
 # Загрузка файлов (кнопка и drag-and-drop)
 # ---------------------------------------------------------------------------
+
+func _set_base_original_size(target: Dictionary, image_width: int, image_height: int) -> void:
+	## Ставит картинку базы или слоя в оригинальном размере по центру комнаты.
+	if target == null or image_width <= 0 or image_height <= 0 or _room == null:
+		return
+	var room_size: Vector2 = Vector2(float(_room.width * GameConfig.CELL_SIZE), float(_room.height * GameConfig.CELL_SIZE))
+	var w: float = clampf(float(image_width) / maxf(room_size.x, 1.0), 0.05, 4.0)
+	var h: float = clampf(float(image_height) / maxf(room_size.y, 1.0), 0.05, 4.0)
+	target["w"] = snappedf(w, 0.001)
+	target["h"] = snappedf(h, 0.001)
+	target["x"] = snappedf(clampf(0.5 - w * 0.5, -2.0, 2.0), 0.001)
+	target["y"] = snappedf(clampf(0.5 - h * 0.5, -2.0, 2.0), 0.001)
+
 
 func _open_file_dialog(kind: String) -> void:
 	_import_kind = kind
@@ -1042,11 +1073,14 @@ func _import_file(path: String, kind: String) -> void:
 		"base":
 			_config.base["mode"] = "image"
 			_config.base["path"] = asset_path
+			_config.base["tile_x"] = false
+			_set_base_original_size(_config.base, int(result.get("width", 0)), int(result.get("height", 0)))
 			_set_message("База загружена: %s" % str(result.get("message", "")))
 			_tab = "base"
 		"parallax":
 			var layers: Array = _config.parallax.get("layers", [])
 			var layer: Dictionary = BackgroundController.default_layer(asset_path, "mid" if layers.size() >= 1 else "far")
+			_set_base_original_size(layer, int(result.get("width", 0)), int(result.get("height", 0)))
 			if layers.size() >= 1:
 				layer.scroll_x = 0.2
 				layer.scroll_y = 0.02
@@ -1069,7 +1103,7 @@ func _import_file(path: String, kind: String) -> void:
 				return
 			_replace_layer_index = -1
 			_config.parallax["enabled"] = true
-			_set_message("%s Слой растянут на всю комнату: двигайте его в превью или ползунками." % str(result.get("message", "Слой загружен.")))
+			_set_message("%s Слой открыт в оригинальном размере: двигайте его в превью или ползунками." % str(result.get("message", "Слой загружен.")))
 			_tab = "parallax"
 		"prop":
 			_place_path = asset_path
