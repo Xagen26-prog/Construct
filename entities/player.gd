@@ -23,6 +23,9 @@ var max_hp: int = GameConfig.PLAYER_MAX_HP
 var hp: int = GameConfig.PLAYER_MAX_HP
 var double_jump_enabled: bool = true
 var dash_enabled: bool = true
+## Скорость ходьбы и высота прыжка (настраиваются в инспекторе).
+@export var walk_speed: float = GameConfig.MOVE_SPEED
+@export var jump_height: float = GameConfig.JUMP_HEIGHT_PX
 var facing: int = 1
 var is_dead: bool = false
 
@@ -73,6 +76,10 @@ func configure(options: Dictionary) -> void:
 	## options: {"double_jump": bool, "dash": bool}
 	double_jump_enabled = bool(options.get("double_jump", true))
 	dash_enabled = bool(options.get("dash", true))
+	if options.has("walk_speed"):
+		walk_speed = float(options.get("walk_speed", walk_speed))
+	if options.has("jump_height"):
+		jump_height = float(options.get("jump_height", jump_height))
 	_air_jumps_left = 1 if double_jump_enabled else 0
 	if not dash_enabled:
 		_dash_left = 0.0
@@ -139,7 +146,7 @@ func _physics_process(delta: float) -> void:
 	var on_ground: bool = is_on_floor()
 	var on_mud: bool = on_ground and bool(env.get("mud", false))
 	var on_ice: bool = on_ground and bool(env.get("ice", false))
-	var speed_cap: float = GameConfig.MOVE_SPEED
+	var speed_cap: float = walk_speed
 	if in_water:
 		speed_cap *= GameConfig.WATER_SPEED_FACTOR
 	if on_mud:
@@ -153,7 +160,8 @@ func _physics_process(delta: float) -> void:
 		accel *= GameConfig.MUD_ACCEL_FACTOR
 	var gravity: float = GameConfig.GRAVITY * (GameConfig.WATER_GRAVITY_SCALE if in_water else 1.0)
 	var max_fall: float = GameConfig.WATER_MAX_FALL_SPEED if in_water else GameConfig.MAX_FALL_SPEED
-	var jump_impulse: float = GameConfig.JUMP_VELOCITY * (GameConfig.WATER_JUMP_FACTOR if in_water else 1.0)
+	var base_jump_velocity: float = sqrt(maxf(2.0 * gravity * jump_height, 0.0))
+	var jump_impulse: float = base_jump_velocity * (GameConfig.WATER_JUMP_FACTOR if in_water else 1.0)
 
 	var move_dir: float = 0.0
 	var want_jump: bool = false
@@ -181,7 +189,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 		if _dash_left <= 0.0:
 			# Плавный выход из рывка: сохраняем часть импульса, но не больше хода.
-			velocity.x = clampf(velocity.x, -GameConfig.MOVE_SPEED, GameConfig.MOVE_SPEED) * 0.6
+			velocity.x = clampf(velocity.x, -walk_speed, walk_speed) * 0.6
 	else:
 		var previous_facing: int = facing
 		if absf(move_dir) > 0.01:
