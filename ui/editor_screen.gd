@@ -36,6 +36,7 @@ var undo_button: Button
 var redo_button: Button
 var grid_button: Button
 var generator_button: Button
+var room_size_button: Button
 var room_type_option: OptionButton
 var zoom_label: Label
 var hand_button: Button
@@ -265,6 +266,9 @@ func _build_topbar() -> void:
 	room_type_option.select(0)
 	room_type_option.item_selected.connect(_on_room_type_selected)
 	row2.add_child(room_type_option)
+	room_size_button = UiKit.button("Размер…", false, 48, 118)
+	room_size_button.pressed.connect(_open_room_size_dialog)
+	row2.add_child(room_size_button)
 
 	var zoom_out_button: Button = UiKit.button("−", false, 48, 48)
 	zoom_out_button.add_theme_font_size_override("font_size", 22)
@@ -627,6 +631,29 @@ func _set_modal_layer_visible(show_modal: bool) -> void:
 
 func _on_modal_closed(dialog: Control) -> void:
 	_close_modal(dialog)
+
+
+func _open_room_size_dialog() -> void:
+	if modal_layer.visible or _run_screen != null or controller.room == null:
+		return
+	var dialog: RoomSizeDialog = RoomSizeDialog.new()
+	dialog.initial_width = controller.room.width
+	dialog.initial_height = controller.room.height
+	dialog.resize_requested.connect(_on_resize_requested.bind(dialog))
+	dialog.closed.connect(_on_modal_closed.bind(dialog))
+	_open_modal(dialog)
+
+
+func _on_resize_requested(new_width: int, new_height: int, dialog: RoomSizeDialog) -> void:
+	if controller.room == null or not controller.set_room_size(new_width, new_height):
+		if dialog != null and is_instance_valid(dialog):
+			dialog.show_error("Не удалось изменить размер комнаты.")
+		return
+	_status_text = "Размер комнаты: %d×%d" % [controller.room.width, controller.room.height]
+	_refresh_info()
+	_close_modal(dialog)
+	if canvas != null and canvas.is_inside_tree():
+		canvas.fit_view()
 
 
 func _open_files_dialog() -> void:

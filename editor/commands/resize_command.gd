@@ -1,0 +1,55 @@
+class_name ResizeCommand
+extends EditorCommand
+## Изменение размера комнаты с возможностью отмены.
+## При уменьшении клетки за новыми границами удаляются и запоминаются;
+## undo возвращает прежний размер и все удалённые клетки.
+
+var room: RoomData
+var old_width: int
+var old_height: int
+var new_width: int
+var new_height: int
+var removed: Array = []
+
+
+func _init(p_room: RoomData = null, p_new_width: int = 0, p_new_height: int = 0) -> void:
+	room = p_room
+	if room != null:
+		old_width = room.width
+		old_height = room.height
+	new_width = p_new_width
+	new_height = p_new_height
+	label = "Размер комнаты: %d×%d" % [new_width, new_height]
+
+
+func execute() -> void:
+	if room == null:
+		return
+	removed.clear()
+	room.width = new_width
+	room.height = new_height
+	for layer_name in GameConfig.LAYERS:
+		if not room.layers.has(layer_name):
+			continue
+		var layer_map: Dictionary = room.layers[layer_name]
+		var out_cells: Array = []
+		for cell in layer_map.keys():
+			if not room.in_bounds(cell):
+				out_cells.append(cell)
+		for cell in out_cells:
+			removed.append({
+				"layer": layer_name,
+				"cell": cell,
+				"entry": layer_map[cell],
+			})
+			layer_map.erase(cell)
+
+
+func undo() -> void:
+	if room == null:
+		return
+	room.width = old_width
+	room.height = old_height
+	for item in removed:
+		room.set_entry(str(item.layer), item.cell, item.entry)
+	removed.clear()

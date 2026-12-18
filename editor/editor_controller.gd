@@ -163,6 +163,22 @@ func set_biome(biome_id: String) -> bool:
 	return _execute(command, false)
 
 
+func set_room_size(new_width: int, new_height: int) -> bool:
+	## Меняет ширину и высоту комнаты одной командой (Undo возвращает клетки).
+	## Размер вне пределов GameConfig или совпадающий с текущим — false.
+	if room == null:
+		return false
+	if new_width < GameConfig.MIN_ROOM_SIZE.x or new_height < GameConfig.MIN_ROOM_SIZE.y:
+		return false
+	if new_width > GameConfig.MAX_ROOM_SIZE.x or new_height > GameConfig.MAX_ROOM_SIZE.y:
+		return false
+	if new_width == room.width and new_height == room.height:
+		return false
+	_flush_preview()
+	var command: ResizeCommand = ResizeCommand.new(room, new_width, new_height)
+	return _execute(command, true)
+
+
 # ---------------------------------------------------------------------------
 # Кисть, ластик, заливка
 # ---------------------------------------------------------------------------
