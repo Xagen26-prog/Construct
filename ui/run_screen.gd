@@ -15,6 +15,8 @@ const TOUCH_BOTTOM_RESERVE: float = 116.0
 const TRANSITION_COOLDOWN: float = 0.35
 const FALL_DAMAGE: int = 1
 const TOAST_TIME: float = 1.7
+## Скорость плавного слежения камеры за игроком (доля на секунду).
+const VIEW_FOLLOW_SPEED: float = 9.0
 
 var _plan: Dictionary = {}
 var _rooms: Array = []
@@ -23,7 +25,8 @@ var _options: Dictionary = {}
 var _room_index: int = 0
 var _room: RoomData = null
 var _origin: Vector2 = Vector2.ZERO
-var _scale_factor: float = 1.0
+var _view_area: Rect2 = Rect2()
+var _view_ready: bool = false
 var _single_source: RoomData = null
 
 var _runtime: RoomRuntime
@@ -710,22 +713,41 @@ func _layout_room() -> void:
 	if _room == null:
 		queue_redraw()
 		return
+	# Мир всегда рисуется в масштабе 1:1, чтобы скорость и прыжок игрока
+	# не зависели от размера комнаты. Камера только сдвигает видимую область.
+	_view_area = Rect2(0.0, top_reserved, maxf(size.x, 80.0), maxf(size.y - top_reserved - bottom_reserved, 80.0))
+	_update_view(true)
+
+
+func _update_view(snap: bool, delta: float = 0.0) -> void:
+	if _room == null:
+		return
 	var world: Vector2 = RoomRenderer.world_size(_room)
-	var avail_width: float = maxf(size.x - 16.0, 80.0)
-	var avail_height: float = maxf(size.y - top_reserved - bottom_reserved - 10.0, 80.0)
-	_scale_factor = clampf(minf(avail_width / world.x, avail_height / world.y), 0.2, 3.0)
-	_origin = Vector2(
-		(size.x - world.x * _scale_factor) * 0.5,
-		top_reserved + (size.y - top_reserved - bottom_reserved - world.y * _scale_factor) * 0.5
-	)
-	var transform_pos: Vector2 = _origin
-	var transform_scale: Vector2 = Vector2(_scale_factor, _scale_factor)
+	var target: Vector2 = world * 0.5
+	if _player != null and is_instance_valid(_player):
+		target = _player.position
+	var target_origin: Vector2 = Vector2.ZERO
+	if world.x <= _view_area.size.x:
+		target_origin.x = _view_area.position.x + (_view_area.size.x - world.x) * 0.5
+	else:
+		target_origin.x = clampf(_view_area.position.x + _view_area.size.x * 0.5 - target.x, _view_area.end.x - world.x, _view_area.position.x)
+	if world.y <= _view_area.size.y:
+		target_origin.y = _view_area.position.y + (_view_area.size.y - world.y) * 0.5
+	else:
+		target_origin.y = clampf(_view_area.position.y + _view_area.size.y * 0.5 - target.y, _view_area.end.y - world.y, _view_area.position.y)
+	var next_origin: Vector2 = target_origin
+	if not snap:
+		next_origin = _origin.lerp(target_origin, clampf(delta * VIEW_FOLLOW_SPEED, 0.0, 1.0))
+	var changed: bool = not next_origin.is_equal_approx(_origin) or not _view_ready
+	_origin = next_origin
+	_view_ready = true
 	for layer_node in [_runtime, _actors, _fx]:
 		if layer_node != null:
 			var node_2d: Node2D = layer_node
-			node_2d.position = transform_pos
-			node_2d.scale = transform_scale
-	queue_redraw()
+			node_2d.position = _origin
+			node_2d.scale = Vector2.ONE
+	if changed:
+		queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -740,15 +762,17 @@ func _process(delta: float) -> void:
 		_toast_left -= delta
 		if _toast_left <= 0.0 and _toast_label != null:
 			_toast_label.visible = false
+	if _room != null and _player != null and is_instance_valid(_player):
+		_update_view(false, delta)
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#060a12"))
 	if _room == null:
 		return
-	draw_set_transform(_origin, 0.0, Vector2(_scale_factor, _scale_factor))
+	draw_set_transform(_origin, 0.0, Vector2.ONE)
 	RoomRenderer.draw_background(self, _room)
 	RoomRenderer.draw_terrain(self, _room)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var room_rect: Rect2 = Rect2(_origin, RoomRenderer.world_size(_room) * _scale_factor)
+	var room_rect: Rect2 = Rect2(_origin, RoomRenderer.world_size(_room))
 	draw_rect(room_rect.grow(2.0), GamePalette.with_alpha(GamePalette.STROKE, 0.85), false, 2.0)
