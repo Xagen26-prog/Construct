@@ -822,6 +822,7 @@ func _update_run_bar() -> void:
 		return
 	var active: bool = not _pending_plan.is_empty()
 	scroll.visible = active
+	run_bar.visible = active
 	if not active:
 		return
 	var plan_rooms: Array = _pending_plan.get("rooms", [])
