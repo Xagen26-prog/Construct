@@ -536,6 +536,52 @@ func on_player_hit(amount: int, source_pos: Vector2) -> void:
 		fx_burst(_player.position, GamePalette.DANGER, 9)
 
 
+func on_player_hazard(kind: String, source_pos: Vector2) -> void:
+	## Лава обжигает, кислота разъедает: урон без отбрасывания, раз в i-frames.
+	if _finished or _paused_game or _player == null:
+		return
+	if _player.take_damage(1, Vector2.ZERO, false):
+		var color: Color = Color("#84cc16") if kind == "acid" else Color("#fb923c")
+		fx_burst(source_pos, color, 7)
+
+
+func get_player_environment(center: Vector2) -> Dictionary:
+	## Эффекты материалов в точках, которые пересекает игрок (26×42 px).
+	var env: Dictionary = {"water": false, "lava": false, "acid": false, "mud": false, "ice": false}
+	if _room == null:
+		return env
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var half: Vector2 = Vector2(13.0, 21.0)
+	var left: int = int(floor((center.x - half.x) / cell_size))
+	var right: int = int(floor((center.x + half.x - 0.001) / cell_size))
+	var top: int = int(floor((center.y - half.y) / cell_size))
+	var bottom: int = int(floor((center.y + half.y - 0.001) / cell_size))
+	for y in range(top, bottom + 1):
+		for x in range(left, right + 1):
+			var entry: Variant = _room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+			if entry == null:
+				continue
+			match Registry.effect_of(str(entry.id)):
+				"water":
+					env["water"] = true
+				"lava":
+					env["lava"] = true
+				"acid":
+					env["acid"] = true
+	# Клетка под ногами: грязь и лёд действуют, пока игрок стоит на них.
+	var feet_y: int = int(floor((center.y + half.y + 4.0) / cell_size))
+	for x in range(left, right + 1):
+		var entry: Variant = _room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, feet_y))
+		if entry == null:
+			continue
+		var effect: String = Registry.effect_of(str(entry.id))
+		if effect == "mud":
+			env["mud"] = true
+		elif effect == "ice":
+			env["ice"] = true
+	return env
+
+
 func on_player_died() -> void:
 	_finish(false, "Поражение")
 

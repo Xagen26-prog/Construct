@@ -150,6 +150,16 @@ static func is_one_way(item_id: String) -> bool:
 	return category_of(item_id) == "one_way"
 
 
+static func is_liquid(item_id: String) -> bool:
+	## Жидкость: не твёрдая, не односторонняя, рисуется в слое платформ.
+	return bool(get_item(item_id).get("liquid", false))
+
+
+static func effect_of(item_id: String) -> String:
+	## Эффект материала для игрока: "" | "water" | "lava" | "acid" | "mud" | "ice".
+	return str(get_item(item_id).get("effect", ""))
+
+
 static func prop_schema(item_id: String, key: String) -> Dictionary:
 	_ensure_loaded()
 	var item: Dictionary = _items.get(item_id, {})

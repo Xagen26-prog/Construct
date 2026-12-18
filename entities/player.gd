@@ -122,6 +122,32 @@ func _physics_process(delta: float) -> void:
 
 	_tick_timers(delta)
 
+	# Окружение: вода, лава, кислота, грязь под ногами, лёд под ногами.
+	var env: Dictionary = {}
+	if ctx != null and ctx.has_method("get_player_environment"):
+		env = ctx.get_player_environment(position)
+	var in_water: bool = bool(env.get("water", false))
+	var in_lava: bool = bool(env.get("lava", false))
+	var in_acid: bool = bool(env.get("acid", false))
+	var on_ground: bool = is_on_floor()
+	var on_mud: bool = on_ground and bool(env.get("mud", false))
+	var on_ice: bool = on_ground and bool(env.get("ice", false))
+	var speed_cap: float = GameConfig.MOVE_SPEED
+	if in_water:
+		speed_cap *= GameConfig.WATER_SPEED_FACTOR
+	if on_mud:
+		speed_cap *= GameConfig.MUD_SPEED_FACTOR
+	var accel: float = GameConfig.ACCELERATION
+	var friction: float = GameConfig.FRICTION
+	if on_ice:
+		accel = GameConfig.ICE_ACCELERATION
+		friction = GameConfig.ICE_FRICTION
+	elif on_mud:
+		accel *= GameConfig.MUD_ACCEL_FACTOR
+	var gravity: float = GameConfig.GRAVITY * (GameConfig.WATER_GRAVITY_SCALE if in_water else 1.0)
+	var max_fall: float = GameConfig.WATER_MAX_FALL_SPEED if in_water else GameConfig.MAX_FALL_SPEED
+	var jump_impulse: float = GameConfig.JUMP_VELOCITY * (GameConfig.WATER_JUMP_FACTOR if in_water else 1.0)
+
 	var move_dir: float = 0.0
 	var want_jump: bool = false
 	var want_dash: bool = false
@@ -152,26 +178,26 @@ func _physics_process(delta: float) -> void:
 		var previous_facing: int = facing
 		if absf(move_dir) > 0.01:
 			facing = 1 if move_dir > 0.0 else -1
-			velocity.x = move_toward(velocity.x, move_dir * GameConfig.MOVE_SPEED, GameConfig.ACCELERATION * delta)
+			velocity.x = move_toward(velocity.x, move_dir * speed_cap, accel * delta)
 		else:
-			velocity.x = move_toward(velocity.x, 0.0, GameConfig.FRICTION * delta)
+			velocity.x = move_toward(velocity.x, 0.0, friction * delta)
 		if facing != previous_facing:
 			queue_redraw()
 
 		# Буфер прыжка: сначала прыжок с земли/койот-тайма, затем воздушный.
 		if _jump_buffer_left > 0.0:
 			if _coyote_left > 0.0:
-				_perform_jump(GameConfig.JUMP_VELOCITY, false)
+				_perform_jump(jump_impulse, false)
 			elif _air_jumps_left > 0:
 				_air_jumps_left -= 1
-				_perform_jump(GameConfig.JUMP_VELOCITY * GameConfig.DOUBLE_JUMP_FACTOR, true)
+				_perform_jump(jump_impulse * GameConfig.DOUBLE_JUMP_FACTOR, true)
 
 		# Переменная высота: отпускание кнопки один раз режет скорость подъёма.
 		if not jump_held and not _jump_cut_done and velocity.y < 0.0:
 			velocity.y *= GameConfig.JUMP_CUT_MULTIPLIER
 			_jump_cut_done = true
 
-		velocity.y = minf(velocity.y + GameConfig.GRAVITY * delta, GameConfig.MAX_FALL_SPEED)
+		velocity.y = minf(velocity.y + gravity * delta, max_fall)
 
 	move_and_slide()
 
@@ -180,6 +206,12 @@ func _physics_process(delta: float) -> void:
 		_air_jumps_left = 1 if double_jump_enabled else 0
 		_jump_cut_done = true
 		_fall_reported = false
+
+	if ctx != null and ctx.has_method("on_player_hazard"):
+		if in_lava:
+			ctx.on_player_hazard("lava", position)
+		if in_acid:
+			ctx.on_player_hazard("acid", position)
 
 	_check_fall()
 
@@ -235,7 +267,7 @@ func _check_fall() -> void:
 # Урон, лечение, способности
 # ---------------------------------------------------------------------------
 
-func take_damage(amount: int, source_pos: Vector2 = Vector2.ZERO) -> bool:
+func take_damage(amount: int, source_pos: Vector2 = Vector2.ZERO, knockback: bool = true) -> bool:
 	## Возвращает true, если урон реально применён (не в i-frames).
 	if is_dead or amount <= 0 or _iframes_left > 0.0:
 		return false
@@ -250,13 +282,15 @@ func take_damage(amount: int, source_pos: Vector2 = Vector2.ZERO) -> bool:
 		away = signf(position.x - source_pos.x)
 	if away == 0.0:
 		away = -float(facing)
-	velocity = Vector2(away * GameConfig.KNOCKBACK_X, -GameConfig.KNOCKBACK_Y)
+	if knockback:
+		velocity = Vector2(away * GameConfig.KNOCKBACK_X, -GameConfig.KNOCKBACK_Y)
 
 	hp_changed.emit(hp, max_hp)
 	damaged.emit(amount, hp)
 	if hp <= 0:
 		is_dead = true
-		velocity = Vector2(away * GameConfig.KNOCKBACK_X * 0.6, -GameConfig.KNOCKBACK_Y)
+		if knockback:
+			velocity = Vector2(away * GameConfig.KNOCKBACK_X * 0.6, -GameConfig.KNOCKBACK_Y)
 		died.emit()
 		if ctx != null and ctx.has_method("on_player_died"):
 			ctx.on_player_died()

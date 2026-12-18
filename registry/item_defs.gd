@@ -14,6 +14,7 @@ extends RefCounted
 
 const CATEGORIES: Array = [
 	{"id": "platforms", "title": "Платформы"},
+	{"id": "liquids", "title": "Жидкости"},
 	{"id": "one_way", "title": "Односторонние"},
 	{"id": "traps", "title": "Ловушки"},
 	{"id": "enemies", "title": "Враги"},
@@ -26,7 +27,7 @@ const CATEGORIES: Array = [
 const ITEMS: Array = [
 	# ======================= ПЛАТФОРМЫ =======================
 	{
-		"id": "stone", "name": "Камень", "category": "platforms", "layer": "terrain",
+		"id": "stone", "name": "Гора", "category": "platforms", "layer": "terrain",
 		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/stone.svg",
 		"color": "#6b7a99", "autotile": "stone", "fillable": true, "props": [],
 	},
@@ -39,6 +40,43 @@ const ITEMS: Array = [
 		"id": "metal", "name": "Сталь", "category": "platforms", "layer": "terrain",
 		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/metal.svg",
 		"color": "#7d8ca3", "autotile": "metal", "fillable": true, "props": [],
+	},
+	{
+		"id": "mud", "name": "Грязь", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/mud.svg",
+		"color": "#6b4f35", "autotile": "mud", "effect": "mud", "fillable": true, "props": [],
+	},
+	{
+		"id": "ice", "name": "Лёд", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/ice.svg",
+		"color": "#93c5fd", "autotile": "ice", "effect": "ice", "fillable": true, "props": [],
+	},
+	{
+		"id": "snow", "name": "Снег", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/snow.svg",
+		"color": "#e2e8f0", "autotile": "snow", "fillable": true, "props": [],
+	},
+	{
+		"id": "grass", "name": "Трава", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/grass.svg",
+		"color": "#4ade80", "autotile": "grass", "fillable": true, "props": [],
+	},
+
+	# ======================= ЖИДКОСТИ =======================
+	{
+		"id": "water", "name": "Вода", "category": "liquids", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/water.svg",
+		"color": "#3b82f6", "effect": "water", "liquid": true, "fillable": true, "props": [],
+	},
+	{
+		"id": "lava", "name": "Лава", "category": "liquids", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/lava.svg",
+		"color": "#f97316", "effect": "lava", "liquid": true, "fillable": true, "props": [],
+	},
+	{
+		"id": "acid", "name": "Кислота", "category": "liquids", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/acid.svg",
+		"color": "#84cc16", "effect": "acid", "liquid": true, "fillable": true, "props": [],
 	},
 
 	# ======================= ОДНОСТОРОННИЕ ПЛАТФОРМЫ =======================

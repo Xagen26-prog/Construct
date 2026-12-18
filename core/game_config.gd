@@ -66,6 +66,19 @@ const JUMP_BUFFER_TIME: float = 0.12
 const JUMP_CUT_MULTIPLIER: float = 0.45
 const DOUBLE_JUMP_FACTOR: float = 0.94
 
+# --- Свойства материалов ---
+## Вода: игрок тонет — гравитация и скорость падают, прыжок слабее.
+const WATER_GRAVITY_SCALE: float = 0.35
+const WATER_MAX_FALL_SPEED: float = 140.0
+const WATER_SPEED_FACTOR: float = 0.65
+const WATER_JUMP_FACTOR: float = 0.72
+## Грязь: замедляет движение, пока игрок стоит на ней.
+const MUD_SPEED_FACTOR: float = 0.45
+const MUD_ACCEL_FACTOR: float = 0.6
+## Лёд: слабое трение и разгон, игрок скользит.
+const ICE_FRICTION: float = 90.0
+const ICE_ACCELERATION: float = 320.0
+
 # --- Рывок и урон ---
 const DASH_SPEED: float = 620.0
 const DASH_TIME: float = 0.14

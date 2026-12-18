@@ -14,6 +14,9 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 	var item: Dictionary = Registry.get_item(item_id)
 	if item.is_empty():
 		return
+	if Registry.is_liquid(item_id):
+		_draw_liquid_preview(canvas, item_id, center, alpha)
+		return
 	if Registry.is_solid_tile(item_id) or Registry.is_one_way(item_id):
 		_draw_tile_preview(canvas, item_id, center, alpha)
 		return
@@ -46,10 +49,36 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 			_draw_fallback(canvas, center, alpha, Registry.color_of(item_id))
 
 
+static func _draw_liquid_preview(canvas: CanvasItem, item_id: String, center: Vector2, alpha: float) -> void:
+	var color: Color = Registry.color_of(item_id)
+	var rect: Rect2 = Rect2(center - Vector2(22.0, 22.0), Vector2(44.0, 44.0))
+	canvas.draw_rect(rect, _c(color, alpha))
+	if RoomRenderer.draw_item_texture(canvas, item_id, rect, alpha):
+		canvas.draw_rect(rect, _c(color.darkened(0.5), alpha), false, 2.0)
+		return
+	canvas.draw_rect(Rect2(rect.position, Vector2(44.0, 5.0)), _c(color.lightened(0.40), alpha))
+	canvas.draw_line(rect.position + Vector2(0.0, 5.0), rect.position + Vector2(44.0, 5.0), _c(color.lightened(0.62), alpha), 1.5)
+	match Registry.effect_of(item_id):
+		"lava":
+			canvas.draw_line(center + Vector2(-17.0, -6.0), center + Vector2(-4.0, 4.0), _c(Color("#fde047"), alpha), 2.2)
+			canvas.draw_line(center + Vector2(-4.0, 4.0), center + Vector2(8.0, -2.0), _c(Color("#fde047"), alpha), 2.2)
+			canvas.draw_line(center + Vector2(8.0, -2.0), center + Vector2(18.0, 12.0), _c(Color("#fde047"), alpha), 2.0)
+		"acid":
+			canvas.draw_arc(center + Vector2(-8.0, 2.0), 4.0, 0.0, TAU, 10, _c(Color("#d9f99d"), alpha), 1.5)
+			canvas.draw_arc(center + Vector2(8.0, 10.0), 3.0, 0.0, TAU, 10, _c(Color("#d9f99d"), alpha), 1.5)
+		_:
+			canvas.draw_arc(center + Vector2(-7.0, 6.0), 4.0, PI, TAU, 8, _c(Color(0.85, 0.95, 1.0), alpha * 0.8), 1.5)
+			canvas.draw_arc(center + Vector2(9.0, 12.0), 4.0, PI, TAU, 8, _c(Color(0.85, 0.95, 1.0), alpha * 0.8), 1.5)
+	canvas.draw_rect(rect, _c(color.darkened(0.5), alpha), false, 2.0)
+
+
 static func _draw_tile_preview(canvas: CanvasItem, item_id: String, center: Vector2, alpha: float) -> void:
 	var color: Color = Registry.color_of(item_id)
 	if Registry.is_solid_tile(item_id):
 		var rect: Rect2 = Rect2(center - Vector2(22.0, 22.0), Vector2(44.0, 44.0))
+		if RoomRenderer.draw_item_texture(canvas, item_id, rect, alpha):
+			canvas.draw_rect(rect, _c(color.darkened(0.5), alpha), false, 2.0)
+			return
 		canvas.draw_rect(rect, _c(color, alpha))
 		canvas.draw_rect(Rect2(rect.position, Vector2(44.0, 4.0)), _c(color.lightened(0.28), alpha))
 		canvas.draw_rect(Rect2(rect.position, Vector2(4.0, 44.0)), _c(color.lightened(0.18), alpha))

@@ -10,6 +10,44 @@ const MASK_E: int = 2
 const MASK_S: int = 4
 const MASK_W: int = 8
 
+const TILE_ATLAS_PATH: String = "res://assets/terrain_tiles.png"
+const TILE_ATLAS_COLUMNS: int = 3
+const TILE_ATLAS_ROWS: int = 3
+## Ячейки атласа 3×3: ряд 0 — земля, гора, вода; ряд 1 — кислота, лава, лёд;
+## ряд 2 — снег, грязь, трава.
+const ATLAS_CELLS: Dictionary = {
+	"dirt": Vector2i(0, 0), "stone": Vector2i(1, 0), "water": Vector2i(2, 0),
+	"acid": Vector2i(0, 1), "lava": Vector2i(1, 1), "ice": Vector2i(2, 1),
+	"snow": Vector2i(0, 2), "mud": Vector2i(1, 2), "grass": Vector2i(2, 2),
+}
+
+static var _tile_atlas: Texture2D = null
+static var _tile_atlas_checked: bool = false
+
+
+static func _get_tile_atlas() -> Texture2D:
+	if not _tile_atlas_checked:
+		_tile_atlas_checked = true
+		if ResourceLoader.exists(TILE_ATLAS_PATH):
+			var loaded: Resource = load(TILE_ATLAS_PATH)
+			if loaded is Texture2D:
+				_tile_atlas = loaded
+	return _tile_atlas
+
+
+static func draw_item_texture(canvas: CanvasItem, item_id: String, dest: Rect2, alpha: float = 1.0) -> bool:
+	## Рисует плитку из атласа, если для детали есть спрайт. Возвращает true при успехе.
+	if not ATLAS_CELLS.has(item_id):
+		return false
+	var atlas: Texture2D = _get_tile_atlas()
+	if atlas == null:
+		return false
+	var region_size: Vector2 = Vector2(float(atlas.get_width()) / float(TILE_ATLAS_COLUMNS), float(atlas.get_height()) / float(TILE_ATLAS_ROWS))
+	var atlas_cell: Vector2i = ATLAS_CELLS[item_id]
+	var region: Rect2 = Rect2(Vector2(atlas_cell) * region_size, region_size)
+	canvas.draw_texture_rect_region(atlas, dest, region, Color(1.0, 1.0, 1.0, alpha))
+	return true
+
 
 static func world_size(room: RoomData) -> Vector2:
 	return Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE))
@@ -87,10 +125,56 @@ static func draw_terrain(canvas: CanvasItem, room: RoomData) -> void:
 	for row in room.get_ordered_entries(GameConfig.LAYER_TERRAIN):
 		var cell: Vector2i = row.cell
 		var item_id: String = str(row.entry.id)
-		if Registry.is_solid_tile(item_id):
+		if Registry.is_liquid(item_id):
+			_draw_liquid(canvas, room, cell, item_id)
+		elif Registry.is_solid_tile(item_id):
 			_draw_solid(canvas, room, cell, item_id, colors)
 		elif Registry.is_one_way(item_id):
 			_draw_one_way(canvas, room, cell, item_id)
+
+
+static func _draw_liquid(canvas: CanvasItem, room: RoomData, cell: Vector2i, item_id: String) -> void:
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var base: Color = Registry.color_of(item_id)
+	var effect: String = Registry.effect_of(item_id)
+	var origin: Vector2 = Vector2(float(cell.x) * cell_size, float(cell.y) * cell_size)
+	var textured: bool = draw_item_texture(canvas, item_id, Rect2(origin, Vector2(cell_size, cell_size)))
+	if not textured:
+		canvas.draw_rect(Rect2(origin, Vector2(cell_size, cell_size)), base)
+		_match_liquid_pattern(canvas, origin, cell_size, base, effect, cell)
+	# Поверхность: только если сверху нет той же жидкости.
+	var above: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, cell + Vector2i(0, -1))
+	if above == null or str(above.id) != item_id:
+		canvas.draw_rect(Rect2(origin, Vector2(cell_size, 5.0)), base.lightened(0.40))
+		canvas.draw_line(origin + Vector2(0.0, 5.0), origin + Vector2(cell_size, 5.0), base.lightened(0.62), 1.5)
+
+
+static func _match_liquid_pattern(canvas: CanvasItem, origin: Vector2, cell_size: float, base: Color, effect: String, cell: Vector2i) -> void:
+	match effect:
+		"water":
+			canvas.draw_rect(Rect2(origin, Vector2(cell_size, cell_size * 0.42)), Color(0.75, 0.9, 1.0, 0.10))
+			for index in range(3):
+				var bx: float = origin.x + 7.0 + float((cell.x * 11 + cell.y * 5 + index * 13) % 28)
+				var by: float = origin.y + 10.0 + float((cell.x * 7 + cell.y * 9 + index * 11) % 30)
+				canvas.draw_arc(Vector2(bx, by), 4.0, PI, TAU, 8, Color(0.85, 0.95, 1.0, 0.40), 1.5)
+		"lava":
+			var glow: Color = Color("#fde047")
+			var crust: Color = Color("#7f1d1d")
+			var ox: float = float((cell.x * 5 + cell.y * 3) % 9)
+			var oy: float = float((cell.x * 3 + cell.y * 7) % 9)
+			canvas.draw_line(origin + Vector2(2.0 + ox, 12.0), origin + Vector2(18.0, 20.0 + oy), glow, 2.2, true)
+			canvas.draw_line(origin + Vector2(18.0, 20.0 + oy), origin + Vector2(30.0, 15.0), glow, 2.2, true)
+			canvas.draw_line(origin + Vector2(30.0, 15.0), origin + Vector2(44.0, 30.0), glow, 2.0, true)
+			canvas.draw_circle(origin + Vector2(11.0 + ox, 34.0), 4.0, Color(crust.r, crust.g, crust.b, 0.65))
+			canvas.draw_circle(origin + Vector2(36.0, 10.0 + oy * 0.5), 3.0, Color(crust.r, crust.g, crust.b, 0.55))
+		"acid":
+			var bubble: Color = Color("#d9f99d")
+			for index in range(3):
+				var bx: float = origin.x + 9.0 + float((cell.x * 13 + cell.y * 7 + index * 17) % 28)
+				var by: float = origin.y + 9.0 + float((cell.x * 5 + cell.y * 11 + index * 9) % 30)
+				var radius: float = 3.0 + float((cell.x + cell.y + index) % 3)
+				canvas.draw_circle(Vector2(bx, by), radius, Color(bubble.r, bubble.g, bubble.b, 0.35))
+				canvas.draw_arc(Vector2(bx, by), radius, 0.0, TAU, 12, Color(bubble.r, bubble.g, bubble.b, 0.85), 1.2)
 
 
 static func _draw_solid(canvas: CanvasItem, room: RoomData, cell: Vector2i, item_id: String, colors: Dictionary) -> void:
@@ -104,6 +188,9 @@ static func _draw_solid(canvas: CanvasItem, room: RoomData, cell: Vector2i, item
 	var dark: Color = base.darkened(0.34)
 	var origin: Vector2 = Vector2(float(cell.x) * cell_size, float(cell.y) * cell_size)
 	var rect: Rect2 = Rect2(origin, Vector2(cell_size, cell_size))
+	if draw_item_texture(canvas, item_id, rect):
+		_draw_textured_edges(canvas, origin, cell_size, mask)
+		return
 	canvas.draw_rect(rect, base)
 
 	# Узор внутри плитки зависит от группы автотайла.
@@ -143,6 +230,18 @@ static func _draw_solid(canvas: CanvasItem, room: RoomData, cell: Vector2i, item
 		canvas.draw_rect(Rect2(origin + Vector2(0.0, cell_size - 4.0), Vector2(cell_size, 4.0)), dark.darkened(0.18))
 	else:
 		canvas.draw_line(origin + Vector2(0.0, cell_size), origin + Vector2(cell_size, cell_size), seam, 1.5)
+
+
+static func _draw_textured_edges(canvas: CanvasItem, origin: Vector2, cell_size: float, mask: int) -> void:
+	## Свет и тень на открытых сторонах текстурированной плитки.
+	if mask & MASK_N == 0:
+		canvas.draw_rect(Rect2(origin, Vector2(cell_size, 5.0)), Color(1.0, 1.0, 1.0, 0.22))
+	if mask & MASK_W == 0:
+		canvas.draw_rect(Rect2(origin, Vector2(5.0, cell_size)), Color(1.0, 1.0, 1.0, 0.14))
+	if mask & MASK_E == 0:
+		canvas.draw_rect(Rect2(origin + Vector2(cell_size - 5.0, 0.0), Vector2(5.0, cell_size)), Color(0.0, 0.0, 0.0, 0.26))
+	if mask & MASK_S == 0:
+		canvas.draw_rect(Rect2(origin + Vector2(0.0, cell_size - 5.0), Vector2(cell_size, 5.0)), Color(0.0, 0.0, 0.0, 0.34))
 
 
 static func _draw_one_way(canvas: CanvasItem, room: RoomData, cell: Vector2i, item_id: String) -> void:
