@@ -146,7 +146,7 @@ func build_ui() -> void:
 
 	var panel: PanelContainer = PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 12))
-	panel.custom_minimum_size = Vector2(760.0, 0.0)
+	panel.custom_minimum_size = Vector2(clampf(get_viewport_rect().size.x - 32.0, 320.0, 760.0), 0.0)
 	center.add_child(panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
@@ -197,12 +197,10 @@ func build_ui() -> void:
 	# Предпросмотр.
 	_preview = PreviewCanvas.new()
 	_preview.dialog_ref = self
-	content.add_child(_preview)
 
 	# Вкладки.
 	var tabs: HBoxContainer = HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
-	content.add_child(tabs)
 	for tab_info in [["base", "База"], ["parallax", "Параллакс"], ["props", "Пропы"]]:
 		var tab_id: String = str(tab_info[0])
 		var tab_button: Button = UiKit.button(str(tab_info[1]), tab_id == _tab, 44)
@@ -211,21 +209,39 @@ func build_ui() -> void:
 		tabs.add_child(tab_button)
 		_tab_buttons[tab_id] = tab_button
 
-	var tab_scroll: ScrollContainer = ScrollContainer.new()
-	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	tab_scroll.custom_minimum_size = Vector2(0.0, 320.0)
-	tab_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_child(tab_scroll)
+	# Прокручиваемая область: превью, вкладки и содержимое, чтобы окно не выходило за пределы рабочего окна.
+	var middle_scroll: ScrollContainer = ScrollContainer.new()
+	middle_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	middle_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	middle_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(middle_scroll)
+
+	var middle: VBoxContainer = VBoxContainer.new()
+	middle.add_theme_constant_override("separation", 8)
+	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle_scroll.add_child(middle)
+
+	middle.add_child(_preview)
+	middle.add_child(tabs)
 
 	_tab_host = VBoxContainer.new()
 	_tab_host.add_theme_constant_override("separation", 8)
 	_tab_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_scroll.add_child(_tab_host)
+	middle.add_child(_tab_host)
 
 	_message_label = UiKit.label("", 12, GamePalette.TEXT_MUTED, true)
 	_message_label.custom_minimum_size = Vector2(0.0, 20.0)
-	content.add_child(_message_label)
+	middle.add_child(_message_label)
+
+	# Ограничиваем размеры панели по рабочему окну.
+	var _update_dialog_size: Callable = func() -> void:
+		var vp: Vector2 = get_viewport_rect().size
+		panel.custom_minimum_size = Vector2(clampf(vp.x - 32.0, 320.0, 760.0), panel.custom_minimum_size.y)
+		middle_scroll.custom_minimum_size = Vector2(middle_scroll.custom_minimum_size.x, clampf(vp.y - 250.0, 200.0, 420.0))
+	resized.connect(_update_dialog_size)
+	get_viewport().size_changed.connect(_update_dialog_size)
+	_update_dialog_size.call()
 
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 8)
@@ -1076,7 +1092,8 @@ func _open_file_dialog(kind: String) -> void:
 	_import_kind = kind
 	if _file_dialog == null:
 		return
-	_file_dialog.popup_centered(Vector2i(760, 480))
+	var vp: Vector2 = get_viewport_rect().size
+	_file_dialog.popup_centered(Vector2i(mini(760, int(vp.x) - 40), mini(480, int(vp.y) - 40)))
 
 
 func _on_file_selected(path: String) -> void:
