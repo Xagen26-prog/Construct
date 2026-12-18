@@ -2,16 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dgxkykhtgvuqh"
-path="res://.godot/imported/props_sheet.png-a15e67c931359045658fb22ca3fb5255.ctex"
-metadata={
-"vram_texture": false
-}
+uid="uid://uwkr0t68uruk"
+valid=false
 
 [deps]
 
-source_file="res://assets/backgrounds/layers/meadow/props_sheet.png"
-dest_files=["res://.godot/imported/props_sheet.png-a15e67c931359045658fb22ca3fb5255.ctex"]
+source_file="res://tools/far_src/castle.jpg"
 
 [params]
 

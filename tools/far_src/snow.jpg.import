@@ -2,16 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yc0rtvyt0bpu"
-path="res://.godot/imported/props_sheet.png-21ba550715c90c8aa5f27861419c5b53.ctex"
-metadata={
-"vram_texture": false
-}
+uid="uid://lr1fgkqvmvmv"
+valid=false
 
 [deps]
 
-source_file="res://assets/backgrounds/layers/castle/props_sheet.png"
-dest_files=["res://.godot/imported/props_sheet.png-21ba550715c90c8aa5f27861419c5b53.ctex"]
+source_file="res://tools/far_src/snow.jpg"
 
 [params]
 

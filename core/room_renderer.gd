@@ -121,7 +121,7 @@ static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector
 
 static func _draw_layered_background(canvas: CanvasItem, room: RoomData, layers: Dictionary, parallax: Vector2) -> void:
 	## База растягивается на комнату, дальний слой тайлится по горизонтали
-	## со сдвигом от параллакса, пропы штампуются детерминированно по комнате.
+	## со сдвигом от параллакса. Пропы в фон не входят.
 	var size: Vector2 = world_size(room)
 	var base: Texture2D = layers.get("base")
 	if base != null:
@@ -135,24 +135,6 @@ static func _draw_layered_background(canvas: CanvasItem, room: RoomData, layers:
 		while x < size.x:
 			canvas.draw_texture_rect(far, Rect2(x, size.y - tile_h, tile_w, tile_h), false)
 			x += tile_w
-	var props: Texture2D = layers.get("props")
-	if props != null and props.get_height() > 0 and props.get_width() >= 6:
-		var cols: int = 6
-		var cell_w: float = float(props.get_width()) / float(cols)
-		var cell_h: float = float(props.get_height())
-		var prop_size: float = clampf(size.y * 0.26, 64.0, 210.0)
-		var count: int = clampi(4 + room.width / 8, 4, 8)
-		var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-		rng.seed = int(room.id.hash()) ^ (room.width * 73856093) ^ (room.height * 19349663)
-		var prop_shift: float = -clampf(parallax.x, -1.0, 1.0) * size.x * 0.02
-		for index in range(count):
-			var cell: int = rng.randi_range(0, cols - 1)
-			var t: float = (float(index) + rng.randf_range(0.15, 0.85)) / float(count)
-			var px: float = lerpf(size.x * 0.02, size.x * 0.98 - prop_size, t) + prop_shift + rng.randf_range(-18.0, 18.0)
-			px = clampf(px, -prop_size * 0.2, maxf(size.x - prop_size * 0.8, -prop_size * 0.2))
-			var py: float = lerpf(size.y * 0.58, size.y * 0.92 - prop_size * 0.35, rng.randf())
-			var src: Rect2 = Rect2(float(cell) * cell_w, 0.0, cell_w, cell_h)
-			canvas.draw_texture_rect_region(props, Rect2(px, py, prop_size, prop_size), src, Color(1.0, 1.0, 1.0, 0.78))
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:

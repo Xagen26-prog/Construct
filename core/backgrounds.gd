@@ -1,9 +1,9 @@
 class_name Backgrounds
 extends RefCounted
 ## Фоны комнат.
-## ITEMS с "layered" = true — наборы из трёх слоёв (пиксель-арт):
-## base (бесшовный вертикальный градиент), far (дальний силуэт с бесшовным
-## повтором по горизонтали) и props (лист из 6 пропов на прозрачном фоне).
+## ITEMS с "layered" = true — наборы из двух слоёв (пиксель-арт):
+## base (вертикальный градиент) и far (детальный дальний слой с бесшовным
+## повтором по горизонтали). Пропы в фон не входят — это отдельные объекты.
 ## Остальные — готовые запечённые картинки-сцены.
 
 const ITEMS: Array = [
@@ -21,7 +21,7 @@ const ITEMS: Array = [
 	{"id": "layers_desert", "title": "Пустыня — слои", "layered": true, "dir": "res://assets/backgrounds/layers/desert/"},
 ]
 
-const LAYER_NAMES: Array = ["base", "far_layer", "props_sheet"]
+const LAYER_NAMES: Array = ["base", "far_layer"]
 
 static var _textures: Dictionary = {}
 static var _layers: Dictionary = {}
@@ -82,7 +82,7 @@ static func layer_path(background_id: String, layer_name: String) -> String:
 
 
 static func asset_paths(background_id: String) -> Array:
-	## Файлы, нужные в игре: для запечённого — один, для слоистого — три слоя.
+	        ## Файлы, нужные в игре: для запечённого — один, для слоистого — два слоя.
 	if background_id == "":
 		return []
 	if is_layered(background_id):
@@ -113,7 +113,7 @@ static func get_texture(background_id: String) -> Texture2D:
 
 
 static func get_layers(background_id: String) -> Dictionary:
-	## Возвращает {"base", "far", "props"} для слоистого фона или пустой словарь.
+	## Возвращает {"base", "far"} для слоистого фона или пустой словарь.
 	if not is_layered(background_id):
 		return {}
 	if _layers.has(background_id):
@@ -121,7 +121,6 @@ static func get_layers(background_id: String) -> Dictionary:
 	var result: Dictionary = {
 		"base": _load_texture(layer_path(background_id, "base")),
 		"far": _load_texture(layer_path(background_id, "far_layer")),
-		"props": _load_texture(layer_path(background_id, "props_sheet")),
 	}
 	_layers[background_id] = result
 	return result

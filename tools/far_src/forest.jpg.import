@@ -2,16 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dw2yvrxebmfhu"
-path="res://.godot/imported/props_sheet.png-a4ed977760796055e6db270541cf83fe.ctex"
-metadata={
-"vram_texture": false
-}
+uid="uid://dc55h3xa1fgyx"
+valid=false
 
 [deps]
 
-source_file="res://assets/backgrounds/layers/desert/props_sheet.png"
-dest_files=["res://.godot/imported/props_sheet.png-a4ed977760796055e6db270541cf83fe.ctex"]
+source_file="res://tools/far_src/forest.jpg"
 
 [params]
 

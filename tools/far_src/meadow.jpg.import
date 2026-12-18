@@ -2,16 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://682uxvhv6qia"
-path="res://.godot/imported/props_sheet.png-c55abc7ab4711ffb72fd0483a49d8cf5.ctex"
-metadata={
-"vram_texture": false
-}
+uid="uid://bf5gu1ff2i41l"
+valid=false
 
 [deps]
 
-source_file="res://assets/backgrounds/layers/night/props_sheet.png"
-dest_files=["res://.godot/imported/props_sheet.png-c55abc7ab4711ffb72fd0483a49d8cf5.ctex"]
+source_file="res://tools/far_src/meadow.jpg"
 
 [params]
 
