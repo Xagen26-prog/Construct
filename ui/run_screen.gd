@@ -305,9 +305,7 @@ func _reset_and_start() -> void:
 	_toast_left = 0.0
 	if _toast_label != null:
 		_toast_label.visible = false
-	_player.configure(_options)
 	_player.set_input_enabled(true)
-	_touch_controls.dash_available = _player.dash_enabled
 	if _touch_controls.visible:
 		_touch_controls.set_active(true)
 	_load_room(0, "spawn", true)
@@ -328,6 +326,7 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 		_runtime.clear()
 		return
 	_runtime.build(_room, self, not _single_mode)
+	_configure_player_from_room()
 	var entry_cell: Vector2i = _entry_cell(_room, entry_side)
 	var spawn_pos: Vector2 = GameConfig.cell_to_center(entry_cell)
 	_respawn_pos = spawn_pos
@@ -338,6 +337,27 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 		_player.reset_for_room(spawn_pos, 0.45)
 	_layout_room()
 	_refresh_hud()
+
+
+func _configure_player_from_room() -> void:
+	if _player == null or _room == null:
+		return
+	var props: Dictionary = {}
+	var spawn_cell_variant: Variant = _room.get_spawn_cell()
+	if spawn_cell_variant != null:
+		var spawn_cell: Vector2i = spawn_cell_variant
+		var entry: Variant = _room.get_entry(GameConfig.LAYER_OBJECTS, spawn_cell)
+		if entry is Dictionary:
+			props = entry.get("props", {})
+	_options = {
+		"double_jump": bool(props.get("double_jump", true)),
+		"dash": bool(props.get("dash", true)),
+		"walk_speed": float(props.get("walk_speed", GameConfig.MOVE_SPEED)),
+		"jump_height": float(props.get("jump_height", GameConfig.JUMP_HEIGHT_PX)),
+	}
+	_player.configure(_options)
+	if _touch_controls != null:
+		_touch_controls.dash_available = _player.dash_enabled
 
 
 func _entry_cell(room: RoomData, entry_side: String) -> Vector2i:

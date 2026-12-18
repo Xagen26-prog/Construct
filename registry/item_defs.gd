@@ -198,7 +198,12 @@ const ITEMS: Array = [
 	{
 		"id": "player_spawn", "name": "Спавн игрока", "category": "loot_spawners", "layer": "objects",
 		"scene": "res://entities/spawn_marker.tscn", "icon": "res://registry/icons/player_spawn.svg",
-		"color": "#4ade80", "single": true, "props": [],
+		"color": "#4ade80", "single": true, "props": [
+			{"key": "walk_speed", "label": "Скорость ходьбы", "type": "float", "min": 50.0, "max": 600.0, "step": 10.0, "default": 260.0},
+			{"key": "jump_height", "label": "Высота прыжка", "type": "float", "min": 20.0, "max": 250.0, "step": 5.0, "default": 85.0},
+			{"key": "double_jump", "label": "Двойной прыжок", "type": "bool", "default": true},
+			{"key": "dash", "label": "Рывок", "type": "bool", "default": true},
+		],
 	},
 	{
 		"id": "coin", "name": "Монета", "category": "loot_spawners", "layer": "objects",
