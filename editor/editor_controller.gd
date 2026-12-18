@@ -1,0 +1,527 @@
+class_name EditorController
+extends RefCounted
+## Вся логика редактирования комнаты без UI-нод.
+##
+## EditorCanvas передаёт сюда клетки и жесты; палитра задаёт активную деталь;
+## инспектор читает/меняет props выбранной детали. Любое изменение комнаты
+## проходит через EditorCommand и попадает в стек Undo/Redo.
+
+signal data_changed
+## Комната или выбранная деталь изменилась — canvas и инспектор обновляются.
+signal selection_changed
+## Изменилось выделение или его содержимое (после Undo/Redo, перемещения).
+signal history_changed
+## Изменилась доступность Undo/Redo или подписи команд.
+signal tool_changed(tool_id: String)
+signal active_item_changed(item_id: String)
+signal room_replaced
+## В комнату загружена другая модель (загрузка JSON, шаблон, новая комната).
+signal room_type_changed(room_type: String)
+signal status_message(text: String)
+
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand"]
+const HISTORY_LIMIT: int = 100
+const OBJECT_LAYER: String = "objects"
+
+var room: RoomData
+var tool: String = "brush"
+var active_item_id: String = "stone"
+var selected_cell: Variant = null
+## Vector2i или null.
+var selected_layer: String = ""
+
+var _undo_stack: Array = []
+var _redo_stack: Array = []
+## Во время перетаскивания слайдера: {"layer", "cell", "entry", "key"}.
+var _preview_before: Variant = null
+
+
+func _init(p_room: RoomData = null) -> void:
+	room = p_room if p_room != null else RoomData.new()
+	if not Registry.has_item(active_item_id):
+		var all_ids: Array = Registry.ids()
+		active_item_id = str(all_ids[0]) if not all_ids.is_empty() else ""
+
+
+# ---------------------------------------------------------------------------
+# Состояние и история
+# ---------------------------------------------------------------------------
+
+func can_undo() -> bool:
+	return not _undo_stack.is_empty()
+
+
+func can_redo() -> bool:
+	return not _redo_stack.is_empty()
+
+
+func undo_label() -> String:
+	if _undo_stack.is_empty():
+		return ""
+	return str(_undo_stack.back().label)
+
+
+func redo_label() -> String:
+	if _redo_stack.is_empty():
+		return ""
+	return str(_redo_stack.back().label)
+
+
+func replace_room(new_room: RoomData, clear_history: bool = true) -> void:
+	## Заменяет модель комнаты (загрузка, генерация, новая комната).
+	if new_room == null:
+		return
+	_preview_before = null
+	room = new_room
+	selected_cell = null
+	selected_layer = ""
+	if clear_history:
+		_undo_stack.clear()
+		_redo_stack.clear()
+	room_type_changed.emit(room.room_type)
+	room_replaced.emit()
+	data_changed.emit()
+	selection_changed.emit()
+	history_changed.emit()
+
+
+func undo() -> bool:
+	_flush_preview()
+	if _undo_stack.is_empty():
+		return false
+	var command: EditorCommand = _undo_stack.pop_back()
+	command.undo()
+	_redo_stack.append(command)
+	_ensure_selection_valid()
+	data_changed.emit()
+	history_changed.emit()
+	room_type_changed.emit(room.room_type)
+	selection_changed.emit()
+	return true
+
+
+func redo() -> bool:
+	_flush_preview()
+	if _redo_stack.is_empty():
+		return false
+	var command: EditorCommand = _redo_stack.pop_back()
+	command.execute()
+	_undo_stack.append(command)
+	_ensure_selection_valid()
+	data_changed.emit()
+	history_changed.emit()
+	room_type_changed.emit(room.room_type)
+	selection_changed.emit()
+	return true
+
+
+# ---------------------------------------------------------------------------
+# Инструменты и активная деталь
+# ---------------------------------------------------------------------------
+
+func set_tool(tool_id: String) -> void:
+	if not TOOLS.has(tool_id) or tool_id == tool:
+		return
+	_flush_preview()
+	tool = tool_id
+	tool_changed.emit(tool)
+
+
+func set_active_item(item_id: String) -> void:
+	if not Registry.has_item(item_id) or item_id == active_item_id:
+		return
+	active_item_id = item_id
+	active_item_changed.emit(active_item_id)
+
+
+func choose_active_item(item_id: String) -> void:
+	## Выбор плитки в палитре: делает её активной и включает кисть.
+	if not Registry.has_item(item_id):
+		return
+	_flush_preview()
+	if item_id != active_item_id:
+		active_item_id = item_id
+		active_item_changed.emit(active_item_id)
+	if tool != "brush":
+		tool = "brush"
+		tool_changed.emit(tool)
+
+
+func set_room_type(room_type: String) -> bool:
+	if not GameConfig.is_valid_room_type(room_type) or room.room_type == room_type:
+		return false
+	_flush_preview()
+	var command: MetaCommand = MetaCommand.new(room, "room_type", room.room_type, room_type, "Тип комнаты")
+	return _execute(command, false)
+
+
+func set_biome(biome_id: String) -> bool:
+	if not GamePalette.is_valid_biome(biome_id) or room.biome == biome_id:
+		return false
+	_flush_preview()
+	var command: MetaCommand = MetaCommand.new(room, "biome", room.biome, biome_id, "Биом")
+	return _execute(command, false)
+
+
+# ---------------------------------------------------------------------------
+# Кисть, ластик, заливка
+# ---------------------------------------------------------------------------
+
+func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
+	## Кладёт деталь в клетку (слой определяется реестром).
+	## Маркеры single переносятся: старый экземпляр удаляется.
+	## Повторное попадание той же деталью по клетке команду не создаёт.
+	if not room.in_bounds(cell):
+		return false
+	var item_id: String = item_id_override if item_id_override != "" else active_item_id
+	if not Registry.has_item(item_id):
+		return false
+	_flush_preview()
+	var layer_name: String = Registry.layer_for(item_id)
+	var before_here: Variant = room.get_entry(layer_name, cell)
+	if before_here != null and str(before_here.id) == item_id:
+		return false
+	var after_entry: Dictionary = Registry.make_entry(item_id)
+	if after_entry.is_empty():
+		return false
+	var changes: Array = []
+	if Registry.is_single(item_id):
+		for row in room.get_ordered_entries(layer_name):
+			if str(row.entry.id) == item_id and row.cell != cell:
+				changes.append(_make_change(layer_name, row.cell, row.entry, null))
+	if before_here == null or not _entries_equal(before_here, after_entry):
+		changes.append(_make_change(layer_name, cell, before_here, after_entry))
+	return _commit(changes, "Кисть: %s" % Registry.title_of(item_id))
+
+
+func erase_at(cell: Vector2i) -> bool:
+	## Удаляет верхнюю видимую деталь клетки (objects → terrain → back).
+	if not room.in_bounds(cell):
+		return false
+	_flush_preview()
+	var top: Dictionary = room.get_top_entry(cell)
+	if top.is_empty():
+		return false
+	var layer_name: String = str(top.layer)
+	var entry: Dictionary = top.entry
+	var changes: Array = [_make_change(layer_name, cell, entry, null)]
+	return _commit(changes, "Ластик: %s" % Registry.title_of(str(entry.id)))
+
+
+func fill_rect(start_cell: Vector2i, end_cell: Vector2i, item_id_override: String = "") -> bool:
+	## Прямоугольная заливка платформами/односторонними платформами.
+	## Границы прямоугольника обрезаются по комнате; пустая заливка — false.
+	var item_id: String = item_id_override if item_id_override != "" else active_item_id
+	if not Registry.has_item(item_id):
+		return false
+	if not Registry.is_fillable(item_id):
+		status_message.emit("Заливка доступна только для платформ и односторонних платформ.")
+		return false
+	_flush_preview()
+	var layer_name: String = Registry.layer_for(item_id)
+	var after_entry: Dictionary = Registry.make_entry(item_id)
+	var min_x: int = clampi(mini(start_cell.x, end_cell.x), 0, room.width - 1)
+	var max_x: int = clampi(maxi(start_cell.x, end_cell.x), 0, room.width - 1)
+	var min_y: int = clampi(mini(start_cell.y, end_cell.y), 0, room.height - 1)
+	var max_y: int = clampi(maxi(start_cell.y, end_cell.y), 0, room.height - 1)
+	var changes: Array = []
+	for y in range(min_y, max_y + 1):
+		for x in range(min_x, max_x + 1):
+			var cell: Vector2i = Vector2i(x, y)
+			var before: Variant = room.get_entry(layer_name, cell)
+			if before != null and _entries_equal(before, after_entry):
+				continue
+			changes.append(_make_change(layer_name, cell, before, after_entry))
+	if changes.is_empty():
+		return false
+	return _commit(changes, "Заливка: %s (%d)" % [Registry.title_of(item_id), changes.size()])
+
+
+# ---------------------------------------------------------------------------
+# Пипетка и выделение
+# ---------------------------------------------------------------------------
+
+func pick_at(cell: Vector2i) -> String:
+	## Берёт верхнюю деталь клетки, делает её активной и возвращает кисть.
+	if not room.in_bounds(cell):
+		return ""
+	_flush_preview()
+	var top: Dictionary = room.get_top_entry(cell)
+	if top.is_empty():
+		status_message.emit("В клетке нет детали для пипетки.")
+		return ""
+	var picked_id: String = str(top.entry.id)
+	if picked_id != active_item_id:
+		active_item_id = picked_id
+		active_item_changed.emit(active_item_id)
+	if tool != "brush":
+		tool = "brush"
+		tool_changed.emit(tool)
+	status_message.emit("Пипетка: %s" % Registry.title_of(picked_id))
+	return picked_id
+
+
+func select_at(cell: Vector2i) -> bool:
+	## Выбирает верхнюю деталь. Повторное нажатие по той же клетке перебирает
+	## слои под ней (objects → terrain → back), чтобы добраться до платформы.
+	if not room.in_bounds(cell):
+		clear_selection()
+		return false
+	_flush_preview()
+	var present: Array = []
+	for layer_name in RoomData.LAYER_TOP_ORDER:
+		if room.has_entry(layer_name, cell):
+			present.append(layer_name)
+	if present.is_empty():
+		clear_selection()
+		return false
+	var next_layer: String = str(present[0])
+	if selected_cell != null and selected_cell == cell and present.has(selected_layer):
+		var index: int = present.find(selected_layer)
+		next_layer = str(present[(index + 1) % present.size()])
+	selected_cell = cell
+	selected_layer = next_layer
+	selection_changed.emit()
+	return true
+
+
+func clear_selection() -> void:
+	if selected_cell == null and selected_layer == "":
+		return
+	_flush_preview()
+	selected_cell = null
+	selected_layer = ""
+	selection_changed.emit()
+
+
+func get_selected_entry() -> Variant:
+	## Ссылка на запись выбранной детали или null.
+	if selected_cell == null or selected_layer == "":
+		return null
+	return room.get_entry(selected_layer, selected_cell)
+
+
+func get_selected_item_id() -> String:
+	var entry: Variant = get_selected_entry()
+	if entry == null:
+		return ""
+	return str(entry.id)
+
+
+func move_selected(to_cell: Vector2i) -> bool:
+	## Переносит выбранную деталь в другую клетку того же слоя.
+	## Деталь в целевой клетке заменяется; Undo возвращает обе клетки.
+	if selected_cell == null or not room.in_bounds(to_cell):
+		return false
+	var from_cell: Vector2i = selected_cell
+	if from_cell == to_cell:
+		return false
+	_flush_preview()
+	var layer_name: String = selected_layer
+	var entry: Variant = room.get_entry(layer_name, from_cell)
+	if entry == null:
+		_ensure_selection_valid()
+		selection_changed.emit()
+		return false
+	var target_before: Variant = room.get_entry(layer_name, to_cell)
+	var changes: Array = [
+		_make_change(layer_name, from_cell, entry, null),
+		_make_change(layer_name, to_cell, target_before, entry),
+	]
+	selected_cell = to_cell
+	var ok: bool = _commit(changes, "Перемещение: %s" % Registry.title_of(str(entry.id)))
+	if not ok:
+		selected_cell = from_cell
+	return ok
+
+
+func delete_selected() -> bool:
+	if selected_cell == null:
+		return false
+	_flush_preview()
+	var cell: Vector2i = selected_cell
+	var layer_name: String = selected_layer
+	var entry: Variant = room.get_entry(layer_name, cell)
+	if entry == null:
+		_ensure_selection_valid()
+		selection_changed.emit()
+		return false
+	var changes: Array = [_make_change(layer_name, cell, entry, null)]
+	selected_cell = null
+	selected_layer = ""
+	return _commit(changes, "Удалить: %s" % Registry.title_of(str(entry.id)))
+
+
+# ---------------------------------------------------------------------------
+# Свойства выбранной детали
+# ---------------------------------------------------------------------------
+
+func change_prop(key: String, value: Variant) -> bool:
+	## Дискретное изменение props (кнопки ±, список, переключатель).
+	## Сразу создаёт команду; инспектор не перестраивается (selection_changed не шлём).
+	_flush_preview()
+	var entry: Variant = get_selected_entry()
+	if entry == null:
+		return false
+	if Registry.prop_schema(str(entry.id), key).is_empty():
+		return false
+	var raw: Dictionary = entry.props.duplicate(true)
+	raw[key] = value
+	var clean: Dictionary = Registry.sanitize_props(str(entry.id), raw).get("props", {})
+	if clean == entry.props:
+		return false
+	var after_entry: Dictionary = {"id": str(entry.id), "props": clean}
+	var change: Dictionary = _make_change(selected_layer, selected_cell, entry, after_entry)
+	return _commit([change], "Свойство: %s" % key, false)
+
+
+func begin_prop_preview(key: String) -> void:
+	## Начало перетаскивания слайдера: запоминаем состояние до перетаскивания.
+	if _preview_before != null:
+		_flush_preview()
+	var entry: Variant = get_selected_entry()
+	if entry == null:
+		return
+	if Registry.prop_schema(str(entry.id), key).is_empty():
+		return
+	_preview_before = {
+		"layer": selected_layer,
+		"cell": selected_cell,
+		"entry": _copy_entry(entry),
+		"key": key,
+	}
+
+
+func preview_prop(key: String, value: Variant) -> void:
+	## Живое применение значения без записи в историю.
+	## Вызывается на каждый сдвиг слайдера; canvas перерисовывается.
+	if _preview_before == null:
+		begin_prop_preview(key)
+	if _preview_before == null or str(_preview_before.key) != key:
+		return
+	var layer_name: String = str(_preview_before.layer)
+	var cell: Vector2i = _preview_before.cell
+	var entry: Variant = room.get_entry(layer_name, cell)
+	if entry == null:
+		_preview_before = null
+		return
+	var raw: Dictionary = entry.props.duplicate(true)
+	raw[key] = value
+	var clean: Dictionary = Registry.sanitize_props(str(entry.id), raw).get("props", {})
+	if clean == entry.props:
+		return
+	entry["props"] = clean
+	data_changed.emit()
+
+
+func commit_prop_preview() -> bool:
+	## Конец перетаскивания: одна команда на всё перетаскивание.
+	if _preview_before == null:
+		return false
+	var layer_name: String = str(_preview_before.layer)
+	var cell: Vector2i = _preview_before.cell
+	var key: String = str(_preview_before.key)
+	var before_entry: Dictionary = _preview_before.entry
+	_preview_before = null
+	var current: Variant = room.get_entry(layer_name, cell)
+	if current == null or _entries_equal(before_entry, current):
+		return false
+	var change: Dictionary = _make_change(layer_name, cell, before_entry, current)
+	var command: BatchCommand = BatchCommand.new(room, [change], "Свойство: %s" % key)
+	command.execute()
+	_undo_stack.append(command)
+	_trim_history()
+	_redo_stack.clear()
+	history_changed.emit()
+	data_changed.emit()
+	return true
+
+
+func cancel_prop_preview() -> void:
+	## Откат живого предпросмотра (например, при отмене жеста).
+	if _preview_before == null:
+		return
+	var layer_name: String = str(_preview_before.layer)
+	var cell: Vector2i = _preview_before.cell
+	var before_entry: Dictionary = _preview_before.entry
+	_preview_before = null
+	var current: Variant = room.get_entry(layer_name, cell)
+	if current != null and str(current.id) == str(before_entry.id):
+		room.set_entry(layer_name, cell, before_entry)
+		data_changed.emit()
+
+
+# ---------------------------------------------------------------------------
+# Внутреннее
+# ---------------------------------------------------------------------------
+
+func _flush_preview() -> void:
+	if _preview_before != null:
+		commit_prop_preview()
+
+
+func _execute(command: EditorCommand, notify_selection: bool = true) -> bool:
+	command.execute()
+	_undo_stack.append(command)
+	_trim_history()
+	_redo_stack.clear()
+	_ensure_selection_valid()
+	data_changed.emit()
+	history_changed.emit()
+	room_type_changed.emit(room.room_type)
+	if notify_selection:
+		selection_changed.emit()
+	return true
+
+
+func _commit(changes: Array, label: String, notify_selection: bool = true) -> bool:
+	var effective: Array = []
+	for change in changes:
+		if not _entries_equal(change.get("before", null), change.get("after", null)):
+			effective.append(change)
+	if effective.is_empty():
+		return false
+	var command: BatchCommand = BatchCommand.new(room, effective, label)
+	return _execute(command, notify_selection)
+
+
+func _trim_history() -> void:
+	while _undo_stack.size() > HISTORY_LIMIT:
+		_undo_stack.pop_front()
+
+
+func _ensure_selection_valid() -> void:
+	if selected_cell == null:
+		return
+	if not room.in_bounds(selected_cell) or selected_layer == "":
+		selected_cell = null
+		selected_layer = ""
+		return
+	if room.get_entry(selected_layer, selected_cell) == null:
+		selected_cell = null
+		selected_layer = ""
+
+
+func _make_change(layer_name: String, cell: Vector2i, before: Variant, after: Variant) -> Dictionary:
+	return {
+		"layer": layer_name,
+		"cell": cell,
+		"before": _copy_entry(before),
+		"after": _copy_entry(after),
+	}
+
+
+func _copy_entry(entry: Variant) -> Variant:
+	if entry == null or not (entry is Dictionary):
+		return null
+	return {"id": str(entry.get("id", "")), "props": entry.get("props", {}).duplicate(true)}
+
+
+func _entries_equal(a: Variant, b: Variant) -> bool:
+	if a == null and b == null:
+		return true
+	if a == null or b == null:
+		return false
+	if not (a is Dictionary) or not (b is Dictionary):
+		return false
+	return str(a.get("id", "")) == str(b.get("id", "")) and a.get("props", {}) == b.get("props", {})

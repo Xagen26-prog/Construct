@@ -1,0 +1,257 @@
+class_name RoomRuntime
+extends Node2D
+## Runtime-комната: строит статические коллизии, сущности из реестра,
+## зоны дверей и выдаёт лут. Локальные координаты — пиксели комнаты.
+## Родитель (RunScreen) задаёт position/scale этого узла под размер экрана.
+##
+## ctx (RunScreen) должен иметь методы:
+##   try_transition(side: String), on_pickup(...), on_enemy_killed(...) и др.
+
+const ONE_WAY_TOP_OFFSET: float = 8.0
+const ONE_WAY_THICKNESS: float = 12.0
+
+const LOOT_OFFSETS: Array = [
+	Vector2(0.0, -30.0), Vector2(-32.0, -12.0), Vector2(32.0, -12.0),
+	Vector2(-12.0, -54.0), Vector2(12.0, -54.0), Vector2(-50.0, -30.0),
+	Vector2(50.0, -30.0), Vector2(-28.0, -62.0), Vector2(28.0, -62.0),
+	Vector2(0.0, -78.0),
+]
+
+var _room: RoomData = null
+var _ctx: Node = null
+var _transitions_enabled: bool = true
+
+
+func get_room() -> RoomData:
+	return _room
+
+
+func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
+	clear()
+	_room = room
+	_ctx = ctx
+	_transitions_enabled = enable_transitions
+	if _room == null:
+		return
+	_build_static(_room)
+	_build_entities(_room)
+	if _transitions_enabled:
+		_build_connector_areas(_room)
+	else:
+		_build_side_walls(_room)
+
+
+func clear() -> void:
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+	_room = null
+
+
+# ---------------------------------------------------------------------------
+# Статические коллизии: горизонтальные сегменты (кэш статики)
+# ---------------------------------------------------------------------------
+
+func _build_static(room: RoomData) -> void:
+	var body: StaticBody2D = StaticBody2D.new()
+	body.name = "Static"
+	body.collision_layer = GameConfig.PhysicsLayer.WORLD
+	body.collision_mask = 0
+	add_child(body)
+
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	for y in range(room.height):
+		# Твёрдые плитки: серии подряд идущих клеток → один прямоугольник.
+		var x: int = 0
+		while x < room.width:
+			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+			if entry == null or not Registry.is_solid_tile(str(entry.id)):
+				x += 1
+				continue
+			var start_x: int = x
+			while x < room.width:
+				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+				if next_entry == null or not Registry.is_solid_tile(str(next_entry.id)):
+					break
+				x += 1
+			_add_rect_shape(body, Vector2((float(start_x) + float(x - start_x) * 0.5) * cell_size, (float(y) + 0.5) * cell_size), Vector2(float(x - start_x) * cell_size, cell_size), false)
+		# Односторонние платформы: тонкая полоса в верхней части клеток.
+		x = 0
+		while x < room.width:
+			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+			if entry == null or not Registry.is_one_way(str(entry.id)):
+				x += 1
+				continue
+			var start_x: int = x
+			while x < room.width:
+				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+				if next_entry == null or not Registry.is_one_way(str(next_entry.id)):
+					break
+				x += 1
+			var count: int = x - start_x
+			var center: Vector2 = Vector2((float(start_x) + float(count) * 0.5) * cell_size, float(y) * cell_size + ONE_WAY_TOP_OFFSET + ONE_WAY_THICKNESS * 0.5)
+			_add_rect_shape(body, center, Vector2(float(count) * cell_size, ONE_WAY_THICKNESS), true)
+
+
+func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way: bool) -> void:
+	var shape_node: CollisionShape2D = CollisionShape2D.new()
+	var rectangle: RectangleShape2D = RectangleShape2D.new()
+	rectangle.size = size
+	shape_node.shape = rectangle
+	shape_node.position = center
+	if one_way:
+		shape_node.one_way_collision = true
+		shape_node.one_way_collision_margin = 4.0
+	body.add_child(shape_node)
+
+
+# ---------------------------------------------------------------------------
+# Сущности из реестра
+# ---------------------------------------------------------------------------
+
+func _build_entities(room: RoomData) -> void:
+	for layer_name in [GameConfig.LAYER_BACK, GameConfig.LAYER_OBJECTS]:
+		for row in room.get_ordered_entries(layer_name):
+			var cell: Vector2i = row.cell
+			var entry: Dictionary = row.entry
+			var item_id: String = str(entry.get("id", ""))
+			if Registry.is_marker(item_id):
+				continue  # маркеры использует RunScreen / зоны дверей, не сцены
+			var node: Node = _instantiate_item(item_id, entry.get("props", {}), GameConfig.cell_to_center(cell))
+			if node != null:
+				add_child(node)
+				if node.has_method("bind_context"):
+					node.bind_context(_ctx)
+
+
+func _instantiate_item(item_id: String, props: Dictionary, world_pos: Vector2) -> Node:
+	var scene_path: String = Registry.scene_path(item_id)
+	if scene_path == "" or not ResourceLoader.exists(scene_path):
+		push_warning("RoomRuntime: сцена детали «%s» не найдена: %s" % [item_id, scene_path])
+		return null
+	var packed: Resource = load(scene_path)
+	if not (packed is PackedScene):
+		push_warning("RoomRuntime: ресурс «%s» не является сценой." % scene_path)
+		return null
+	var node: Node = (packed as PackedScene).instantiate()
+	if node == null:
+		return null
+	if not (node is Node2D):
+		push_warning("RoomRuntime: корень сцены «%s» должен быть Node2D." % scene_path)
+		node.free()
+		return null
+	var node_2d: Node2D = node
+	node_2d.position = world_pos
+	if node.has_method("set_item_id"):
+		node.set_item_id(item_id)
+	if node.has_method("apply_props"):
+		node.apply_props(props)
+	return node
+
+
+# ---------------------------------------------------------------------------
+# Двери и границы
+# ---------------------------------------------------------------------------
+
+func _build_connector_areas(room: RoomData) -> void:
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	for connector in room.get_connectors():
+		var side: String = str(connector.get("side", ""))
+		var cell: Vector2i = connector.get("cell", Vector2i.ZERO)
+		if not GameConfig.is_valid_connector_side(side):
+			continue
+		var area: Area2D = Area2D.new()
+		area.name = "Door_%s_%d_%d" % [side, cell.x, cell.y]
+		area.collision_layer = GameConfig.PhysicsLayer.ROOM_AREA
+		area.collision_mask = GameConfig.PhysicsLayer.PLAYER
+		area.monitoring = true
+		area.monitorable = false
+		var shape_node: CollisionShape2D = CollisionShape2D.new()
+		var rectangle: RectangleShape2D = RectangleShape2D.new()
+		if side == "left" or side == "right":
+			# Проём высотой 2 клетки: клетка маркера и клетка над ней.
+			rectangle.size = Vector2(cell_size, cell_size * 2.0)
+			shape_node.position = Vector2((float(cell.x) + 0.5) * cell_size, float(cell.y) * cell_size)
+		else:
+			rectangle.size = Vector2(cell_size * 2.0, cell_size)
+			shape_node.position = Vector2(float(cell.x) * cell_size, (float(cell.y) + 0.5) * cell_size)
+		shape_node.shape = rectangle
+		area.add_child(shape_node)
+		add_child(area)
+		area.body_entered.connect(_on_door_body_entered.bind(side))
+
+
+func _on_door_body_entered(body: Node, side: String) -> void:
+	if not _transitions_enabled or not (body is Player):
+		return
+	if _ctx != null and _ctx.has_method("try_transition"):
+		_ctx.try_transition(side)
+
+
+func _build_side_walls(room: RoomData) -> void:
+	## В одиночном тесте комнаты игрок не выходит за левую/правую границу.
+	var side_body: StaticBody2D = StaticBody2D.new()
+	side_body.name = "SideWalls"
+	side_body.collision_layer = GameConfig.PhysicsLayer.WORLD
+	side_body.collision_mask = 0
+	add_child(side_body)
+	var height: float = float(room.height * GameConfig.CELL_SIZE) + 600.0
+	var half_height: float = float(room.height * GameConfig.CELL_SIZE) * 0.5
+	_add_rect_shape(side_body, Vector2(-12.0, half_height), Vector2(24.0, height), false)
+	_add_rect_shape(side_body, Vector2(float(room.width * GameConfig.CELL_SIZE) + 12.0, half_height), Vector2(24.0, height), false)
+
+
+# ---------------------------------------------------------------------------
+# Лут из сундуков
+# ---------------------------------------------------------------------------
+
+func spawn_pickup_at(kind: String, pickup_pos: Vector2, overrides: Dictionary = {}) -> Node:
+	if kind != "coin" and kind != "heart" and kind != "relic":
+		return null
+	var entry: Dictionary = Registry.make_entry(kind, overrides)
+	if entry.is_empty():
+		return null
+	var node: Node = _instantiate_item(kind, entry.get("props", {}), pickup_pos)
+	if node == null:
+		return null
+	add_child(node)
+	if node.has_method("bind_context"):
+		node.bind_context(_ctx)
+	return node
+
+
+func drop_loot(kind: String, amount: int, origin: Vector2) -> Array:
+	## Сундук вызывает этот метод. Раскладка детерминирована, позиции
+	## обрезаются по границам комнаты, чтобы лут не улетел за экран.
+	var result: Array = []
+	var safe_amount: int = clampi(amount, 1, 10)
+	match kind:
+		"heal":
+			var hearts: int = mini(2, safe_amount)
+			for index in range(hearts):
+				_append_loot(result, spawn_pickup_at("heart", _loot_position(origin, index), {"heal": 1}))
+			for index in range(safe_amount - hearts):
+				_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index + hearts), {"value": 1}))
+		"relic":
+			_append_loot(result, spawn_pickup_at("relic", _loot_position(origin, 0)))
+			for index in range(safe_amount - 1):
+				_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index + 1), {"value": 1}))
+		_:
+			for index in range(safe_amount):
+				_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index), {"value": 1}))
+	return result
+
+
+func _loot_position(origin: Vector2, index: int) -> Vector2:
+	var offset: Vector2 = LOOT_OFFSETS[index % LOOT_OFFSETS.size()]
+	var point: Vector2 = origin + offset
+	if _room != null:
+		var size: Vector2 = RoomRenderer.world_size(_room)
+		point.x = clampf(point.x, 26.0, size.x - 26.0)
+		point.y = clampf(point.y, 30.0, size.y - 26.0)
+	return point
+
+
+func _append_loot(result: Array, node: Node) -> void:
+	if node != null:
+		result.append(node)

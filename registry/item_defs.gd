@@ -1,0 +1,242 @@
+class_name ItemDefs
+extends RefCounted
+## Единый словарь деталей конструктора.
+##
+## Чтобы добавить деталь: создайте сцену, положите иконку и допишите запись сюда.
+## Палитра, инспектор, генератор и загрузчик строятся по этим данным.
+##
+## Поля записи:
+##   id, name, category, layer, scene, icon, color
+##   autotile (необязательно) — группа связных твёрдых плиток для битовой маски
+##   fillable (необязательно) — разрешена прямоугольная заливка
+##   single (необязательно) — маркер, допустим только один на комнату
+##   props — массив схем: key, label, type + min/max/step/default | options | max_len
+
+const CATEGORIES: Array = [
+	{"id": "platforms", "title": "Платформы"},
+	{"id": "one_way", "title": "Односторонние"},
+	{"id": "traps", "title": "Ловушки"},
+	{"id": "enemies", "title": "Враги"},
+	{"id": "interactive", "title": "Интерактив"},
+	{"id": "connectors", "title": "Двери"},
+	{"id": "loot_spawners", "title": "Лут и спавн"},
+	{"id": "decor", "title": "Декор"},
+]
+
+const ITEMS: Array = [
+	# ======================= ПЛАТФОРМЫ =======================
+	{
+		"id": "stone", "name": "Камень", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/stone.svg",
+		"color": "#6b7a99", "autotile": "stone", "fillable": true, "props": [],
+	},
+	{
+		"id": "dirt", "name": "Земля", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/dirt.svg",
+		"color": "#8b6a4a", "autotile": "dirt", "fillable": true, "props": [],
+	},
+	{
+		"id": "metal", "name": "Сталь", "category": "platforms", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/metal.svg",
+		"color": "#7d8ca3", "autotile": "metal", "fillable": true, "props": [],
+	},
+
+	# ======================= ОДНОСТОРОННИЕ ПЛАТФОРМЫ =======================
+	{
+		"id": "plank", "name": "Доска", "category": "one_way", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/plank.svg",
+		"color": "#c28b4e", "fillable": true, "props": [],
+	},
+	{
+		"id": "grate", "name": "Решётка", "category": "one_way", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/grate.svg",
+		"color": "#8aa0b8", "fillable": true, "props": [],
+	},
+
+	# ======================= ЛОВУШКИ =======================
+	{
+		"id": "spikes", "name": "Шипы", "category": "traps", "layer": "objects",
+		"scene": "res://entities/spike.tscn", "icon": "res://registry/icons/spikes.svg",
+		"color": "#f87171",
+		"props": [
+			{"key": "damage", "label": "Урон", "type": "int", "min": 1, "max": 5, "step": 1, "default": 1},
+		],
+	},
+	{
+		"id": "breakable", "name": "Хрупкая плитка", "category": "traps", "layer": "objects",
+		"scene": "res://entities/breakable_tile.tscn", "icon": "res://registry/icons/breakable.svg",
+		"color": "#d6a45f",
+		"props": [
+			{"key": "hp", "label": "Прочность", "type": "int", "min": 1, "max": 6, "step": 1, "default": 2},
+		],
+	},
+	{
+		"id": "moving_platform", "name": "Движущаяся плитка", "category": "traps", "layer": "objects",
+		"scene": "res://entities/moving_platform.tscn", "icon": "res://registry/icons/moving_platform.svg",
+		"color": "#38bdf8",
+		"props": [
+			{"key": "distance", "label": "Ход, клеток", "type": "int", "min": 1, "max": 4, "step": 1, "default": 2},
+			{"key": "speed", "label": "Скорость", "type": "int", "min": 30, "max": 160, "step": 5, "default": 70},
+			{
+				"key": "axis", "label": "Ось", "type": "enum", "default": "horizontal",
+				"options": [
+					{"value": "horizontal", "label": "Горизонтально"},
+					{"value": "vertical", "label": "Вертикально"},
+				],
+			},
+		],
+	},
+
+	# ======================= ВРАГИ =======================
+	{
+		"id": "walker", "name": "Патрульный", "category": "enemies", "layer": "objects",
+		"scene": "res://entities/enemy_walker.tscn", "icon": "res://registry/icons/walker.svg",
+		"color": "#fb7185",
+		"props": [
+			{"key": "speed", "label": "Скорость", "type": "int", "min": 30, "max": 220, "step": 5, "default": 70},
+			{"key": "hp", "label": "HP", "type": "int", "min": 1, "max": 10, "step": 1, "default": 3},
+			{"key": "damage", "label": "Урон", "type": "int", "min": 1, "max": 4, "step": 1, "default": 1},
+			{
+				"key": "direction", "label": "Направление", "type": "enum", "default": "left",
+				"options": [
+					{"value": "left", "label": "Влево"},
+					{"value": "right", "label": "Вправо"},
+				],
+			},
+			{"key": "range", "label": "Размах патруля, клеток", "type": "int", "min": 1, "max": 8, "step": 1, "default": 2},
+		],
+	},
+
+	# ======================= ИНТЕРАКТИВ =======================
+	{
+		"id": "checkpoint", "name": "Костёр", "category": "interactive", "layer": "objects",
+		"scene": "res://entities/checkpoint.tscn", "icon": "res://registry/icons/checkpoint.svg",
+		"color": "#fb923c", "props": [],
+	},
+	{
+		"id": "shop_altar", "name": "Алтарь торговца", "category": "interactive", "layer": "objects",
+		"scene": "res://entities/shop_altar.tscn", "icon": "res://registry/icons/shop_altar.svg",
+		"color": "#facc15",
+		"props": [
+			{"key": "price", "label": "Цена, монет", "type": "int", "min": 1, "max": 10, "step": 1, "default": 3},
+			{
+				"key": "loot_type", "label": "Товар", "type": "enum", "default": "heal",
+				"options": [
+					{"value": "heal", "label": "Лечение"},
+					{"value": "relic", "label": "Реликвия"},
+				],
+			},
+		],
+	},
+	{
+		"id": "exit_portal", "name": "Портал выхода", "category": "interactive", "layer": "objects",
+		"scene": "res://entities/exit_portal.tscn", "icon": "res://registry/icons/exit_portal.svg",
+		"color": "#2dd4bf", "props": [],
+	},
+
+	# ======================= ДВЕРИ / КОННЕКТОРЫ =======================
+	{
+		"id": "door_left", "name": "Дверь влево", "category": "connectors", "layer": "objects",
+		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_left.svg",
+		"color": "#60a5fa", "single": true, "props": [],
+	},
+	{
+		"id": "door_right", "name": "Дверь вправо", "category": "connectors", "layer": "objects",
+		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_right.svg",
+		"color": "#60a5fa", "single": true, "props": [],
+	},
+	{
+		"id": "door_top", "name": "Дверь вверх", "category": "connectors", "layer": "objects",
+		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_top.svg",
+		"color": "#60a5fa", "single": true, "props": [],
+	},
+	{
+		"id": "door_bottom", "name": "Дверь вниз", "category": "connectors", "layer": "objects",
+		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_bottom.svg",
+		"color": "#60a5fa", "single": true, "props": [],
+	},
+
+	# ======================= ЛУТ И СПАВН =======================
+	{
+		"id": "player_spawn", "name": "Спавн игрока", "category": "loot_spawners", "layer": "objects",
+		"scene": "res://entities/spawn_marker.tscn", "icon": "res://registry/icons/player_spawn.svg",
+		"color": "#4ade80", "single": true, "props": [],
+	},
+	{
+		"id": "coin", "name": "Монета", "category": "loot_spawners", "layer": "objects",
+		"scene": "res://entities/coin.tscn", "icon": "res://registry/icons/coin.svg",
+		"color": "#fbbf24",
+		"props": [
+			{"key": "value", "label": "Ценность", "type": "int", "min": 1, "max": 20, "step": 1, "default": 1},
+		],
+	},
+	{
+		"id": "heart", "name": "Сердце", "category": "loot_spawners", "layer": "objects",
+		"scene": "res://entities/heart.tscn", "icon": "res://registry/icons/heart.svg",
+		"color": "#f87171",
+		"props": [
+			{"key": "heal", "label": "Лечение, HP", "type": "int", "min": 1, "max": 5, "step": 1, "default": 1},
+		],
+	},
+	{
+		"id": "relic", "name": "Реликвия", "category": "loot_spawners", "layer": "objects",
+		"scene": "res://entities/relic.tscn", "icon": "res://registry/icons/relic.svg",
+		"color": "#c084fc", "props": [],
+	},
+	{
+		"id": "chest", "name": "Сундук", "category": "loot_spawners", "layer": "objects",
+		"scene": "res://entities/chest.tscn", "icon": "res://registry/icons/chest.svg",
+		"color": "#d97706",
+		"props": [
+			{"key": "amount", "label": "Количество", "type": "int", "min": 1, "max": 10, "step": 1, "default": 3},
+			{
+				"key": "loot_type", "label": "Тип лута", "type": "enum", "default": "coin",
+				"options": [
+					{"value": "coin", "label": "Монеты"},
+					{"value": "heal", "label": "Лечение"},
+					{"value": "relic", "label": "Реликвия"},
+				],
+			},
+		],
+	},
+
+	# ======================= ДЕКОР =======================
+	{
+		"id": "torch", "name": "Факел", "category": "decor", "layer": "back",
+		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/torch.svg",
+		"color": "#fb923c",
+		"props": [
+			{"key": "lit", "label": "Горит", "type": "bool", "default": true},
+		],
+	},
+	{
+		"id": "banner", "name": "Знамя", "category": "decor", "layer": "back",
+		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/banner.svg",
+		"color": "#a855f7",
+		"props": [
+			{
+				"key": "color", "label": "Цвет", "type": "enum", "default": "crimson",
+				"options": [
+					{"value": "crimson", "label": "Багровое"},
+					{"value": "azure", "label": "Лазурное"},
+					{"value": "emerald", "label": "Изумрудное"},
+				],
+			},
+		],
+	},
+	{
+		"id": "crystal", "name": "Кристалл", "category": "decor", "layer": "back",
+		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/crystal.svg",
+		"color": "#38bdf8",
+		"props": [
+			{
+				"key": "color", "label": "Цвет", "type": "enum", "default": "cyan",
+				"options": [
+					{"value": "cyan", "label": "Голубой"},
+					{"value": "violet", "label": "Фиолетовый"},
+					{"value": "amber", "label": "Янтарный"},
+				],
+			},
+		],
+	},
+]

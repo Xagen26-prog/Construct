@@ -1,0 +1,107 @@
+class_name GameConfig
+extends RefCounted
+## Центральные константы мира, слоёв и физики.
+## Один источник чисел для редактора, генератора, игрока и проверки достижимости.
+
+# --- Сетка и размеры ---
+const CELL_SIZE: int = 48
+const DEFAULT_ROOM_SIZE: Vector2i = Vector2i(16, 10)
+const MIN_ROOM_SIZE: Vector2i = Vector2i(4, 4)
+const MAX_ROOM_SIZE: Vector2i = Vector2i(64, 64)
+
+# --- Слои комнаты (снизу вверх) ---
+const LAYER_BACK: String = "back"
+const LAYER_TERRAIN: String = "terrain"
+const LAYER_OBJECTS: String = "objects"
+const LAYERS: Array = ["back", "terrain", "objects"]
+const LAYER_TITLES: Dictionary = {
+	"back": "Фон",
+	"terrain": "Платформы",
+	"objects": "Объекты",
+}
+
+# --- Типы комнат ---
+const ROOM_TYPES: Array = ["start", "combat", "trap", "treasure", "shop", "boss", "exit"]
+const ROOM_TYPE_TITLES: Dictionary = {
+	"start": "Старт",
+	"combat": "Бой",
+	"trap": "Ловушки",
+	"treasure": "Сокровищница",
+	"shop": "Магазин",
+	"boss": "Босс",
+	"exit": "Выход",
+}
+
+# --- Стороны коннекторов ---
+const CONNECTOR_SIDES: Array = ["left", "right", "top", "bottom"]
+const CONNECTOR_TITLES: Dictionary = {
+	"left": "Влево",
+	"right": "Вправо",
+	"top": "Вверх",
+	"bottom": "Вниз",
+}
+
+# --- Биты физических слоёв (collision_layer / collision_mask) ---
+enum PhysicsLayer {
+	WORLD = 1,
+	PLAYER = 2,
+	ENEMY = 4,
+	HAZARD = 8,
+	PICKUP = 16,
+	INTERACT = 32,
+	ROOM_AREA = 64,
+}
+
+# --- Игрок: базовые параметры ---
+## Эти числа использует и Reachability, поэтому меняйте их только здесь.
+const PLAYER_MAX_HP: int = 5
+const MOVE_SPEED: float = 260.0
+const ACCELERATION: float = 2400.0
+const FRICTION: float = 2800.0
+const JUMP_VELOCITY: float = 520.0
+const GRAVITY: float = 1600.0
+const MAX_FALL_SPEED: float = 900.0
+const COYOTE_TIME: float = 0.10
+const JUMP_BUFFER_TIME: float = 0.12
+const JUMP_CUT_MULTIPLIER: float = 0.45
+const DOUBLE_JUMP_FACTOR: float = 0.94
+
+# --- Рывок и урон ---
+const DASH_SPEED: float = 620.0
+const DASH_TIME: float = 0.14
+const DASH_COOLDOWN: float = 0.55
+const INVULNERABILITY_TIME: float = 1.0
+const KNOCKBACK_X: float = 230.0
+const KNOCKBACK_Y: float = 280.0
+const STOMP_BOUNCE_VELOCITY: float = 380.0
+
+# --- Расчётная дальность прыжка (для генератора и проверки достижимости) ---
+const JUMP_HEIGHT_PX: float = JUMP_VELOCITY * JUMP_VELOCITY / (2.0 * GRAVITY)
+const JUMP_AIR_TIME: float = 2.0 * JUMP_VELOCITY / GRAVITY
+const JUMP_REACH_PX: float = MOVE_SPEED * JUMP_AIR_TIME
+const JUMP_HEIGHT_CELLS: float = JUMP_HEIGHT_PX / float(CELL_SIZE)
+const JUMP_DIST_CELLS: float = JUMP_REACH_PX / float(CELL_SIZE)
+
+
+static func is_valid_room_type(room_type: String) -> bool:
+	return ROOM_TYPES.has(room_type)
+
+
+static func room_type_title(room_type: String) -> String:
+	return str(ROOM_TYPE_TITLES.get(room_type, room_type))
+
+
+static func is_valid_layer(layer: String) -> bool:
+	return LAYERS.has(layer)
+
+
+static func is_valid_connector_side(side: String) -> bool:
+	return CONNECTOR_SIDES.has(side)
+
+
+static func cell_to_center(cell: Vector2i) -> Vector2:
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * float(CELL_SIZE)
+
+
+static func cell_rect(cell: Vector2i) -> Rect2:
+	return Rect2(Vector2(cell) * float(CELL_SIZE), Vector2(CELL_SIZE, CELL_SIZE))
