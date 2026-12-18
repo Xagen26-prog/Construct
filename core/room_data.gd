@@ -229,16 +229,17 @@ func set_meta_value(field: String, value: Variant) -> bool:
 			room_type = str(value)
 			return true
 		"background":
-			if not Backgrounds.is_valid_background(str(value)):
+			# Встроенных тем больше нет: любое значение — «Без фона».
+			if str(value) != "":
 				return false
-			background = str(value)
-			background_config = Backgrounds.theme_config(background)
+			background = ""
+			background_config = {}
 			return true
 		"background_config":
 			if not (value is Dictionary):
 				return false
 			background_config = value.duplicate(true)
-			background = str(background_config.get("theme_id", ""))
+			background = ""
 			return true
 	return false
 
@@ -359,23 +360,17 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 	var room: RoomData = RoomData.new(w, h, room_type)
 	var raw_background: Variant = meta.get("background", "")
 	if raw_background is Dictionary:
-		# Новый формат: лёгкий конфиг фона (тема + база + параллакс + пропы).
+		# Новый формат: лёгкий конфиг фона (база + параллакс + пропы).
 		var raw_text: String = JSON.stringify(raw_background)
 		if raw_text != "{}":
 			var clean_bg: Dictionary = BackgroundController.normalize_config(raw_background, warnings)
 			if clean_bg.is_empty() and not (raw_background as Dictionary).is_empty():
 				warnings.append("Фон: пустой или некорректный конфиг — используется простой фон.")
 			room.background_config = clean_bg
-			room.background = str(clean_bg.get("theme_id", ""))
+			room.background = ""
 	else:
-		# Старый формат: строка с id фона.
-		var bg_id: String = str(raw_background) if raw_background != null else ""
-		if bg_id != "" and not Backgrounds.is_valid_background(bg_id):
-			warnings.append("Неизвестный фон «%s» — используется простой фон." % bg_id)
-			bg_id = ""
-		room.background = bg_id
-		if bg_id != "":
-			room.background_config = Backgrounds.theme_config(bg_id)
+		# Старый формат: строка с id встроенной темы. Тем больше нет — фон пустой.
+		room.background = ""
 	room.id = str(meta.get("id", ""))
 	room.name = str(meta.get("name", "Комната"))
 

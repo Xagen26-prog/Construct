@@ -5,20 +5,26 @@ extends RefCounted
 ##
 ## Конфиг комнаты (лёгкий словарь, пишется в meta.background):
 ## {
-##   "theme_id": "layers_forest" | "" ,
 ##   "base": {"mode": "solid"|"gradient"|"shader"|"image", "color": "#..",
-##            "color2": "#..", "path": "res://...", "shader": "gradient_grain"},
+##            "color2": "#..", "path": "res://...", "shader": "gradient_grain",
+##            "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
 ##   "parallax": {"enabled": true, "layers": [
 ##       {"id": "far"|"mid", "path": "res://...", "scroll_x": 0.35,
-##        "scroll_y": 0.03, "height": 0.62, "tile_x": true}]},
+##        "scroll_y": 0.03, "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0,
+##        "tile_x": false}]},
 ##   "props": [{"path": "res://...", "x": 0.5, "y": 0.85, "scale": 1.0,
 ##              "flip": false, "rotation": 0.0, "depth": 0}],
 ## }
-## Координаты пропов хранятся в долях комнаты (0..1), поэтому при изменении
-## размера комнаты пропы пересчитываются автоматически.
+## Все координаты и размеры хранятся в долях комнаты, поэтому при изменении
+## её размера фон, параллакс и пропы пересчитываются автоматически.
+## База и слои параллакса по умолчанию растянуты на всю комнату (x=0, y=0,
+## w=1, h=1); их можно двигать (x, y) и менять им размер (w, h).
+## Собранный фон можно сохранить как именованный пресет (JSON).
 
 const CUSTOM_ROOT_RES: String = "res://assets/backgrounds/custom"
 const CUSTOM_ROOT_USER: String = "user://custom_backgrounds"
+const PRESET_ROOT_RES: String = "res://assets/backgrounds/presets"
+const PRESET_ROOT_USER: String = "user://background_presets"
 const ASSET_KINDS: Array = ["base", "parallax", "prop"]
 const ASSET_EXTENSIONS: Array = ["png", "webp", "jpg", "jpeg"]
 const MAX_TEXTURE_SIZE: int = 2048
@@ -87,23 +93,39 @@ static var _materials: Dictionary = {}
 # Конфиг: значение по умолчанию, нормализация, проверка
 # ---------------------------------------------------------------------------
 
-static func config_from_theme(theme_id: String) -> Dictionary:
-	return Backgrounds.theme_config(theme_id)
+static func default_rect() -> Dictionary:
+	return {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+
+
+static func default_layer(path: String = "", layer_id: String = "far") -> Dictionary:
+	return {
+		"id": layer_id,
+		"path": path,
+		"scroll_x": Backgrounds.DEFAULT_FAR_SCROLL_X,
+		"scroll_y": Backgrounds.DEFAULT_FAR_SCROLL_Y,
+		"x": 0.0,
+		"y": 0.0,
+		"w": 1.0,
+		"h": 1.0,
+		"tile_x": false,
+	}
+
+
+static func config_from_theme(_theme_id: String) -> Dictionary:
+	return {}
 
 
 static func config_for_room(room: RoomData) -> Dictionary:
-	## Конфиг комнаты. Старые комнаты без background_config получают конфиг темы.
+	## Конфиг комнаты. Старые комнаты без background_config — «Без фона».
 	if room == null:
 		return {}
 	if not room.background_config.is_empty():
 		return room.background_config
-	if room.background != "":
-		return Backgrounds.theme_config(room.background)
 	return {}
 
 
 static func default_base() -> Dictionary:
-	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain"}
+	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
 
 
 static func is_valid_color(text: String) -> bool:
@@ -134,10 +156,7 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 			warnings.append("Фон: конфиг не является объектом — используется простой фон.")
 		return {}
 	var source: Dictionary = raw
-	var theme_id: String = str(source.get("theme_id", ""))
-	if theme_id != "" and not Backgrounds.is_valid_background(theme_id):
-		warnings.append("Фон: неизвестная тема «%s» — используется без темы." % theme_id)
-		theme_id = ""
+	# Поле theme_id из старых комнат больше не используется: тем нет.
 	var base_out: Dictionary = default_base()
 	var base_raw: Variant = source.get("base", {})
 	if base_raw is Dictionary:
@@ -160,6 +179,11 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 			warnings.append("Фон: файл базы «%s» не найден — используется градиент." % str(base.get("path", "")))
 			mode = "gradient"
 		base_out.mode = mode
+		# Картинка базы: положение и размер в долях комнаты (по умолчанию вся комната).
+		base_out.x = _clamp_float(base.get("x", 0.0), -2.0, 2.0, 0.0)
+		base_out.y = _clamp_float(base.get("y", 0.0), -2.0, 2.0, 0.0)
+		base_out.w = _clamp_float(base.get("w", 1.0), 0.05, 4.0, 1.0)
+		base_out.h = _clamp_float(base.get("h", 1.0), 0.05, 4.0, 1.0)
 
 	var parallax_out: Dictionary = {"enabled": false, "layers": []}
 	var parallax_raw: Variant = source.get("parallax", {})
@@ -182,13 +206,31 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 				var layer_id: String = str(layer.get("id", "far"))
 				if not ["far", "mid"].has(layer_id):
 					layer_id = "far"
+				# Старый формат: height (доля высоты, слой прижат к низу комнаты).
+				# Новый формат: x, y, w, h — положение и размер в долях комнаты.
+				var rect_x: float = 0.0
+				var rect_y: float = 0.0
+				var rect_w: float = 1.0
+				var rect_h: float = 1.0
+				if layer.has("h"):
+					rect_x = _clamp_float(layer.get("x", 0.0), -2.0, 2.0, 0.0)
+					rect_y = _clamp_float(layer.get("y", 0.0), -2.0, 2.0, 0.0)
+					rect_w = _clamp_float(layer.get("w", 1.0), 0.05, 4.0, 1.0)
+					rect_h = _clamp_float(layer.get("h", 1.0), 0.05, 4.0, 1.0)
+				elif layer.has("height"):
+					var old_h: float = _clamp_float(layer.get("height", Backgrounds.DEFAULT_FAR_HEIGHT), 0.1, 1.0, Backgrounds.DEFAULT_FAR_HEIGHT)
+					rect_y = 1.0 - old_h
+					rect_h = old_h
 				parallax_out.layers.append({
 					"id": layer_id,
 					"path": path,
 					"scroll_x": _clamp_float(layer.get("scroll_x", 0.35), 0.0, 1.5, 0.35),
 					"scroll_y": _clamp_float(layer.get("scroll_y", 0.03), 0.0, 0.5, 0.03),
-					"height": _clamp_float(layer.get("height", Backgrounds.DEFAULT_FAR_HEIGHT), 0.1, 1.0, Backgrounds.DEFAULT_FAR_HEIGHT),
-					"tile_x": bool(layer.get("tile_x", true)),
+					"x": rect_x,
+					"y": rect_y,
+					"w": rect_w,
+					"h": rect_h,
+					"tile_x": bool(layer.get("tile_x", layer.has("height"))),
 				})
 		parallax_out.enabled = bool(parallax.get("enabled", not parallax_out.layers.is_empty())) and not parallax_out.layers.is_empty()
 
@@ -218,17 +260,14 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 				"depth": clampi(int(_clamp_float(prop.get("depth", 0), -2.0, 2.0, 0.0)), -2, 2),
 			})
 
-	if theme_id == "" and source.is_empty():
+	if source.is_empty():
 		return {}
-	return {"theme_id": theme_id, "base": base_out, "parallax": parallax_out, "props": props_out}
+	return {"base": base_out, "parallax": parallax_out, "props": props_out}
 
 
 static func title_of_config(config: Dictionary) -> String:
 	if config.is_empty():
 		return "Без фона"
-	var theme_id: String = str(config.get("theme_id", ""))
-	if theme_id != "":
-		return Backgrounds.title_of(theme_id)
 	return "Свой фон"
 
 
@@ -351,6 +390,128 @@ static func apply_shader(canvas: CanvasItem, config: Dictionary, world: Vector2)
 			canvas.material = material
 	elif canvas.material is ShaderMaterial and canvas.material.resource_name == SHADER_MATERIAL_TAG:
 		canvas.material = null
+
+
+# ---------------------------------------------------------------------------
+# Пресеты: сохранить / загрузить / удалить собранный фон
+# ---------------------------------------------------------------------------
+
+static func _writable_prefix(root: String) -> String:
+	if root == PRESET_ROOT_USER or root == CUSTOM_ROOT_USER:
+		DirAccess.make_dir_recursive_absolute(root)
+		return root
+	# res:// доступен для записи только в редакторе/на ПК.
+	if OS.has_feature("editor") or OS.has_feature("template_debug"):
+		var absolute: String = ProjectSettings.globalize_path(root)
+		if DirAccess.make_dir_recursive_absolute(absolute) == OK:
+			var probe: FileAccess = FileAccess.open("%s/.probe" % root, FileAccess.WRITE)
+			if probe != null:
+				probe.close()
+				DirAccess.remove_absolute("%s/.probe" % absolute)
+				return root
+	return PRESET_ROOT_USER
+
+
+static func _preset_dir() -> String:
+	## В редакторе пресеты лежат в проекте, в игре — в user://.
+	for root in [PRESET_ROOT_RES, PRESET_ROOT_USER]:
+		var dir: String = _writable_prefix(str(root))
+		if dir == str(root):
+			return dir
+	return PRESET_ROOT_USER
+
+
+static func preset_name_clean(name: String) -> String:
+	var result: String = ""
+	var lower: String = name.strip_edges().to_lower()
+	for i in range(lower.length()):
+		var ch: String = lower[i]
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			result += ch
+		elif ch == "_" or ch == "-" or ch == " " or ch == "ё" or (ch >= "а" and ch <= "я"):
+			result += ch
+	result = result.strip_edges().replace(" ", "_").left(40)
+	return result
+
+
+static func list_presets() -> Array:
+	## Сохранённые фоны: [{name, path}]. Сначала пресеты проекта, потом user://.
+	var result: Array = []
+	var seen: Dictionary = {}
+	for root in [PRESET_ROOT_RES, PRESET_ROOT_USER]:
+		var dir: DirAccess = DirAccess.open(str(root))
+		if dir == null:
+			continue
+		var files: Array = []
+		dir.list_dir_begin()
+		var file_name: String = dir.get_next()
+		while file_name != "":
+			if not dir.current_is_dir() and file_name.to_lower().ends_with(".json"):
+				files.append(file_name)
+			file_name = dir.get_next()
+		dir.list_dir_end()
+		files.sort()
+		for entry in files:
+			var preset_name: String = str(entry).get_basename()
+			if seen.has(preset_name):
+				continue
+			seen[preset_name] = true
+			result.append({"name": preset_name, "path": "%s/%s" % [str(root), str(entry)]})
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.name) < str(b.name))
+	return result
+
+
+static func save_preset(name: String, config: Dictionary) -> Dictionary:
+	## Сохраняет собранный фон (база + параллакс + пропы) в JSON-пресет.
+	## Возвращает {ok, name, path, message}.
+	var clean_name: String = preset_name_clean(name)
+	if clean_name == "":
+		return {"ok": false, "message": "Введите имя фона (буквы, цифры, пробел, _ или -)."}
+	var clean_config: Dictionary = normalize_config(config)
+	if clean_config.is_empty():
+		return {"ok": false, "message": "Пустой фон нечего сохранять."}
+	var dir: String = _preset_dir()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir) if dir.begins_with("res://") else dir)
+	var path: String = "%s/%s.json" % [dir, clean_name]
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return {"ok": false, "message": "Не удалось записать пресет (код %d)." % FileAccess.get_open_error()}
+	file.store_string(JSON.stringify(clean_config, "\t"))
+	file.close()
+	return {"ok": true, "name": clean_name, "path": path, "message": "Фон сохранён: %s" % clean_name}
+
+
+static func load_preset(preset_name: String) -> Dictionary:
+	## Читает пресет по имени. Возвращает {ok, config, message}.
+	var clean_name: String = preset_name_clean(preset_name)
+	if clean_name == "":
+		return {"ok": false, "config": {}, "message": "Неверное имя пресета."}
+	for root in [PRESET_ROOT_USER, PRESET_ROOT_RES]:
+		var path: String = "%s/%s.json" % [str(root), clean_name]
+		if not FileAccess.file_exists(path):
+			continue
+		var text: String = FileAccess.get_file_as_string(path)
+		var parsed: Variant = JSON.parse_string(text)
+		if not (parsed is Dictionary):
+			return {"ok": false, "config": {}, "message": "Файл пресета «%s» повреждён." % clean_name}
+		var warnings: Array = []
+		var clean_config: Dictionary = normalize_config(parsed, warnings)
+		return {"ok": true, "config": clean_config, "message": "Фон загружен: %s" % clean_name, "warnings": warnings}
+	return {"ok": false, "config": {}, "message": "Пресет «%s» не найден." % clean_name}
+
+
+static func delete_preset(preset_name: String) -> Dictionary:
+	var clean_name: String = preset_name_clean(preset_name)
+	if clean_name == "":
+		return {"ok": false, "message": "Неверное имя пресета."}
+	for root in [PRESET_ROOT_USER, PRESET_ROOT_RES]:
+		var path: String = "%s/%s.json" % [str(root), clean_name]
+		if FileAccess.file_exists(path):
+			var err: int = DirAccess.remove_absolute(ProjectSettings.globalize_path(path) if path.begins_with("res://") else path)
+			if err != OK:
+				return {"ok": false, "message": "Не удалось удалить пресет (код %d)." % err}
+			return {"ok": true, "message": "Пресет удалён: %s" % clean_name}
+	return {"ok": false, "message": "Пресет не найден."}
 
 
 # ---------------------------------------------------------------------------
@@ -531,7 +692,7 @@ static func draw(canvas: CanvasItem, room: RoomData, config: Dictionary, paralla
 	if canvas == null or room == null:
 		return
 	var size: Vector2 = Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE))
-	var cfg: Dictionary = config if not config.is_empty() else config_for_room(room)
+	var cfg: Dictionary = config
 	canvas.draw_set_transform_matrix(view_transform)
 	if cfg.is_empty():
 		_draw_plain_fallback(canvas, room, size)
@@ -582,7 +743,10 @@ static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2) -> v
 		"image":
 			var texture: Texture2D = _load_texture(str(base.get("path", "")))
 			if texture != null:
-				canvas.draw_texture_rect(texture, rect, false)
+				var image_rect: Rect2 = Rect2(
+					Vector2(float(base.get("x", 0.0)) * size.x, float(base.get("y", 0.0)) * size.y),
+					Vector2(maxf(float(base.get("w", 1.0)), 0.05) * size.x, maxf(float(base.get("h", 1.0)), 0.05) * size.y))
+				canvas.draw_texture_rect(texture, image_rect, false)
 			else:
 				_draw_gradient(canvas, rect, color, color2)
 		_:
@@ -600,6 +764,24 @@ static func _draw_gradient(canvas: CanvasItem, rect: Rect2, top: Color, bottom: 
 	canvas.draw_polygon(points, colors_arr)
 
 
+static func layer_rect(layer: Dictionary, size: Vector2, shift: Vector2 = Vector2.ZERO) -> Rect2:
+	## Прямоугольник слоя параллакса в пикселях комнаты: положение и размер
+	## в долях комнаты плюс сдвиг от камеры.
+	var scroll_x: float = clampf(float(layer.get("scroll_x", 0.35)), 0.0, 1.5)
+	var scroll_y: float = clampf(float(layer.get("scroll_y", 0.03)), 0.0, 0.5)
+	var shift_x: float = -clampf(shift.x, -1.0, 1.0) * scroll_x * size.x * 0.5
+	var shift_y: float = -clampf(shift.y, -1.0, 1.0) * scroll_y * size.y * 0.5
+	var x: float = float(layer.get("x", 0.0)) * size.x + shift_x
+	var y: float = float(layer.get("y", 0.0)) * size.y + shift_y
+	var w: float = maxf(float(layer.get("w", 1.0)), 0.05) * size.x
+	var h: float = maxf(float(layer.get("h", 1.0)), 0.05) * size.y
+	if bool(layer.get("tile_x", false)):
+		# При повторе по X слой занимает всю ширину комнаты, а высота берётся из h.
+		x = float(layer.get("x", 0.0)) * size.x + shift_x
+		w = size.x
+	return Rect2(x, y, w, h)
+
+
 static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vector2, shift: Vector2) -> void:
 	if not bool(parallax.get("enabled", false)):
 		return
@@ -610,27 +792,17 @@ static func _draw_parallax(canvas: CanvasItem, parallax: Dictionary, size: Vecto
 		var texture: Texture2D = _load_texture(str(layer.get("path", "")))
 		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
 			continue
-		var height_ratio: float = clampf(float(layer.get("height", Backgrounds.DEFAULT_FAR_HEIGHT)), 0.1, 1.0)
-		var tile_h: float = size.y * height_ratio
-		var tile_w: float = tile_h * float(texture.get_width()) / float(texture.get_height())
-		var scroll_x: float = clampf(float(layer.get("scroll_x", 0.35)), 0.0, 1.5)
-		var scroll_y: float = clampf(float(layer.get("scroll_y", 0.03)), 0.0, 0.5)
-		var shift_x: float = -clampf(shift.x, -1.0, 1.0) * scroll_x * size.x * 0.5
-		var shift_y: float = -clampf(shift.y, -1.0, 1.0) * scroll_y * size.y * 0.5
-		var y: float = size.y - tile_h + shift_y
-		if bool(layer.get("tile_x", true)):
-			var x: float = fposmod(shift_x, maxf(tile_w, 1.0)) - tile_w
+		var rect: Rect2 = layer_rect(layer, size, shift)
+		if bool(layer.get("tile_x", false)):
+			# Бесшовный повтор по X: размер плитки сохраняет пропорции картинки.
+			var tile_h: float = rect.size.y
+			var tile_w: float = tile_h * float(texture.get_width()) / float(texture.get_height())
+			var x: float = fposmod(rect.position.x, maxf(tile_w, 1.0)) - tile_w
 			while x < size.x:
-				canvas.draw_texture_rect(texture, Rect2(x, y, tile_w, tile_h), false)
+				canvas.draw_texture_rect(texture, Rect2(x, rect.position.y, tile_w, tile_h), false)
 				x += tile_w
 		else:
-			var fit_w: float = tile_h * float(texture.get_width()) / float(texture.get_height())
-			if fit_w < size.x:
-				fit_w = size.x
-				tile_h = fit_w * float(texture.get_height()) / float(texture.get_width())
-				y = size.y - tile_h
-			var fit_x: float = (size.x - fit_w) * 0.5 + shift_x * 0.5
-			canvas.draw_texture_rect(texture, Rect2(fit_x, y, fit_w, tile_h), false)
+			canvas.draw_texture_rect(texture, rect, false)
 
 
 static func _draw_props(canvas: CanvasItem, props: Array, size: Vector2, shift: Vector2, view_transform: Transform2D) -> void:

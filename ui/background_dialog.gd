@@ -67,11 +67,8 @@ class PreviewCanvas:
 				return
 			if mouse.pressed:
 				var norm: Vector2 = _screen_to_norm(mouse.position)
-				if dialog_ref._tab == "props":
-					dialog_ref._preview_pressed(norm, _transform, _world)
-					_dragging = dialog_ref._dragging_prop
-				else:
-					_dragging = false
+				dialog_ref._preview_pressed(norm, _transform, _world)
+				_dragging = dialog_ref._dragging_prop
 			else:
 				if _dragging:
 					_dragging = false
@@ -95,7 +92,8 @@ var _room: RoomData
 var _config: Dictionary = {}
 var _tab: String = "base"
 var _preview: PreviewCanvas
-var _theme_option: OptionButton
+var _preset_name_edit: LineEdit
+var _preset_option: OptionButton
 var _tab_buttons: Dictionary = {}
 var _tab_host: VBoxContainer
 var _message_label: Label
@@ -103,6 +101,8 @@ var _file_dialog: FileDialog
 var _import_kind: String = ""
 var _replace_layer_index: int = -1
 var _selected_prop: int = -1
+var _selected_layer: int = 0
+var _drag_last_norm: Vector2 = Vector2.ZERO
 var _place_path: String = ""
 var _drag: bool = false
 var _dragging_prop: bool = false
@@ -154,31 +154,45 @@ func build_ui() -> void:
 	panel.add_child(content)
 
 	content.add_child(UiKit.label("Фон комнаты", 20, GamePalette.TEXT))
-	var hint: Label = UiKit.label("Три независимых слоя: база, параллакс и пропы. Тема задаёт значения по умолчанию, всё можно менять.", 12, GamePalette.TEXT_MUTED, true)
+	var hint: Label = UiKit.label("Три независимых слоя: база, параллакс и пропы. Загруженные картинки растягиваются на всю комнату, их можно двигать и менять им размер. Собранный фон можно сохранить как пресет.", 12, GamePalette.TEXT_MUTED, true)
 	content.add_child(hint)
 
-	# Строка темы.
-	var theme_row: HBoxContainer = HBoxContainer.new()
-	theme_row.add_theme_constant_override("separation", 8)
-	content.add_child(theme_row)
-	theme_row.add_child(UiKit.label("Тема:", 14, GamePalette.TEXT))
-	_theme_option = OptionButton.new()
-	_theme_option.custom_minimum_size = Vector2(280.0, 40.0)
-	_theme_option.add_item("Без фона (свой фон)")
-	_theme_option.set_item_metadata(0, "")
-	for item in Backgrounds.ITEMS:
-		_theme_option.add_item(str(item.title))
-		_theme_option.set_item_metadata(_theme_option.item_count - 1, str(item.id))
-	_theme_option.item_selected.connect(_on_theme_selected)
-	UiKit.input_height(_theme_option, 44)
-	theme_row.add_child(_theme_option)
-	var theme_id_now: String = str(_config.get("theme_id", ""))
-	var found_index: int = 0
-	for i in range(_theme_option.item_count):
-		if str(_theme_option.get_item_metadata(i)) == theme_id_now:
-			found_index = i
-			break
-	_theme_option.select(found_index)
+	# Сохранение и загрузка собранного фона.
+	var preset_row1: HBoxContainer = HBoxContainer.new()
+	preset_row1.add_theme_constant_override("separation", 8)
+	content.add_child(preset_row1)
+	preset_row1.add_child(UiKit.label("Свой фон:", 14, GamePalette.TEXT))
+	_preset_name_edit = LineEdit.new()
+	_preset_name_edit.placeholder_text = "Имя фона"
+	_preset_name_edit.custom_minimum_size = Vector2(200.0, 40.0)
+	_preset_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiKit.input_height(_preset_name_edit, 40)
+	preset_row1.add_child(_preset_name_edit)
+	var save_preset_button: Button = UiKit.button("Сохранить фон", true, 40, 150)
+	save_preset_button.pressed.connect(_on_save_preset_pressed)
+	preset_row1.add_child(save_preset_button)
+	var preset_row2: HBoxContainer = HBoxContainer.new()
+	preset_row2.add_theme_constant_override("separation", 8)
+	content.add_child(preset_row2)
+	preset_row2.add_child(UiKit.label("Сохранённые фоны:", 14, GamePalette.TEXT))
+	_preset_option = OptionButton.new()
+	_preset_option.custom_minimum_size = Vector2(240.0, 40.0)
+	_preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preset_option.fit_to_longest_item = false
+	_preset_option.clip_text = true
+	UiKit.input_height(_preset_option, 40)
+	_preset_option.item_selected.connect(func(index: int) -> void:
+		if index >= 0 and _preset_name_edit != null:
+			_preset_name_edit.text = str(_preset_option.get_item_metadata(index))
+	)
+	preset_row2.add_child(_preset_option)
+	var load_preset_button: Button = UiKit.button("Загрузить", false, 40, 110)
+	load_preset_button.pressed.connect(_on_load_preset_pressed)
+	preset_row2.add_child(load_preset_button)
+	var delete_preset_button: Button = UiKit.button("Удалить", false, 40, 100, true)
+	delete_preset_button.pressed.connect(_on_delete_preset_pressed)
+	preset_row2.add_child(delete_preset_button)
+	_refresh_presets()
 
 	# Предпросмотр.
 	_preview = PreviewCanvas.new()
@@ -234,7 +248,6 @@ func build_ui() -> void:
 func _ensure_config() -> void:
 	if _config.is_empty():
 		_config = {
-			"theme_id": "",
 			"base": BackgroundController.default_base(),
 			"parallax": {"enabled": false, "layers": []},
 			"props": [],
@@ -252,7 +265,6 @@ func _after_change(rebuild: bool = true) -> void:
 		_preview.queue_redraw()
 	if rebuild:
 		_rebuild_tab()
-		_sync_theme_option()
 	else:
 		_refresh_preview()
 
@@ -262,15 +274,58 @@ func _refresh_preview() -> void:
 		_preview.queue_redraw()
 
 
-func _sync_theme_option() -> void:
-	if _theme_option == null:
+func _refresh_presets() -> void:
+	if _preset_option == null:
 		return
-	var theme_id: String = str(_config.get("theme_id", ""))
-	for i in range(_theme_option.item_count):
-		if str(_theme_option.get_item_metadata(i)) == theme_id:
-			_theme_option.select(i)
-			return
-	_theme_option.select(0)
+	_preset_option.clear()
+	var presets: Array = BackgroundController.list_presets()
+	if presets.is_empty():
+		_preset_option.add_item("Пока нет сохранённых фонов")
+		_preset_option.disabled = true
+		return
+	_preset_option.disabled = false
+	for preset in presets:
+		_preset_option.add_item(str(preset.name))
+		_preset_option.set_item_metadata(_preset_option.item_count - 1, str(preset.name))
+	_preset_option.select(0)
+
+
+func _on_save_preset_pressed() -> void:
+	_ensure_config()
+	var preset_name: String = _preset_name_edit.text if _preset_name_edit != null else ""
+	var result: Dictionary = BackgroundController.save_preset(preset_name, _config)
+	_set_message(str(result.get("message", "")), not bool(result.get("ok", false)))
+	if bool(result.get("ok", false)):
+		_refresh_presets()
+		if _preset_name_edit != null:
+			_preset_name_edit.text = str(result.get("name", preset_name))
+
+
+func _on_load_preset_pressed() -> void:
+	if _preset_option == null or _preset_option.disabled or _preset_option.item_count == 0:
+		return
+	var preset_name: String = str(_preset_option.get_item_metadata(maxi(_preset_option.selected, 0)))
+	var result: Dictionary = BackgroundController.load_preset(preset_name)
+	if not bool(result.get("ok", false)):
+		_set_message(str(result.get("message", "Не удалось загрузить пресет.")), true)
+		return
+	_config = (result.get("config", {}) as Dictionary).duplicate(true)
+	if _config.is_empty():
+		_config = {}
+	_selected_prop = -1
+	_selected_layer = 0
+	_place_path = ""
+	_set_message(str(result.get("message", "Фон загружен.")))
+	_after_change(true)
+
+
+func _on_delete_preset_pressed() -> void:
+	if _preset_option == null or _preset_option.disabled or _preset_option.item_count == 0:
+		return
+	var preset_name: String = str(_preset_option.get_item_metadata(maxi(_preset_option.selected, 0)))
+	var result: Dictionary = BackgroundController.delete_preset(preset_name)
+	_set_message(str(result.get("message", "")), not bool(result.get("ok", false)))
+	_refresh_presets()
 
 
 func _set_message(text: String, is_error: bool = false) -> void:
@@ -288,15 +343,6 @@ func _on_tab_pressed(tab_id: String) -> void:
 	for key in _tab_buttons.keys():
 		(_tab_buttons[key] as Button).button_pressed = key == _tab
 	_rebuild_tab()
-
-
-func _on_theme_selected(index: int) -> void:
-	var theme_id: String = str(_theme_option.get_item_metadata(index))
-	_config = Backgrounds.theme_config(theme_id)
-	_selected_prop = -1
-	_place_path = ""
-	_set_message("Тема: %s. Параметры можно менять ниже." % Backgrounds.title_of(theme_id) if theme_id != "" else "Свой фон без темы.")
-	_after_change(true)
 
 
 func _rebuild_tab() -> void:
@@ -317,6 +363,33 @@ func _rebuild_tab() -> void:
 # ---------------------------------------------------------------------------
 # Вкладка «База»
 # ---------------------------------------------------------------------------
+
+func _add_slider(parent: Control, caption: String, target: Dictionary, key: String, lo: float, hi: float, step: float, fallback: float = 0.0) -> HSlider:
+	## Ползунок, который пишет значение в словарь target[key] и обновляет превью.
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	parent.add_child(row)
+	var cap: Label = UiKit.label(caption, 12, GamePalette.TEXT_MUTED)
+	cap.custom_minimum_size = Vector2(200.0, 0.0)
+	row.add_child(cap)
+	var slider: HSlider = HSlider.new()
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = step
+	slider.value = clampf(float(target.get(key, fallback)), lo, hi)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size = Vector2(150.0, 28.0)
+	row.add_child(slider)
+	var value_label: Label = UiKit.label("%.2f" % float(slider.value), 12, GamePalette.TEXT)
+	value_label.custom_minimum_size = Vector2(44.0, 0.0)
+	row.add_child(value_label)
+	slider.value_changed.connect(func(value: float) -> void:
+		target[key] = value
+		value_label.text = "%.2f" % value
+		_refresh_preview()
+	)
+	return slider
+
 
 func _build_base_tab() -> void:
 	_ensure_config()
@@ -429,8 +502,24 @@ func _build_base_tab() -> void:
 			_after_change(true)
 		)
 		image_row.add_child(clear_button)
+		var fill_button: Button = UiKit.button("На всю комнату", false, 44)
+		fill_button.pressed.connect(func() -> void:
+			_ensure_config()
+			_config.base["x"] = 0.0
+			_config.base["y"] = 0.0
+			_config.base["w"] = 1.0
+			_config.base["h"] = 1.0
+			_set_message("База растянута на всю комнату.")
+			_after_change(true)
+		)
+		_tab_host.add_child(fill_button)
+		_tab_host.add_child(UiKit.label("Положение и размер картинки (доли комнаты). Можно также перетаскивать картинку прямо в превью.", 11, GamePalette.TEXT_MUTED, true))
+		_add_slider(_tab_host, "Сдвиг X", base, "x", -1.0, 1.0, 0.01)
+		_add_slider(_tab_host, "Сдвиг Y", base, "y", -1.0, 1.0, 0.01)
+		_add_slider(_tab_host, "Ширина", base, "w", 0.1, 3.0, 0.01, 1.0)
+		_add_slider(_tab_host, "Высота", base, "h", 0.1, 3.0, 0.01, 1.0)
 	else:
-		_tab_host.add_child(UiKit.label("База растягивается на всю комнату. Для картинки выберите тип «Картинка с ПК» или перетащите файл в окно.", 12, GamePalette.TEXT_MUTED, true))
+		_tab_host.add_child(UiKit.label("Заливка, градиент и шейдер всегда занимают всю комнату. Для картинки выберите тип «Картинка с ПК» или перетащите файл в окно. Картинка растягивается на всю комнату, её можно двигать и менять размер.", 12, GamePalette.TEXT_MUTED, true))
 
 
 # ---------------------------------------------------------------------------
@@ -452,6 +541,7 @@ func _build_parallax_tab() -> void:
 	_ensure_config()
 	var parallax: Dictionary = _config.parallax
 	var layers: Array = parallax.get("layers", [])
+	_selected_layer = clampi(_selected_layer, 0, maxi(layers.size() - 1, 0))
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)
 	_tab_host.add_child(top_row)
@@ -528,33 +618,23 @@ func _build_parallax_tab() -> void:
 		var seam_label: Label = UiKit.label("Повтор по X: %s" % seam_text, 11, GamePalette.SUCCESS if bool(seamless.get("ok", false)) else GamePalette.GOLD)
 		card_box.add_child(seam_label)
 
-		for slider_info in [["scroll_x", "Скорость X (от камеры)", 0.0, 1.5], ["scroll_y", "Скорость Y", 0.0, 0.5], ["height", "Высота слоя (доля комнаты)", 0.2, 1.0]]:
-			var key: String = str(slider_info[0])
-			var row: HBoxContainer = HBoxContainer.new()
-			row.add_theme_constant_override("separation", 6)
-			card_box.add_child(row)
-			var caption: Label = UiKit.label(str(slider_info[1]), 12, GamePalette.TEXT_MUTED)
-			caption.custom_minimum_size = Vector2(190.0, 0.0)
-			row.add_child(caption)
-			var slider: HSlider = HSlider.new()
-			slider.min_value = float(slider_info[2])
-			slider.max_value = float(slider_info[3])
-			slider.step = 0.01
-			slider.value = float(layer.get(key, 0.35))
-			slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			slider.custom_minimum_size = Vector2(160.0, 28.0)
-			row.add_child(slider)
-			var value_label: Label = UiKit.label("%.2f" % float(slider.value), 12, GamePalette.TEXT)
-			value_label.custom_minimum_size = Vector2(44.0, 0.0)
-			row.add_child(value_label)
-			slider.value_changed.connect(func(value: float) -> void:
-				if index < _config.get("parallax", {}).get("layers", []).size():
-					_config.parallax.layers[index][key] = value
-				value_label.text = "%.2f" % value
-				_refresh_preview()
-			)
+		var layer_ref: Dictionary = _config.parallax.layers[index]
+		_add_slider(card_box, "Скорость X (от камеры)", layer_ref, "scroll_x", 0.0, 1.5, 0.01, Backgrounds.DEFAULT_FAR_SCROLL_X)
+		_add_slider(card_box, "Скорость Y", layer_ref, "scroll_y", 0.0, 0.5, 0.01, Backgrounds.DEFAULT_FAR_SCROLL_Y)
+		_add_slider(card_box, "Сдвиг X (доля комнаты)", layer_ref, "x", -1.0, 1.0, 0.01)
+		_add_slider(card_box, "Сдвиг Y (доля комнаты)", layer_ref, "y", -1.0, 1.0, 0.01)
+		_add_slider(card_box, "Ширина (доля комнаты)", layer_ref, "w", 0.1, 3.0, 0.01, 1.0)
+		_add_slider(card_box, "Высота (доля комнаты)", layer_ref, "h", 0.1, 3.0, 0.01, 1.0)
+		var tile_check: CheckBox = CheckBox.new()
+		tile_check.text = "Бесшовный повтор по X (плитка сохраняет пропорции)"
+		tile_check.button_pressed = bool(layer_ref.get("tile_x", false))
+		tile_check.toggled.connect(func(pressed: bool) -> void:
+			layer_ref["tile_x"] = pressed
+			_refresh_preview()
+		)
+		card_box.add_child(tile_check)
 
-	_tab_host.add_child(UiKit.label("Слои идут от дальнего к ближнему и бесшовно повторяются по X. Пропы в параллакс не входят.", 12, GamePalette.TEXT_MUTED, true))
+	_tab_host.add_child(UiKit.label("Слой по умолчанию растянут на всю комнату. Перетаскивайте слой в превью, чтобы двигать его; размер меняйте ползунками. Слои идут от дальнего к ближнему. Пропы в параллакс не входят.", 12, GamePalette.TEXT_MUTED, true))
 
 
 # ---------------------------------------------------------------------------
@@ -720,17 +800,13 @@ func _build_props_tab() -> void:
 		_after_change(true)
 	)
 	auto_row.add_child(clear_button)
-	var reset_button: Button = UiKit.button("Сброс к теме", false, 40)
+	var reset_button: Button = UiKit.button("Сбросить всё", false, 40)
 	reset_button.pressed.connect(func() -> void:
-		var theme_id: String = str(_config.get("theme_id", ""))
-		if theme_id != "" and Backgrounds.is_valid_background(theme_id):
-			_config = Backgrounds.theme_config(theme_id)
-			_set_message("Фон сброшен к значениям темы «%s»." % Backgrounds.title_of(theme_id))
-		else:
-			_config = {}
-			_set_message("Свой фон сброшен.")
+		_config = {}
 		_selected_prop = -1
+		_selected_layer = 0
 		_place_path = ""
+		_set_message("Фон сброшен: «Без фона».")
 		_after_change(true)
 	)
 	auto_row.add_child(reset_button)
@@ -782,16 +858,67 @@ func _prop_world_rect(prop: Dictionary, world: Vector2) -> Rect2:
 	return Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
 
 func _draw_preview_overlay(canvas: CanvasItem, view_transform: Transform2D, world: Vector2) -> void:
+	var highlight: Color = Color(1.0, 0.82, 0.3, 0.85)
+	if _tab == "base":
+		var base: Dictionary = _config.get("base", {})
+		if str(base.get("mode", "")) != "image":
+			return
+		var base_rect: Rect2 = Rect2(
+			Vector2(float(base.get("x", 0.0)) * world.x, float(base.get("y", 0.0)) * world.y),
+			Vector2(float(base.get("w", 1.0)) * world.x, float(base.get("h", 1.0)) * world.y))
+		canvas.draw_set_transform_matrix(view_transform)
+		canvas.draw_rect(base_rect.grow(2.0), highlight, false, 2.0)
+		return
+	if _tab == "parallax":
+		var parallax: Dictionary = _config.get("parallax", {})
+		var layers: Array = parallax.get("layers", [])
+		if not bool(parallax.get("enabled", false)) or layers.is_empty():
+			return
+		var layer: Dictionary = layers[clampi(_selected_layer, 0, layers.size() - 1)]
+		var layer_rect: Rect2 = BackgroundController.layer_rect(layer, world)
+		canvas.draw_set_transform_matrix(view_transform)
+		canvas.draw_rect(layer_rect.grow(2.0), highlight, false, 2.0)
+		return
 	if _tab != "props" or _selected_prop < 0 or _selected_prop >= _config.get("props", []).size():
 		return
 	var prop: Dictionary = _config.props[_selected_prop]
 	var rect: Rect2 = _prop_world_rect(prop, world)
 	canvas.draw_set_transform_matrix(view_transform)
-	canvas.draw_rect(rect.grow(4.0), Color(1.0, 0.82, 0.3, 0.85), false, 2.0)
+	canvas.draw_rect(rect.grow(4.0), highlight, false, 2.0)
 
 
-func _preview_pressed(norm: Vector2, view_transform: Transform2D, world: Vector2) -> void:
+func _preview_pressed(norm: Vector2, _view_transform: Transform2D, world: Vector2) -> void:
 	_ensure_config()
+	if _tab == "base":
+		var base: Dictionary = _config.base
+		if str(base.get("mode", "")) == "image":
+			_dragging_prop = true
+			_drag_last_norm = norm
+			_set_message("Перетаскивайте картинку базы, чтобы двигать её.")
+		else:
+			_dragging_prop = false
+		return
+	if _tab == "parallax":
+		var parallax: Dictionary = _config.parallax
+		var layers: Array = parallax.get("layers", [])
+		if bool(parallax.get("enabled", false)) and not layers.is_empty():
+			var world_pos: Vector2 = Vector2(norm.x * world.x, norm.y * world.y)
+			var hit: int = -1
+			for i in range(layers.size() - 1, -1, -1):
+				if BackgroundController.layer_rect(layers[i], world).has_point(world_pos):
+					hit = i
+					break
+			if hit < 0:
+				hit = clampi(_selected_layer, 0, layers.size() - 1)
+			_selected_layer = hit
+			_dragging_prop = true
+			_drag_last_norm = norm
+			_set_message("Слой %d выбран. Перетаскивайте, чтобы двигать его." % (hit + 1))
+			_rebuild_tab()
+			_refresh_preview()
+		else:
+			_dragging_prop = false
+		return
 	if _place_path != "":
 		var x: float = clampf(norm.x, 0.0, 1.0)
 		var y: float = clampf(norm.y, 0.0, 1.0)
@@ -834,6 +961,27 @@ func _preview_pressed(norm: Vector2, view_transform: Transform2D, world: Vector2
 
 
 func _move_dragged_prop(norm: Vector2) -> void:
+	if _tab == "base":
+		var base: Dictionary = _config.get("base", {})
+		if base.is_empty():
+			return
+		var delta: Vector2 = norm - _drag_last_norm
+		_drag_last_norm = norm
+		base["x"] = clampf(snappedf(float(base.get("x", 0.0)) + delta.x, 0.01), -1.0, 1.0)
+		base["y"] = clampf(snappedf(float(base.get("y", 0.0)) + delta.y, 0.01), -1.0, 1.0)
+		_refresh_preview()
+		return
+	if _tab == "parallax":
+		var layers: Array = _config.get("parallax", {}).get("layers", [])
+		if _selected_layer < 0 or _selected_layer >= layers.size():
+			return
+		var layer: Dictionary = layers[_selected_layer]
+		var delta: Vector2 = norm - _drag_last_norm
+		_drag_last_norm = norm
+		layer["x"] = clampf(snappedf(float(layer.get("x", 0.0)) + delta.x, 0.01), -1.0, 1.0)
+		layer["y"] = clampf(snappedf(float(layer.get("y", 0.0)) + delta.y, 0.01), -1.0, 1.0)
+		_refresh_preview()
+		return
 	if _selected_prop < 0 or _selected_prop >= _config.get("props", []).size():
 		return
 	var prop: Dictionary = _config.props[_selected_prop]
@@ -898,28 +1046,30 @@ func _import_file(path: String, kind: String) -> void:
 			_tab = "base"
 		"parallax":
 			var layers: Array = _config.parallax.get("layers", [])
-			var layer: Dictionary = {
-				"id": "mid" if layers.size() >= 1 else "far",
-				"path": asset_path,
-				"scroll_x": 0.2 if layers.size() >= 1 else Backgrounds.DEFAULT_FAR_SCROLL_X,
-				"scroll_y": 0.02 if layers.size() >= 1 else Backgrounds.DEFAULT_FAR_SCROLL_Y,
-				"height": 0.45 if layers.size() >= 1 else Backgrounds.DEFAULT_FAR_HEIGHT,
-				"tile_x": true,
-			}
+			var layer: Dictionary = BackgroundController.default_layer(asset_path, "mid" if layers.size() >= 1 else "far")
+			if layers.size() >= 1:
+				layer.scroll_x = 0.2
+				layer.scroll_y = 0.02
 			if _replace_layer_index >= 0 and _replace_layer_index < layers.size():
 				layer.id = str(layers[_replace_layer_index].get("id", layer.id))
 				layer.scroll_x = float(layers[_replace_layer_index].get("scroll_x", layer.scroll_x))
 				layer.scroll_y = float(layers[_replace_layer_index].get("scroll_y", layer.scroll_y))
-				layer.height = float(layers[_replace_layer_index].get("height", layer.height))
+				layer.x = float(layers[_replace_layer_index].get("x", 0.0))
+				layer.y = float(layers[_replace_layer_index].get("y", 0.0))
+				layer.w = float(layers[_replace_layer_index].get("w", 1.0))
+				layer.h = float(layers[_replace_layer_index].get("h", 1.0))
+				layer.tile_x = bool(layers[_replace_layer_index].get("tile_x", false))
 				layers[_replace_layer_index] = layer
+				_selected_layer = _replace_layer_index
 			elif layers.size() < BackgroundController.MAX_PARALLAX_LAYERS:
 				layers.append(layer)
+				_selected_layer = layers.size() - 1
 			else:
 				_set_message("Достигнут лимит слоёв параллакса (%d)." % BackgroundController.MAX_PARALLAX_LAYERS, true)
 				return
 			_replace_layer_index = -1
 			_config.parallax["enabled"] = true
-			_set_message(str(result.get("message", "Слой загружен.")))
+			_set_message("%s Слой растянут на всю комнату: двигайте его в превью или ползунками." % str(result.get("message", "Слой загружен.")))
 			_tab = "parallax"
 		"prop":
 			_place_path = asset_path
