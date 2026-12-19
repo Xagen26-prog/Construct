@@ -421,6 +421,10 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 			canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
+	# Штампы свободной текстурной кисти (поверх пола).
+	if room != null:
+		RoomRenderer.draw_texture_stamps(canvas, room)
+
 
 	if tool == "floor_carve" and _carve_active:
 		if _carve_points.size() >= 1:
