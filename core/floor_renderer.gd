@@ -102,6 +102,15 @@ static func _draw_solid(canvas: CanvasItem, floor: FloorLayer, cell: Vector2i, m
 	var open_e: bool = (mask & MASK_E) == 0
 	var open_s: bool = (mask & MASK_S) == 0
 	var open_w: bool = (mask & MASK_W) == 0
+	# Вырезы без кромки: не рисуем кромку/обрыв на стороне, примыкающей к ним.
+	if floor.edgeless_holes.has(cell + Vector2i(0, -1)):
+		open_n = false
+	if floor.edgeless_holes.has(cell + Vector2i(1, 0)):
+		open_e = false
+	if floor.edgeless_holes.has(cell + Vector2i(0, 1)):
+		open_s = false
+	if floor.edgeless_holes.has(cell + Vector2i(-1, 0)):
+		open_w = false
 
 	# Основная заливка клетки: загруженный спрайт пола или процедурный узор темы.
 	if floor_tex != null:
@@ -180,13 +189,17 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 	var solid_bottom: bool = false
 	for i in range(steps):
 		var t: float = (float(i) / float(steps - 1)) * 2.0 - 1.0 if steps > 1 else 0.0
-		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(-w * 0.5 - eps, 0.0).rotated(piece_angle_rad) + Vector2(0.0, 1.0).rotated(piece_angle_rad) * t * (h * 0.5)):
+		var pt_left: Vector2 = Vector2(cx, cy) + Vector2(-w * 0.5 - eps, 0.0).rotated(piece_angle_rad) + Vector2(0.0, 1.0).rotated(piece_angle_rad) * t * (h * 0.5)
+		var pt_right: Vector2 = Vector2(cx, cy) + Vector2(w * 0.5 + eps, 0.0).rotated(piece_angle_rad) + Vector2(0.0, 1.0).rotated(piece_angle_rad) * t * (h * 0.5)
+		var pt_top: Vector2 = Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - eps).rotated(piece_angle_rad) + Vector2(1.0, 0.0).rotated(piece_angle_rad) * t * (w * 0.5)
+		var pt_bottom: Vector2 = Vector2(cx, cy) + Vector2(0.0, h * 0.5 + eps).rotated(piece_angle_rad) + Vector2(1.0, 0.0).rotated(piece_angle_rad) * t * (w * 0.5)
+		if floor.is_floor_present_at(pt_left) or floor.edgeless_holes.has(floor.pixel_to_cell(pt_left)):
 			solid_left = true
-		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(w * 0.5 + eps, 0.0).rotated(piece_angle_rad) + Vector2(0.0, 1.0).rotated(piece_angle_rad) * t * (h * 0.5)):
+		if floor.is_floor_present_at(pt_right) or floor.edgeless_holes.has(floor.pixel_to_cell(pt_right)):
 			solid_right = true
-		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - eps).rotated(piece_angle_rad) + Vector2(1.0, 0.0).rotated(piece_angle_rad) * t * (w * 0.5)):
+		if floor.is_floor_present_at(pt_top) or floor.edgeless_holes.has(floor.pixel_to_cell(pt_top)):
 			solid_top = true
-		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, h * 0.5 + eps).rotated(piece_angle_rad) + Vector2(1.0, 0.0).rotated(piece_angle_rad) * t * (w * 0.5)):
+		if floor.is_floor_present_at(pt_bottom) or floor.edgeless_holes.has(floor.pixel_to_cell(pt_bottom)):
 			solid_bottom = true
 	canvas.draw_set_transform(Vector2(cx, cy), piece_angle_rad, Vector2.ONE)
 	# Тень под плитой.

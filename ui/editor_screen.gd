@@ -16,6 +16,7 @@ const TOOL_TITLES: Dictionary = {
 	"hand": "Ладонь",
 	"floor": "Пол",
 	"floor_eraser": "Ластик пола",
+	"floor_carve": "Обрезать пол",
 	"bridge": "Мост",
 	"floor_piece": "Плита пола",
 }
@@ -28,6 +29,7 @@ const TOOL_BUTTONS: Array = [
 	{"id": "hand", "width": 92},
 	{"id": "floor", "width": 74},
 	{"id": "floor_eraser", "width": 124},
+	{"id": "floor_carve", "width": 112},
 	{"id": "bridge", "width": 86},
 	{"id": "floor_piece", "width": 104},
 ]
@@ -1205,6 +1207,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			controller.set_tool("bridge")
 		KEY_9:
 			controller.set_tool("floor_piece")
+		KEY_0:
+			controller.set_tool("floor_carve")
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 			canvas.zoom_by(1.2)
 		KEY_MINUS, KEY_KP_SUBTRACT:

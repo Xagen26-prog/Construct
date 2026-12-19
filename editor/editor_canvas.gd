@@ -315,7 +315,7 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 		if floor != null and floor.in_grid(_hover_floor_cell):
 			var floor_rect: Rect2 = floor.cell_rect(_hover_floor_cell)
 			match tool:
-				"floor_eraser":
+				"floor_eraser", "floor_carve":
 					canvas.draw_rect(floor_rect.grow(-2.0), Color(1.0, 0.32, 0.32, 0.22))
 					canvas.draw_rect(floor_rect.grow(-1.0), Color(1.0, 0.45, 0.45, 0.95), false, 2.5 * px)
 				"bridge":
@@ -642,7 +642,7 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_last_floor_cell = floor_cell
 			_queue_redraw_all()
 			return
-		if controller.tool == "floor_eraser" and controller.room.floor_layer.piece_at(point_cells) >= 0:
+		if (controller.tool == "floor_eraser" or controller.tool == "floor_carve") and controller.room.floor_layer.piece_at(point_cells) >= 0:
 			if not controller.begin_floor_stroke("floor_eraser"):
 				_pointer_down = false
 				return

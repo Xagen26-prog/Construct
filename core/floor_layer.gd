@@ -30,6 +30,10 @@ var cells: Dictionary = {}
 var cell_floors: Dictionary = {}
 ## Вырезанные клетки базового пола (ямы и пропасти): Vector2i -> true.
 var holes: Dictionary = {}
+## Вырезанные клетки без кромки на месте выреза: Vector2i -> true.
+## Пол в этих клетках отсутствует, но соседние клетки пола не рисуют
+## кромку/обрыв на стороне, примыкающей к этой клетке.
+var edgeless_holes: Dictionary = {}
 ## Односторонние настилы: [{"x": int, "y": int, "length_cells": int, "style": String}].
 var one_way_platforms: Array = []
 ## Свободные плиты пола: [{"x", "y", "w", "h", "angle", "floor_id"}].
@@ -99,6 +103,9 @@ func _prune_out_of_bounds() -> void:
 	for cell in holes.keys():
 		if not in_grid(cell):
 			holes.erase(cell)
+	for cell in edgeless_holes.keys():
+		if not in_grid(cell):
+			edgeless_holes.erase(cell)
 	for cell in cell_floors.keys():
 		if not in_grid(cell) or not is_known_floor_id(str(cell_floors[cell])):
 			cell_floors.erase(cell)
@@ -266,6 +273,7 @@ func reset_flat() -> bool:
 	var changed: bool = not cells.is_empty() or not holes.is_empty() or not cell_floors.is_empty() or not pieces.is_empty() or not enabled_base_floor
 	cells.clear()
 	holes.clear()
+	edgeless_holes.clear()
 	cell_floors.clear()
 	pieces.clear()
 	enabled_base_floor = true
@@ -273,7 +281,7 @@ func reset_flat() -> bool:
 
 
 func is_empty_state() -> bool:
-	return cells.is_empty() and cell_floors.is_empty() and one_way_platforms.is_empty() and pieces.is_empty() and not (enabled_base_floor and not holes.is_empty())
+	return cells.is_empty() and cell_floors.is_empty() and one_way_platforms.is_empty() and pieces.is_empty() and edgeless_holes.is_empty() and not (enabled_base_floor and not holes.is_empty())
 
 
 # --- Свободные плиты пола: размер, угол, положение ---
@@ -608,6 +616,11 @@ func to_dict() -> Dictionary:
 	sorted_holes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
 	for cell in sorted_holes:
 		holes_out.append([cell.x, cell.y])
+	var edgeless_out: Array = []
+	var sorted_edgeless: Array = edgeless_holes.keys()
+	sorted_edgeless.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	for cell in sorted_edgeless:
+		edgeless_out.append([cell.x, cell.y])
 	var cell_floors_out: Array = []
 	var sorted_cell_floors: Array = cell_floors.keys()
 	sorted_cell_floors.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
@@ -642,6 +655,7 @@ func to_dict() -> Dictionary:
 		"enabled_base_floor": enabled_base_floor,
 		"cells": cells_out,
 		"holes": holes_out,
+		"edgeless_holes": edgeless_out,
 		"cell_floors": cell_floors_out,
 		"one_way_platforms": platforms_out,
 		"pieces": pieces_out,
@@ -681,6 +695,7 @@ static func parse_dict(raw: Variant, pixel_width: int, pixel_height: int) -> Dic
 		floor.base_floor_y = clampi(int(round(float(raw_base))), 0, floor.grid_height - 1)
 	floor._read_cell_list(data.get("cells", []), floor.cells, warnings, "cells", floor)
 	floor._read_cell_list(data.get("holes", []), floor.holes, warnings, "holes", floor)
+	floor._read_cell_list(data.get("edgeless_holes", []), floor.edgeless_holes, warnings, "edgeless_holes", floor)
 	for cell in floor.holes.keys():
 		if floor.cells.has(cell):
 			floor.holes.erase(cell)
@@ -782,6 +797,8 @@ func clone() -> FloorLayer:
 		copy.cells[cell] = true
 	for cell in holes.keys():
 		copy.holes[cell] = true
+	for cell in edgeless_holes.keys():
+		copy.edgeless_holes[cell] = true
 	for cell in cell_floors.keys():
 		copy.cell_floors[cell] = str(cell_floors[cell])
 	for platform in one_way_platforms:

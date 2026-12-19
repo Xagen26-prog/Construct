@@ -283,6 +283,8 @@ func _build_floor_section() -> bool:
 	_content.add_child(paint_hint)
 	if controller.tool == "floor_piece":
 		_build_floor_piece_controls(floor)
+	if controller.tool == "floor_carve":
+		_build_floor_carve_controls()
 	# Свои спрайты пола и кромки -> тема пола.
 	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
 	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)
@@ -496,6 +498,25 @@ func _build_floor_piece_controls(floor: FloorLayer) -> void:
 		delete_piece_button.add_theme_font_size_override("font_size", 13)
 		delete_piece_button.pressed.connect(_on_floor_piece_delete_pressed)
 		_content.add_child(delete_piece_button)
+
+
+func _build_floor_carve_controls() -> void:
+	_content.add_child(UiKit.label("Обрезка пола: кромка", 13, GamePalette.TEXT_MUTED, true))
+	var carve_hint: Label = UiKit.label("Рисуйте по полу — он вырезается. «Делать кромку» рисует обрыв/кромку на месте выреза; без неё край остаётся гладким.", 12, GamePalette.TEXT_MUTED, true)
+	carve_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(carve_hint)
+	var carve_check: CheckButton = CheckButton.new()
+	carve_check.text = "Делать кромку на месте выреза"
+	carve_check.button_pressed = controller.floor_carve_make_edge_enabled()
+	carve_check.custom_minimum_size = Vector2(0.0, 44.0)
+	carve_check.focus_mode = Control.FOCUS_NONE
+	carve_check.toggled.connect(_on_floor_carve_edge_toggled)
+	_content.add_child(carve_check)
+
+
+func _on_floor_carve_edge_toggled(enabled: bool) -> void:
+	if controller != null:
+		controller.set_floor_carve_make_edge(enabled)
 
 
 func _on_floor_piece_size_pressed(size: Vector2) -> void:

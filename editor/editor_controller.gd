@@ -26,8 +26,8 @@ signal enemy_presets_changed
 ## Переключение показа сетки в редакторе (верхняя панель и инспектор).
 signal grid_changed(enabled: bool)
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "bridge", "floor_piece"]
-const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "bridge", "floor_piece"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
+const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
 
@@ -41,6 +41,8 @@ var selected_layer: String = ""
 var show_grid: bool = true
 ## Стиль односторонних настилов инструмента «Мост».
 var floor_bridge_style: String = "wood"
+## Делать ли кромку на месте выреза инструментом «Обрезать пол».
+var floor_carve_make_edge: bool = true
 ## Пол для рисования кистью: "" — как общий пол комнаты, иначе отдельный пол.
 var floor_paint_id: String = ""
 ## Плита пола: размер (в клетках) и угол для новой плиты.
@@ -501,6 +503,8 @@ func begin_floor_stroke(tool_id: String = "") -> bool:
 	match mode:
 		"floor_eraser":
 			_floor_stroke_label = "Ластик пола"
+		"floor_carve":
+			_floor_stroke_label = "Обрезка пола"
 		"bridge":
 			_floor_stroke_label = "Мост"
 		"floor_piece":
@@ -573,14 +577,26 @@ func _apply_floor_cell(cell: Vector2i, mode: String) -> bool:
 		return false
 	match mode:
 		"floor_eraser":
+			floor.edgeless_holes.erase(cell)
 			if floor.set_solid(cell, false):
 				return true
 			return floor.remove_one_way_cell(cell)
+		"floor_carve":
+			var changed_carve: bool = floor.set_solid(cell, false)
+			if floor_carve_make_edge:
+				floor.edgeless_holes.erase(cell)
+			else:
+				floor.edgeless_holes[cell] = true
+				changed_carve = true
+			if floor.remove_one_way_cell(cell):
+				changed_carve = true
+			return changed_carve
 		"bridge":
 			return floor.add_one_way_cell(cell, floor_bridge_style)
 		"floor_piece":
 			return false
 		_:
+			floor.edgeless_holes.erase(cell)
 			var changed: bool = floor.set_solid(cell, true)
 			if floor.set_cell_floor(cell, floor_paint_id):
 				changed = true
@@ -694,6 +710,18 @@ func set_floor_paint_id(floor_id: String) -> bool:
 
 func active_floor_paint_title() -> String:
 	return FloorThemes.look_title(floor_paint_id)
+
+
+func set_floor_carve_make_edge(enabled: bool) -> bool:
+	if floor_carve_make_edge == enabled:
+		return false
+	floor_carve_make_edge = enabled
+	data_changed.emit()
+	return true
+
+
+func floor_carve_make_edge_enabled() -> bool:
+	return floor_carve_make_edge
 
 
 # --- Плиты пола: свободное положение, размер, угол ---
