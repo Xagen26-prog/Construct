@@ -23,8 +23,11 @@ signal status_message(text: String)
 signal enemy_preset_changed(preset_id: String)
 ## Список пресетов врагов изменился (сохранение, удаление, загрузка).
 signal enemy_presets_changed
+## Переключение показа сетки в редакторе (верхняя панель и инспектор).
+signal grid_changed(enabled: bool)
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "bridge"]
+const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "bridge"]
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
 
@@ -34,6 +37,10 @@ var active_item_id: String = "stone"
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
+## Показывать ли сетку в рабочем поле.
+var show_grid: bool = true
+## Стиль односторонних настилов инструмента «Мост».
+var floor_bridge_style: String = "wood"
 ## Активный пресет врага для спавна и его редактируемый черновик.
 var active_enemy_preset_id: String = EnemyPresets.BUILTIN_ID
 var enemy_preset_draft: Dictionary = {}
@@ -42,6 +49,12 @@ var _undo_stack: Array = []
 var _redo_stack: Array = []
 ## Во время перетаскивания слайдера: {"layer", "cell", "entry", "key"}.
 var _preview_before: Variant = null
+## Штрих пола: снимок до начала, чтобы получить одну команду Undo на весь жест.
+var _floor_stroke_active: bool = false
+var _floor_stroke_before: FloorLayer = null
+var _floor_stroke_dirty: bool = false
+var _floor_stroke_tool: String = ""
+var _floor_stroke_label: String = "Пол"
 
 
 func _init(p_room: RoomData = null) -> void:
@@ -81,6 +94,9 @@ func replace_room(new_room: RoomData, clear_history: bool = true) -> void:
 	if new_room == null:
 		return
 	_preview_before = null
+	_floor_stroke_active = false
+	_floor_stroke_before = null
+	_floor_stroke_dirty = false
 	room = new_room
 	selected_cell = null
 	selected_layer = ""
@@ -439,6 +455,190 @@ func set_room_size(new_width: int, new_height: int) -> bool:
 	_flush_preview()
 	var command: ResizeCommand = ResizeCommand.new(room, new_width, new_height)
 	return _execute(command, true)
+
+
+# ---------------------------------------------------------------------------
+# Сетка и пол в стиле Mario Maker
+# ---------------------------------------------------------------------------
+
+func set_show_grid(enabled: bool) -> void:
+	if show_grid == enabled:
+		return
+	show_grid = enabled
+	grid_changed.emit(enabled)
+
+
+func is_floor_tool(tool_id: String = "") -> bool:
+	var current: String = tool_id if tool_id != "" else tool
+	return FLOOR_TOOLS.has(current)
+
+
+func begin_floor_stroke(tool_id: String = "") -> bool:
+	## Начало штриха пола: живое изменение с одной командой Undo в конце.
+	if room == null or room.floor_layer == null:
+		return false
+	var mode: String = tool_id if tool_id != "" else tool
+	if not FLOOR_TOOLS.has(mode):
+		return false
+	_flush_preview()
+	_floor_stroke_active = true
+	_floor_stroke_before = room.floor_layer.clone()
+	_floor_stroke_dirty = false
+	_floor_stroke_tool = mode
+	match mode:
+		"floor_eraser":
+			_floor_stroke_label = "Ластик пола"
+		"bridge":
+			_floor_stroke_label = "Мост"
+		_:
+			_floor_stroke_label = "Пол"
+	return true
+
+
+func stroke_floor_line(from_cell: Vector2i, to_cell: Vector2i, tool_id: String = "") -> bool:
+	## Непрерывная полоса клеток между двумя точками (шаг по Брезенхэму).
+	if room == null or room.floor_layer == null:
+		return false
+	var mode: String = tool_id if tool_id != "" else tool
+	if not FLOOR_TOOLS.has(mode):
+		return false
+	if not _floor_stroke_active:
+		if not begin_floor_stroke(mode):
+			return false
+	var changed: bool = false
+	var x0: int = from_cell.x
+	var y0: int = from_cell.y
+	var x1: int = to_cell.x
+	var y1: int = to_cell.y
+	var dx: int = absi(x1 - x0)
+	var dy: int = absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx - dy
+	while true:
+		if _apply_floor_cell(Vector2i(x0, y0), mode):
+			changed = true
+		if x0 == x1 and y0 == y1:
+			break
+		var e2: int = err * 2
+		if e2 > -dy:
+			err -= dy
+			x0 += sx
+		if e2 < dx:
+			err += dx
+			y0 += sy
+	if changed:
+		_floor_stroke_dirty = true
+		data_changed.emit()
+	return changed
+
+
+func stroke_floor_cells(cells: Array, tool_id: String = "") -> bool:
+	## Штрих по готовому списку клеток (используется тестами и заливкой).
+	if room == null or room.floor_layer == null or not begin_floor_stroke(tool_id):
+		return false
+	var changed: bool = false
+	for raw_cell in cells:
+		if raw_cell is Vector2i and _apply_floor_cell(raw_cell, _floor_stroke_tool):
+			changed = true
+	if changed:
+		_floor_stroke_dirty = true
+		data_changed.emit()
+	end_floor_stroke()
+	return changed
+
+
+func _apply_floor_cell(cell: Vector2i, mode: String) -> bool:
+	var floor: FloorLayer = room.floor_layer
+	if floor == null:
+		return false
+	match mode:
+		"floor_eraser":
+			if floor.set_solid(cell, false):
+				return true
+			return floor.remove_one_way_cell(cell)
+		"bridge":
+			return floor.add_one_way_cell(cell, floor_bridge_style)
+		_:
+			return floor.set_solid(cell, true)
+
+
+func end_floor_stroke() -> bool:
+	## Конец штриха: все изменения за жест становятся одной командой Undo.
+	if not _floor_stroke_active:
+		return false
+	var before: FloorLayer = _floor_stroke_before
+	var dirty: bool = _floor_stroke_dirty
+	var label: String = _floor_stroke_label
+	_floor_stroke_active = false
+	_floor_stroke_before = null
+	_floor_stroke_dirty = false
+	if not dirty or before == null or room == null or room.floor_layer == null:
+		return false
+	var after: FloorLayer = room.floor_layer.clone()
+	if before.to_dict() == after.to_dict():
+		return false
+	var command: FloorCommand = FloorCommand.new(room, before, after, label)
+	return _execute(command, false)
+
+
+func cancel_floor_stroke() -> void:
+	## Отмена незавершённого штриха (например, при пинч-зуме) без записи в историю.
+	if not _floor_stroke_active:
+		return
+	if _floor_stroke_before != null and room != null:
+		room.floor_layer = _floor_stroke_before.clone()
+	_floor_stroke_active = false
+	_floor_stroke_before = null
+	_floor_stroke_dirty = false
+	data_changed.emit()
+
+
+func _commit_floor_change(before: FloorLayer, label: String) -> bool:
+	if room == null or room.floor_layer == null or before == null:
+		return false
+	var after: FloorLayer = room.floor_layer.clone()
+	if before.to_dict() == after.to_dict():
+		return false
+	var command: FloorCommand = FloorCommand.new(room, before, after, label)
+	return _execute(command, false)
+
+
+func set_floor_theme(theme_id: String) -> bool:
+	if room == null or room.floor_layer == null:
+		return false
+	var before: FloorLayer = room.floor_layer.clone()
+	if not room.floor_layer.set_theme(theme_id):
+		return false
+	return _commit_floor_change(before, "Тема пола")
+
+
+func set_base_floor_y(y: int) -> bool:
+	if room == null or room.floor_layer == null:
+		return false
+	var before: FloorLayer = room.floor_layer.clone()
+	if not room.floor_layer.set_base_floor_y(y):
+		return false
+	return _commit_floor_change(before, "Базовый пол")
+
+
+func set_base_floor_enabled(enabled: bool) -> bool:
+	if room == null or room.floor_layer == null:
+		return false
+	var before: FloorLayer = room.floor_layer.clone()
+	if not room.floor_layer.set_base_floor_enabled(enabled):
+		return false
+	return _commit_floor_change(before, "Базовый пол")
+
+
+func reset_flat_floor() -> bool:
+	## Сбрасывает нарисованные клетки и ямы, оставляя ровный базовый пол.
+	if room == null or room.floor_layer == null:
+		return false
+	var before: FloorLayer = room.floor_layer.clone()
+	if not room.floor_layer.reset_flat():
+		return false
+	return _commit_floor_change(before, "Сброс пола")
 
 
 # ---------------------------------------------------------------------------

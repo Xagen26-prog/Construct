@@ -23,6 +23,8 @@ var layers: Dictionary = {}
 ## Акцентные эффекты-эмиттеры: Vector2i -> fx_id из FxRegistry (не больше лимита).
 ## В JSON пишутся только если есть, старые комнаты без поля грузятся как обычно.
 var fx_markers: Dictionary = {}
+## Слой пола в стиле Mario Maker (сетка, ямы, настилы). Отдельный от слоя terrain.
+var floor_layer: FloorLayer = FloorLayer.new()
 
 func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") -> void:
 	width = p_width if p_width > 0 else GameConfig.DEFAULT_ROOM_SIZE.x
@@ -30,6 +32,8 @@ func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") 
 	room_type = p_room_type if GameConfig.is_valid_room_type(p_room_type) else "combat"
 	for layer_name in GameConfig.LAYERS:
 		layers[layer_name] = {}
+	floor_layer = FloorLayer.new()
+	floor_layer.configure(width * GameConfig.CELL_SIZE, height * GameConfig.CELL_SIZE)
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +188,14 @@ func find_fallback_spawn_cell() -> Vector2i:
 			var here: Variant = get_entry(GameConfig.LAYER_TERRAIN, cell)
 			if here != null and Registry.is_solid_tile(str(here.id)):
 				continue
+			var center_px: Vector2 = GameConfig.cell_to_center(cell)
+			if floor_layer.is_solid(floor_layer.pixel_to_cell(center_px)):
+				continue
+			var below_px: Vector2 = Vector2(center_px.x, float((cell.y + 1) * GameConfig.CELL_SIZE) + 2.0)
+			if floor_layer.is_solid(floor_layer.pixel_to_cell(below_px)):
+				var occupied_floor: Variant = get_entry(GameConfig.LAYER_OBJECTS, cell)
+				if occupied_floor == null or Registry.is_marker(str(occupied_floor.id)):
+					return cell
 			var below: Variant = get_entry(GameConfig.LAYER_TERRAIN, cell + Vector2i(0, 1))
 			if below == null or not Registry.is_solid_tile(str(below.id)):
 				continue
@@ -254,6 +266,7 @@ func clone() -> RoomData:
 	copy.name = name
 	copy.background = background
 	copy.background_config = background_config.duplicate(true)
+	copy.floor_layer = floor_layer.clone()
 	for cell in fx_markers.keys():
 		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
@@ -315,6 +328,7 @@ func to_dict() -> Dictionary:
 		"version": SCHEMA_VERSION,
 		"meta": meta_out,
 		"layers": layers_out,
+		"floor_layer": floor_layer.to_dict(),
 	}
 	return root_out
 
@@ -459,6 +473,15 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		errors.append("Слой objects: повторный маркер «%s» в клетке (%d, %d) удалён." % [str(duplicate.id), duplicate.cell.x, duplicate.cell.y])
 
 	# Старое поле edge_shapes (формы края) из прежних комнат безопасно игнорируется.
+
+	# Слой пола: опциональное поле. Старые комнаты без него получают пустой слой.
+	if root.has("floor_layer"):
+		var floor_result: Dictionary = FloorLayer.parse_dict(root.get("floor_layer", null), w * GameConfig.CELL_SIZE, h * GameConfig.CELL_SIZE)
+		var parsed_floor: Variant = floor_result.get("floor", null)
+		if parsed_floor is FloorLayer:
+			room.floor_layer = parsed_floor
+		for floor_warning in floor_result.get("warnings", []):
+			warnings.append(str(floor_warning))
 
 	_check_meta_consistency(room, meta, warnings)
 

@@ -7,7 +7,7 @@ extends Control
 ##
 ## Отрисовка разбита на три дочерних слоя по порядку:
 ## BaseLayer (фон + сетка) -> TerrainLayer (платформы со скруглённым краем)
-## -> ContentLayer (фон-декор, объекты, выделение и прочие оверлеи).
+## -> FloorLayerNode (пол Mario Maker) -> ContentLayer (фон-декор, объекты, оверлеи).
 ## Parent сам ничего не рисует, поэтому платформы оказываются между фоном и объектами.
 
 signal view_changed(zoom: float)
@@ -45,6 +45,8 @@ var _drag_kind: String = ""
 var _drag_start_cell: Vector2i = INVALID_CELL
 var _drag_end_cell: Vector2i = INVALID_CELL
 var _last_paint_cell: Vector2i = INVALID_CELL
+var _hover_floor_cell: Vector2i = INVALID_CELL
+var _last_floor_cell: Vector2i = INVALID_CELL
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -55,6 +57,7 @@ var _ignore_mouse_until: int = 0
 
 var _base_layer: Control = null
 var _terrain_layer: TerrainLayer = null
+var _floor_layer: FloorLayerNode = null
 var _content_layer: Control = null
 
 
@@ -74,6 +77,9 @@ func _ensure_layers() -> void:
 	_terrain_layer = TerrainLayer.new()
 	_terrain_layer.name = "TerrainLayer"
 	add_child(_terrain_layer)
+	_floor_layer = FloorLayerNode.new()
+	_floor_layer.name = "FloorLayer"
+	add_child(_floor_layer)
 	_content_layer = CanvasLayerDraw.new()
 	_content_layer.name = "ContentLayer"
 	(_content_layer as CanvasLayerDraw).owner_canvas = self
@@ -113,6 +119,9 @@ func setup(p_controller: EditorController) -> void:
 		controller.active_item_changed.connect(_on_active_item_changed)
 	if not controller.room_replaced.is_connected(_on_room_replaced):
 		controller.room_replaced.connect(_on_room_replaced)
+	if not controller.grid_changed.is_connected(_on_grid_changed):
+		controller.grid_changed.connect(_on_grid_changed)
+	show_grid = controller.show_grid
 	_sync_terrain_layer()
 	canvas_size_hint_changed()
 	call_deferred("fit_view")
@@ -129,6 +138,8 @@ func _queue_redraw_all() -> void:
 		_base_layer.queue_redraw()
 	if _terrain_layer != null:
 		_terrain_layer.queue_redraw()
+	if _floor_layer != null:
+		_floor_layer.queue_redraw()
 	if _content_layer != null:
 		_content_layer.queue_redraw()
 
@@ -137,12 +148,17 @@ func _sync_layer_view() -> void:
 	if _terrain_layer != null:
 		_terrain_layer.position = pan
 		_terrain_layer.scale = Vector2(zoom, zoom)
+	if _floor_layer != null:
+		_floor_layer.position = pan
+		_floor_layer.scale = Vector2(zoom, zoom)
 
 
 func _sync_terrain_layer() -> void:
 	if _terrain_layer == null or controller == null:
 		return
 	_terrain_layer.set_room(controller.room)
+	if _floor_layer != null and controller.room != null:
+		_floor_layer.set_floor(controller.room.floor_layer)
 
 # ---------------------------------------------------------------------------
 # Вид: масштаб и панорамирование
@@ -186,7 +202,21 @@ func local_to_cell(local_pos: Vector2) -> Vector2i:
 	return Vector2i(int(floor(world.x / float(GameConfig.CELL_SIZE))), int(floor(world.y / float(GameConfig.CELL_SIZE))))
 
 
+func local_to_floor_cell(local_pos: Vector2) -> Vector2i:
+	## Клетка сетки пола под точкой экрана (шаг — tile_size текущего слоя пола).
+	if controller == null or controller.room == null or controller.room.floor_layer == null:
+		return INVALID_CELL
+	return controller.room.floor_layer.pixel_to_cell(screen_to_world(local_pos))
+
+
 func set_show_grid(enabled: bool) -> void:
+	show_grid = enabled
+	if controller != null and controller.show_grid != enabled:
+		controller.set_show_grid(enabled)
+	_queue_redraw_all()
+
+
+func _on_grid_changed(enabled: bool) -> void:
 	show_grid = enabled
 	_queue_redraw_all()
 
@@ -255,6 +285,23 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 	_draw_fx_accents(canvas, room, px)
 
 	if tool == "hand":
+		return
+
+	if controller.is_floor_tool():
+		var floor: FloorLayer = room.floor_layer
+		if floor != null and floor.in_grid(_hover_floor_cell):
+			var floor_rect: Rect2 = floor.cell_rect(_hover_floor_cell)
+			match tool:
+				"floor_eraser":
+					canvas.draw_rect(floor_rect.grow(-2.0), Color(1.0, 0.32, 0.32, 0.22))
+					canvas.draw_rect(floor_rect.grow(-1.0), Color(1.0, 0.45, 0.45, 0.95), false, 2.5 * px)
+				"bridge":
+					canvas.draw_rect(floor_rect.grow(-2.0), Color(0.18, 0.83, 0.75, 0.20))
+					canvas.draw_rect(Rect2(floor_rect.position + Vector2(0.0, 3.0), Vector2(float(floor.tile_size), 11.0)), Color(0.18, 0.83, 0.75, 0.55))
+					canvas.draw_rect(floor_rect.grow(-1.0), Color(0.18, 0.83, 0.75, 0.95), false, 2.5 * px)
+				_:
+					canvas.draw_rect(floor_rect.grow(-2.0), Color(1.0, 0.82, 0.3, 0.18))
+					canvas.draw_rect(floor_rect.grow(-1.0), Color(1.0, 0.82, 0.3, 0.9), false, 2.5 * px)
 		return
 
 	if tool == "brush" and hover_valid:
@@ -418,8 +465,9 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 func _on_mouse_exited() -> void:
 	if _pointer_down or _panning or _pinching:
 		return
-	if _hover_cell != INVALID_CELL:
+	if _hover_cell != INVALID_CELL or _hover_floor_cell != INVALID_CELL:
 		_hover_cell = INVALID_CELL
+		_hover_floor_cell = INVALID_CELL
 		hover_changed.emit(INVALID_CELL)
 		_queue_redraw_all()
 
@@ -437,6 +485,8 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
 		_touches[event.index] = event.position
 		if _touches.size() == 2:
+			if _drag_kind == "floor":
+				controller.cancel_floor_stroke()
 			_begin_pinch()
 	else:
 		_touches.erase(event.index)
@@ -510,8 +560,14 @@ func _set_hover_from_local(local_pos: Vector2) -> void:
 	var cell: Vector2i = local_to_cell(local_pos)
 	if controller == null or controller.room == null or not controller.room.in_bounds(cell):
 		cell = INVALID_CELL
-	if cell != _hover_cell:
+	var floor_cell: Vector2i = INVALID_CELL
+	if controller != null and controller.is_floor_tool():
+		var raw_floor: Vector2i = local_to_floor_cell(local_pos)
+		if controller.room != null and controller.room.floor_layer != null and controller.room.floor_layer.in_grid(raw_floor):
+			floor_cell = raw_floor
+	if cell != _hover_cell or floor_cell != _hover_floor_cell:
 		_hover_cell = cell
+		_hover_floor_cell = floor_cell
 		hover_changed.emit(cell)
 		_queue_redraw_all()
 
@@ -523,6 +579,20 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_panning = true
 			_pan_last = local_pos
 			_drag_kind = ""
+		return
+	if controller.is_floor_tool():
+		var floor_cell: Vector2i = local_to_floor_cell(local_pos)
+		if controller.room.floor_layer == null or not controller.room.floor_layer.in_grid(floor_cell):
+			_pointer_down = false
+			return
+		if not controller.begin_floor_stroke(controller.tool):
+			_pointer_down = false
+			return
+		_pointer_down = true
+		_drag_kind = "floor"
+		_last_floor_cell = floor_cell
+		controller.stroke_floor_line(floor_cell, floor_cell, controller.tool)
+		_queue_redraw_all()
 		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
@@ -561,6 +631,12 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
+	if _drag_kind == "floor":
+		var floor_cell: Vector2i = local_to_floor_cell(local_pos)
+		if floor_cell != _last_floor_cell:
+			controller.stroke_floor_line(_last_floor_cell, floor_cell, controller.tool)
+			_last_floor_cell = floor_cell
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
 		return
@@ -591,6 +667,13 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
+	if _drag_kind == "floor":
+		_drag_kind = ""
+		_last_floor_cell = INVALID_CELL
+		controller.end_floor_stroke()
+		_set_hover_from_local(local_pos)
+		_queue_redraw_all()
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	var inside: bool = controller.room.in_bounds(cell)
 	if _drag_kind == "rect" and _drag_start_cell.x >= 0:
@@ -623,9 +706,12 @@ func _on_selection_changed() -> void:
 
 
 func _on_tool_changed(_tool_id: String) -> void:
+	if _drag_kind == "floor":
+		controller.end_floor_stroke()
 	_drag_kind = ""
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
+	_last_floor_cell = INVALID_CELL
 	_pointer_down = false
 	_queue_redraw_all()
 
@@ -641,6 +727,8 @@ func _on_room_replaced() -> void:
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
 	_last_paint_cell = INVALID_CELL
+	_last_floor_cell = INVALID_CELL
+	_hover_floor_cell = INVALID_CELL
 	_sync_terrain_layer()
 	_queue_redraw_all()
 	if is_inside_tree():

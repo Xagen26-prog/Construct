@@ -34,6 +34,7 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 	if _room == null:
 		return
 	_build_static(_room)
+	_build_floor(_room)
 	_build_entities(_room)
 	if _transitions_enabled:
 		_build_connector_areas(_room)
@@ -91,6 +92,63 @@ func _build_static(room: RoomData) -> void:
 			var count: int = x - start_x
 			var center: Vector2 = Vector2((float(start_x) + float(count) * 0.5) * cell_size, float(y) * cell_size + ONE_WAY_TOP_OFFSET + ONE_WAY_THICKNESS * 0.5)
 			_add_rect_shape(body, center, Vector2(float(count) * cell_size, ONE_WAY_THICKNESS), true)
+
+
+func _build_floor(room: RoomData) -> void:
+	## Пол: жадное слияние соседних клеток в прямоугольники (greedy meshing),
+	## чтобы персонаж не спотыкался на стыках. Настилы — отдельный StaticBody2D.
+	var floor: FloorLayer = room.floor_layer
+	if floor == null:
+		return
+	var tile: float = float(floor.tile_size)
+	var visited: Dictionary = {}
+	var solid_body: StaticBody2D = null
+	for y in range(floor.grid_height):
+		for x in range(floor.grid_width):
+			var start: Vector2i = Vector2i(x, y)
+			if visited.has(start) or not floor.is_solid(start):
+				continue
+			if solid_body == null:
+				solid_body = StaticBody2D.new()
+				solid_body.name = "FloorStatic"
+				solid_body.collision_layer = GameConfig.PhysicsLayer.WORLD
+				solid_body.collision_mask = 0
+				add_child(solid_body)
+			# Ширина: подряд идущие твёрдые клетки вправо.
+			var width_cells: int = 1
+			while x + width_cells < floor.grid_width and floor.is_solid(Vector2i(x + width_cells, y)) and not visited.has(Vector2i(x + width_cells, y)):
+				width_cells += 1
+			# Высота: пока вся полоса такой же ширины твёрдая и свободна.
+			var height_cells: int = 1
+			var can_expand: bool = true
+			while can_expand and y + height_cells < floor.grid_height:
+				for dx in range(width_cells):
+					var probe: Vector2i = Vector2i(x + dx, y + height_cells)
+					if not floor.is_solid(probe) or visited.has(probe):
+						can_expand = false
+						break
+				if can_expand:
+					height_cells += 1
+			for dy in range(height_cells):
+				for dx in range(width_cells):
+					visited[Vector2i(x + dx, y + dy)] = true
+			var center: Vector2 = Vector2((float(x) + float(width_cells) * 0.5) * tile, (float(y) + float(height_cells) * 0.5) * tile)
+			_add_rect_shape(solid_body, center, Vector2(float(width_cells) * tile, float(height_cells) * tile), false)
+	if floor.one_way_platforms.is_empty():
+		return
+	var one_way_body: StaticBody2D = StaticBody2D.new()
+	one_way_body.name = "FloorOneWay"
+	one_way_body.collision_layer = GameConfig.PhysicsLayer.WORLD
+	one_way_body.collision_mask = 0
+	add_child(one_way_body)
+	for raw in floor.one_way_platforms:
+		if not (raw is Dictionary):
+			continue
+		var px: int = int(raw.get("x", 0))
+		var py: int = int(raw.get("y", 0))
+		var length: int = maxi(1, int(raw.get("length_cells", 1)))
+		var center: Vector2 = Vector2((float(px) + float(length) * 0.5) * tile, float(py) * tile + ONE_WAY_THICKNESS * 0.5)
+		_add_rect_shape(one_way_body, center, Vector2(float(length) * tile, ONE_WAY_THICKNESS), true)
 
 
 func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way: bool) -> void:

@@ -11,6 +11,7 @@ var new_width: int
 var new_height: int
 var removed: Array = []
 var removed_fx: Dictionary = {}
+var old_floor: FloorLayer = null
 
 
 func _init(p_room: RoomData = null, p_new_width: int = 0, p_new_height: int = 0) -> void:
@@ -28,8 +29,11 @@ func execute() -> void:
 		return
 	removed.clear()
 	removed_fx.clear()
+	old_floor = room.floor_layer.clone() if room.floor_layer != null else null
 	room.width = new_width
 	room.height = new_height
+	if room.floor_layer != null:
+		room.floor_layer.configure(new_width * GameConfig.CELL_SIZE, new_height * GameConfig.CELL_SIZE)
 	for fx_cell in room.fx_markers.keys():
 		if not room.in_bounds(fx_cell):
 			removed_fx[fx_cell] = str(room.fx_markers[fx_cell])
@@ -62,3 +66,6 @@ func undo() -> void:
 	for fx_cell in removed_fx.keys():
 		room.fx_markers[fx_cell] = str(removed_fx[fx_cell])
 	removed_fx.clear()
+	if old_floor != null:
+		room.floor_layer = old_floor.clone()
+	old_floor = null

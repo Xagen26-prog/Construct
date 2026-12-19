@@ -14,6 +14,9 @@ const TOOL_TITLES: Dictionary = {
 	"picker": "Пипетка",
 	"select": "Выделение",
 	"hand": "Ладонь",
+	"floor": "Пол",
+	"floor_eraser": "Ластик пола",
+	"bridge": "Мост",
 }
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
@@ -22,6 +25,9 @@ const TOOL_BUTTONS: Array = [
 	{"id": "picker", "width": 90},
 	{"id": "select", "width": 104},
 	{"id": "hand", "width": 92},
+	{"id": "floor", "width": 74},
+	{"id": "floor_eraser", "width": 124},
+	{"id": "bridge", "width": 86},
 ]
 
 var controller: EditorController
@@ -364,6 +370,7 @@ func _connect_signals() -> void:
 	controller.data_changed.connect(_on_data_changed)
 	controller.room_replaced.connect(_on_room_replaced)
 	controller.room_type_changed.connect(_sync_room_type_option)
+	controller.grid_changed.connect(_on_grid_changed)
 	canvas.hover_changed.connect(_on_hover_changed)
 	canvas.view_changed.connect(_on_view_changed)
 
@@ -520,9 +527,20 @@ func _set_grid_enabled(enabled: bool) -> void:
 	if canvas == null:
 		return
 	canvas.set_show_grid(enabled)
+	if controller != null:
+		controller.set_show_grid(enabled)
 	if grid_button != null:
 		grid_button.set_pressed_no_signal(enabled)
 		grid_button.text = "Сетка: вкл" if enabled else "Сетка: выкл"
+
+
+func _on_grid_changed(enabled: bool) -> void:
+	if grid_button != null:
+		grid_button.set_pressed_no_signal(enabled)
+		grid_button.text = "Сетка: вкл" if enabled else "Сетка: выкл"
+	if canvas != null and canvas.show_grid != enabled:
+		canvas.show_grid = enabled
+		canvas.queue_redraw()
 
 
 func _set_fx_preview_enabled(enabled: bool) -> void:
@@ -862,6 +880,8 @@ func _refresh_info() -> void:
 	var parts: Array = []
 	var room: RoomData = controller.room
 	parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
+	if controller.is_floor_tool() and room.floor_layer != null:
+		parts.append("пол: %s" % str(FloorLayer.THEME_TITLES.get(room.floor_layer.theme_id, room.floor_layer.theme_id)))
 	if controller.active_item_id == "walker":
 		parts.append("пресет: %s" % controller.active_enemy_preset_name())
 	parts.append(Registry.title_of(controller.active_item_id))
@@ -1170,6 +1190,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			controller.set_tool("picker")
 		KEY_5:
 			controller.set_tool("select")
+		KEY_6:
+			controller.set_tool("floor")
+		KEY_7:
+			controller.set_tool("floor_eraser")
+		KEY_8:
+			controller.set_tool("bridge")
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 			canvas.zoom_by(1.2)
 		KEY_MINUS, KEY_KP_SUBTRACT:

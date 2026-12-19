@@ -66,6 +66,8 @@ void fragment() {
 static var _shader: Shader = null
 static var _tex_signature: String = ""
 static var _tex: ImageTexture = null
+static var _floor_sig: String = ""
+static var _floor_tex: ImageTexture = null
 
 
 static func _get_shader() -> Shader:
@@ -108,6 +110,57 @@ static func _build_texture(room: RoomData) -> ImageTexture:
 		if cell.x >= 0 and cell.y >= 0 and cell.x < room.width and cell.y < room.height:
 			image.set_pixel(cell.x, cell.y, white)
 	return ImageTexture.create_from_image(image)
+
+
+static func floor_signature(floor: FloorLayer) -> String:
+	if floor == null:
+		return ""
+	var parts: PackedStringArray = PackedStringArray()
+	for cell in floor.solid_cells():
+		parts.append("%d,%d" % [cell.x, cell.y])
+	if parts.is_empty():
+		return ""
+	return "floor|%d|%d|%d|%s" % [floor.tile_size, floor.grid_width, floor.grid_height, ";".join(parts)]
+
+
+static func get_floor_texture(floor: FloorLayer) -> ImageTexture:
+	## Карта занятости пола (1 тексель = 1 клетка пола). null, если пола нет.
+	var sig: String = floor_signature(floor)
+	if sig == "":
+		return null
+	if sig == _floor_sig and _floor_tex != null:
+		return _floor_tex
+	_floor_sig = sig
+	var image: Image = Image.create(maxi(floor.grid_width, 1), maxi(floor.grid_height, 1), false, Image.FORMAT_RGBA8)
+	image.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var white: Color = Color(1.0, 1.0, 1.0, 1.0)
+	for cell in floor.solid_cells():
+		image.set_pixel(cell.x, cell.y, white)
+	_floor_tex = ImageTexture.create_from_image(image)
+	return _floor_tex
+
+
+static func apply_floor_material(canvas: CanvasItem, floor: FloorLayer) -> void:
+	## Скругляет внешние углы клеток пола. Без пола снимает шейдер.
+	if canvas == null:
+		return
+	var texture: ImageTexture = get_floor_texture(floor)
+	if texture == null:
+		if canvas.material is ShaderMaterial and canvas.material.resource_name == MATERIAL_TAG:
+			canvas.material = null
+		return
+	var material: ShaderMaterial = null
+	if canvas.material is ShaderMaterial and canvas.material.resource_name == MATERIAL_TAG:
+		material = canvas.material
+	else:
+		material = ShaderMaterial.new()
+		material.shader = _get_shader()
+		material.resource_name = MATERIAL_TAG
+		canvas.material = material
+	material.set_shader_parameter("occ_tex", texture)
+	material.set_shader_parameter("cells", Vector2(float(floor.grid_width), float(floor.grid_height)))
+	material.set_shader_parameter("cell_size", float(floor.tile_size))
+	material.set_shader_parameter("corner_radius", minf(13.0, float(floor.tile_size) * 0.28))
 
 
 static func apply_material(canvas: CanvasItem, room: RoomData) -> void:

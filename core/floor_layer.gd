@@ -1,0 +1,411 @@
+class_name FloorLayer
+extends RefCounted
+## Слой пола в стиле Mario Maker: сетка твёрдых клеток, базовый пол,
+## вырезанные ямы и односторонние настилы. Хранится отдельно от слоя terrain
+## и пишется в JSON комнаты корневым полем "floor_layer".
+## Клетка пола — квадрат tile_size пикселей в координатах комнаты.
+
+const DEFAULT_TILE_SIZE: int = 48
+const MIN_TILE_SIZE: int = 16
+const MAX_TILE_SIZE: int = 96
+const ONE_WAY_STYLES: Array = ["wood", "metal"]
+const ONE_WAY_STYLE_TITLES: Dictionary = {"wood": "Дерево", "metal": "Металл"}
+const THEME_ORDER: Array = ["earth", "dungeon", "castle"]
+const THEME_TITLES: Dictionary = {"earth": "Земля", "dungeon": "Подземелье", "castle": "Замок"}
+
+var tile_size: int = DEFAULT_TILE_SIZE
+var theme_id: String = "earth"
+var base_floor_y: int = 0
+var enabled_base_floor: bool = false
+var grid_width: int = 1
+var grid_height: int = 1
+## Явно нарисованные твёрдые клетки: Vector2i -> true.
+var cells: Dictionary = {}
+## Вырезанные клетки базового пола (ямы и пропасти): Vector2i -> true.
+var holes: Dictionary = {}
+## Односторонние настилы: [{"x": int, "y": int, "length_cells": int, "style": String}].
+var one_way_platforms: Array = []
+
+var _initialized: bool = false
+
+
+static func theme_titles() -> Dictionary:
+	return THEME_TITLES
+
+
+static func theme_order() -> Array:
+	return THEME_ORDER
+
+
+static func is_valid_theme(id: String) -> bool:
+	return THEME_ORDER.has(id)
+
+
+static func theme_colors(id: String) -> Dictionary:
+	## Цвета темы: меняются только цвета и узоры, геометрия пола остаётся той же.
+	match id:
+		"dungeon":
+			return {
+				"fill": Color("#4b5568"), "fill_alt": Color("#434d5f"), "speck": Color("#2c3444"),
+				"top": Color("#7f8ea3"), "top_light": Color("#a8b7c9"), "side": Color("#333c4d"),
+				"side_dark": Color("#232a37"), "outline": Color("#11151c"), "accent": Color("#8fd3ff"),
+			}
+		"castle":
+			return {
+				"fill": Color("#8a6a4a"), "fill_alt": Color("#7c5e41"), "speck": Color("#5b422c"),
+				"top": Color("#d0aa74"), "top_light": Color("#efd5a6"), "side": Color("#5d4630"),
+				"side_dark": Color("#3c2c1e"), "outline": Color("#1c140c"), "accent": Color("#fbbf24"),
+			}
+		_:
+			return {
+				"fill": Color("#7a5230"), "fill_alt": Color("#6d4829"), "speck": Color("#52341c"),
+				"top": Color("#67a53c"), "top_light": Color("#a3d86e"), "side": Color("#5a3a20"),
+				"side_dark": Color("#3d2715"), "outline": Color("#1d120a"), "accent": Color("#fde047"),
+			}
+
+
+func configure(pixel_width: int, pixel_height: int) -> void:
+	## Пересчитывает размер сетки под комнату в пикселях и убирает лишние клетки.
+	tile_size = clampi(tile_size, MIN_TILE_SIZE, MAX_TILE_SIZE)
+	grid_width = maxi(1, int(ceil(float(pixel_width) / float(tile_size))))
+	grid_height = maxi(1, int(ceil(float(pixel_height) / float(tile_size))))
+	if not _initialized:
+		_initialized = true
+		if base_floor_y <= 0:
+			base_floor_y = grid_height - 1
+	base_floor_y = clampi(base_floor_y, 0, grid_height - 1)
+	_prune_out_of_bounds()
+
+
+func _prune_out_of_bounds() -> void:
+	for cell in cells.keys():
+		if not in_grid(cell):
+			cells.erase(cell)
+	for cell in holes.keys():
+		if not in_grid(cell):
+			holes.erase(cell)
+	var kept: Array = []
+	for raw in one_way_platforms:
+		if not (raw is Dictionary):
+			continue
+		var platform: Dictionary = raw
+		var x: int = clampi(int(platform.get("x", 0)), 0, grid_width - 1)
+		var y: int = clampi(int(platform.get("y", 0)), 0, grid_height - 1)
+		var length: int = clampi(int(platform.get("length_cells", 1)), 1, grid_width - x)
+		var style: String = str(platform.get("style", "wood"))
+		if not ONE_WAY_STYLES.has(style):
+			style = "wood"
+		kept.append({"x": x, "y": y, "length_cells": length, "style": style})
+	one_way_platforms = kept
+
+
+func in_grid(cell: Vector2i) -> bool:
+	return cell.x >= 0 and cell.y >= 0 and cell.x < grid_width and cell.y < grid_height
+
+
+func pixel_size() -> Vector2:
+	return Vector2(float(grid_width * tile_size), float(grid_height * tile_size))
+
+
+func pixel_to_cell(pos: Vector2) -> Vector2i:
+	return Vector2i(int(floor(pos.x / float(tile_size))), int(floor(pos.y / float(tile_size))))
+
+
+func cell_origin(cell: Vector2i) -> Vector2:
+	return Vector2(float(cell.x * tile_size), float(cell.y * tile_size))
+
+
+func cell_rect(cell: Vector2i) -> Rect2:
+	return Rect2(cell_origin(cell), Vector2(float(tile_size), float(tile_size)))
+
+
+func _is_base_row(y: int) -> bool:
+	return enabled_base_floor and y >= base_floor_y
+
+
+func is_base_solid(cell: Vector2i) -> bool:
+	return _is_base_row(cell.y) and not holes.has(cell)
+
+
+func is_solid(cell: Vector2i) -> bool:
+	if not in_grid(cell):
+		return false
+	if cells.has(cell):
+		return true
+	return is_base_solid(cell)
+
+
+func set_solid(cell: Vector2i, solid: bool) -> bool:
+	## Ставит или убирает твёрдую клетку. Возвращает true, если состояние изменилось.
+	if not in_grid(cell):
+		return false
+	if solid == is_solid(cell):
+		return false
+	if solid:
+		if _is_base_row(cell.y):
+			holes.erase(cell)
+			cells.erase(cell)
+		else:
+			cells[cell] = true
+	else:
+		cells.erase(cell)
+		if _is_base_row(cell.y):
+			holes[cell] = true
+	return true
+
+
+func toggle_solid(cell: Vector2i) -> bool:
+	return set_solid(cell, not is_solid(cell))
+
+
+func solid_cells() -> Array:
+	## Все твёрдые клетки в порядке (y, x).
+	var result: Array = []
+	for y in range(grid_height):
+		for x in range(grid_width):
+			var cell: Vector2i = Vector2i(x, y)
+			if is_solid(cell):
+				result.append(cell)
+	return result
+
+
+func set_theme(new_theme_id: String) -> bool:
+	if not is_valid_theme(new_theme_id) or new_theme_id == theme_id:
+		return false
+	theme_id = new_theme_id
+	return true
+
+
+func set_base_floor_y(y: int) -> bool:
+	var clamped: int = clampi(y, 0, grid_height - 1)
+	if clamped == base_floor_y:
+		return false
+	base_floor_y = clamped
+	return true
+
+
+func set_base_floor_enabled(enabled: bool) -> bool:
+	if enabled == enabled_base_floor:
+		return false
+	enabled_base_floor = enabled
+	return true
+
+
+func reset_flat() -> bool:
+	## Сбрасывает нарисованные клетки и ямы, оставляя ровный базовый пол.
+	var changed: bool = not cells.is_empty() or not holes.is_empty() or not enabled_base_floor
+	cells.clear()
+	holes.clear()
+	enabled_base_floor = true
+	return changed
+
+
+func is_empty_state() -> bool:
+	return cells.is_empty() and one_way_platforms.is_empty() and not (enabled_base_floor and not holes.is_empty())
+
+
+func _platform_at(cell: Vector2i) -> int:
+	for index in range(one_way_platforms.size()):
+		var platform: Dictionary = one_way_platforms[index]
+		var py: int = int(platform.get("y", 0))
+		var px: int = int(platform.get("x", 0))
+		var length: int = int(platform.get("length_cells", 1))
+		if py == cell.y and cell.x >= px and cell.x < px + length:
+			return index
+	return -1
+
+
+func has_one_way(cell: Vector2i) -> bool:
+	return _platform_at(cell) >= 0
+
+
+func add_one_way_cell(cell: Vector2i, style: String = "wood") -> bool:
+	## Ставит клетку настила; соседние клетки того же стиля сливаются в один мост.
+	if not in_grid(cell):
+		return false
+	if not ONE_WAY_STYLES.has(style):
+		style = "wood"
+	var index: int = _platform_at(cell)
+	if index >= 0:
+		var existing: Dictionary = one_way_platforms[index]
+		if str(existing.get("style", "")) == style:
+			return false
+		existing["style"] = style
+		_merge_one_way_row(cell.y)
+		return true
+	one_way_platforms.append({"x": cell.x, "y": cell.y, "length_cells": 1, "style": style})
+	_merge_one_way_row(cell.y)
+	return true
+
+
+func remove_one_way_cell(cell: Vector2i) -> bool:
+	## Убирает клетку настила, разделяя мост на части при необходимости.
+	var index: int = _platform_at(cell)
+	if index < 0:
+		return false
+	var platform: Dictionary = one_way_platforms[index]
+	var px: int = int(platform.get("x", 0))
+	var py: int = int(platform.get("y", 0))
+	var length: int = int(platform.get("length_cells", 1))
+	var style: String = str(platform.get("style", "wood"))
+	var left_len: int = cell.x - px
+	var right_len: int = px + length - cell.x - 1
+	one_way_platforms.remove_at(index)
+	if left_len > 0:
+		one_way_platforms.append({"x": px, "y": py, "length_cells": left_len, "style": style})
+	if right_len > 0:
+		one_way_platforms.append({"x": cell.x + 1, "y": py, "length_cells": right_len, "style": style})
+	_merge_one_way_row(py)
+	return true
+
+
+func _merge_one_way_row(row_y: int) -> void:
+	var row_items: Array = []
+	var others: Array = []
+	for raw in one_way_platforms:
+		if not (raw is Dictionary):
+			continue
+		if int(raw.get("y", 0)) == row_y:
+			row_items.append(raw)
+		else:
+			others.append(raw)
+	row_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("x", 0)) < int(b.get("x", 0)))
+	var merged: Array = []
+	for item in row_items:
+		if not merged.is_empty():
+			var last: Dictionary = merged[merged.size() - 1]
+			var last_end: int = int(last.get("x", 0)) + int(last.get("length_cells", 1))
+			if str(last.get("style", "")) == str(item.get("style", "")) and int(item.get("x", 0)) <= last_end:
+				last["length_cells"] = maxi(last_end, int(item.get("x", 0)) + int(item.get("length_cells", 1))) - int(last.get("x", 0))
+				continue
+		merged.append(item.duplicate(true))
+	others.append_array(merged)
+	one_way_platforms = others
+
+
+func to_dict() -> Dictionary:
+	## Компактный JSON: списки занятых клеток и ям, параметры и настилы.
+	var cells_out: Array = []
+	var sorted_cells: Array = cells.keys()
+	sorted_cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	for cell in sorted_cells:
+		cells_out.append([cell.x, cell.y])
+	var holes_out: Array = []
+	var sorted_holes: Array = holes.keys()
+	sorted_holes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	for cell in sorted_holes:
+		holes_out.append([cell.x, cell.y])
+	var platforms_out: Array = []
+	for platform in one_way_platforms:
+		platforms_out.append({
+			"x": int(platform.get("x", 0)),
+			"y": int(platform.get("y", 0)),
+			"length_cells": int(platform.get("length_cells", 1)),
+			"style": str(platform.get("style", "wood")),
+		})
+	return {
+		"tile_size": tile_size,
+		"theme_id": theme_id,
+		"base_floor_y": base_floor_y,
+		"enabled_base_floor": enabled_base_floor,
+		"cells": cells_out,
+		"holes": holes_out,
+		"one_way_platforms": platforms_out,
+	}
+
+
+static func parse_dict(raw: Variant, pixel_width: int, pixel_height: int) -> Dictionary:
+	## Разбор JSON-поля floor_layer. Возвращает {"floor": FloorLayer, "warnings": Array}.
+	var warnings: Array = []
+	var floor: FloorLayer = FloorLayer.new()
+	if not (raw is Dictionary):
+		floor.configure(pixel_width, pixel_height)
+		warnings.append("floor_layer должен быть объектом — взят пустой слой.")
+		return {"floor": floor, "warnings": warnings}
+	var data: Dictionary = raw
+	var raw_tile: Variant = data.get("tile_size", DEFAULT_TILE_SIZE)
+	if typeof(raw_tile) == TYPE_INT or typeof(raw_tile) == TYPE_FLOAT:
+		floor.tile_size = int(round(float(raw_tile)))
+	if floor.tile_size < MIN_TILE_SIZE or floor.tile_size > MAX_TILE_SIZE:
+		warnings.append("floor_layer.tile_size вне диапазона — взят %d." % DEFAULT_TILE_SIZE)
+		floor.tile_size = DEFAULT_TILE_SIZE
+	var raw_theme: String = str(data.get("theme_id", "earth"))
+	if not is_valid_theme(raw_theme):
+		warnings.append("floor_layer.theme_id «%s» неизвестен — взята тема earth." % raw_theme)
+		raw_theme = "earth"
+	floor.theme_id = raw_theme
+	floor.enabled_base_floor = bool(data.get("enabled_base_floor", false))
+	floor._initialized = true
+	floor.configure(pixel_width, pixel_height)
+	var raw_base: Variant = data.get("base_floor_y", floor.grid_height - 1)
+	if typeof(raw_base) == TYPE_INT or typeof(raw_base) == TYPE_FLOAT:
+		floor.base_floor_y = clampi(int(round(float(raw_base))), 0, floor.grid_height - 1)
+	floor._read_cell_list(data.get("cells", []), floor.cells, warnings, "cells", floor)
+	floor._read_cell_list(data.get("holes", []), floor.holes, warnings, "holes", floor)
+	for cell in floor.holes.keys():
+		if floor.cells.has(cell):
+			floor.holes.erase(cell)
+	var raw_platforms: Variant = data.get("one_way_platforms", [])
+	if raw_platforms is Array:
+		for raw_platform in raw_platforms:
+			if not (raw_platform is Dictionary):
+				warnings.append("floor_layer.one_way_platforms: запись не объект — пропущена.")
+				continue
+			var platform: Dictionary = raw_platform
+			var x_raw: Variant = platform.get("x", null)
+			var y_raw: Variant = platform.get("y", null)
+			if not (typeof(x_raw) == TYPE_INT or typeof(x_raw) == TYPE_FLOAT) or not (typeof(y_raw) == TYPE_INT or typeof(y_raw) == TYPE_FLOAT):
+				warnings.append("floor_layer.one_way_platforms: неверные координаты — запись пропущена.")
+				continue
+			var x: int = int(round(float(x_raw)))
+			var y: int = int(round(float(y_raw)))
+			if x < 0 or y < 0 or x >= floor.grid_width or y >= floor.grid_height:
+				warnings.append("floor_layer.one_way_platforms: клетка (%d, %d) вне комнаты — пропущена." % [x, y])
+				continue
+			var length: int = clampi(int(platform.get("length_cells", 1)), 1, floor.grid_width - x)
+			var style: String = str(platform.get("style", "wood"))
+			if not ONE_WAY_STYLES.has(style):
+				style = "wood"
+			floor.one_way_platforms.append({"x": x, "y": y, "length_cells": length, "style": style})
+	elif raw_platforms != null:
+		warnings.append("floor_layer.one_way_platforms должен быть массивом — пропущен.")
+	return {"floor": floor, "warnings": warnings}
+
+
+func _read_cell_list(raw: Variant, target: Dictionary, warnings: Array, field_name: String, floor: FloorLayer) -> void:
+	if not (raw is Array):
+		if raw != null:
+			warnings.append("floor_layer.%s должен быть массивом — пропущен." % field_name)
+		return
+	for entry in raw:
+		if not (entry is Array) or (entry as Array).size() < 2:
+			warnings.append("floor_layer.%s: запись не [gx, gy] — пропущена." % field_name)
+			continue
+		var raw_x: Variant = entry[0]
+		var raw_y: Variant = entry[1]
+		if not (typeof(raw_x) == TYPE_INT or typeof(raw_x) == TYPE_FLOAT) or not (typeof(raw_y) == TYPE_INT or typeof(raw_y) == TYPE_FLOAT):
+			warnings.append("floor_layer.%s: неверные координаты — запись пропущена." % field_name)
+			continue
+		var cell: Vector2i = Vector2i(int(round(float(raw_x))), int(round(float(raw_y))))
+		if not floor.in_grid(cell):
+			warnings.append("floor_layer.%s: клетка (%d, %d) вне комнаты — пропущена." % [field_name, cell.x, cell.y])
+			continue
+		target[cell] = true
+
+
+func clone() -> FloorLayer:
+	var copy: FloorLayer = FloorLayer.new()
+	copy.tile_size = tile_size
+	copy.theme_id = theme_id
+	copy.base_floor_y = base_floor_y
+	copy.enabled_base_floor = enabled_base_floor
+	copy.grid_width = grid_width
+	copy.grid_height = grid_height
+	copy._initialized = _initialized
+	for cell in cells.keys():
+		copy.cells[cell] = true
+	for cell in holes.keys():
+		copy.holes[cell] = true
+	for platform in one_way_platforms:
+		copy.one_way_platforms.append((platform as Dictionary).duplicate(true))
+	return copy

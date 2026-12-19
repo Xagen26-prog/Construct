@@ -49,6 +49,10 @@ func setup(p_controller: EditorController) -> void:
 		controller.room_replaced.connect(_on_selection_changed)
 	if not controller.enemy_presets_changed.is_connected(_on_selection_changed):
 		controller.enemy_presets_changed.connect(_on_selection_changed)
+	if not controller.history_changed.is_connected(_on_selection_changed):
+		controller.history_changed.connect(_on_selection_changed)
+	if not controller.grid_changed.is_connected(_on_grid_changed):
+		controller.grid_changed.connect(_on_grid_changed)
 	_rebuild()
 
 
@@ -79,6 +83,10 @@ func _on_selection_changed() -> void:
 	call_deferred("_rebuild_deferred")
 
 
+func _on_grid_changed(_enabled: bool) -> void:
+	_on_selection_changed()
+
+
 func _rebuild_deferred() -> void:
 	_rebuild_queued = false
 	_rebuild()
@@ -103,6 +111,8 @@ func _rebuild() -> void:
 	if controller == null:
 		_content.add_child(UiKit.label("Нет контроллера.", 14, GamePalette.TEXT_MUTED, true))
 		return
+	_build_floor_section()
+	_content.add_child(UiKit.separator())
 	var entry: Variant = controller.get_selected_entry()
 	if entry == null or controller.selected_cell == null:
 		var hint: Label = UiKit.label("Выберите деталь инструментом «Выделение» в верхней панели, чтобы изменить её свойства.", 14, GamePalette.TEXT_MUTED, true)
@@ -138,6 +148,121 @@ func _rebuild() -> void:
 	for schema in props:
 		if schema is Dictionary:
 			_build_prop_row(schema, values.get(str(schema.get("key", "")), schema.get("default")))
+
+
+# ---------------------------------------------------------------------------
+# Настройки пола (Mario Maker): тема, базовый пол, сброс, сетка
+# ---------------------------------------------------------------------------
+
+func _build_floor_section() -> void:
+	if controller == null or controller.room == null or controller.room.floor_layer == null:
+		return
+	var floor: FloorLayer = controller.room.floor_layer
+	_content.add_child(UiKit.label("ПОЛ", 13, GamePalette.TEXT_MUTED, true))
+	# Тема пола.
+	_content.add_child(UiKit.label("Тема пола", 13, GamePalette.TEXT_MUTED, true))
+	var theme_option: OptionButton = OptionButton.new()
+	theme_option.custom_minimum_size = Vector2(0.0, 48.0)
+	theme_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	theme_option.focus_mode = Control.FOCUS_NONE
+	var selected_theme: int = 0
+	for index in range(FloorLayer.THEME_ORDER.size()):
+		var theme_id: String = str(FloorLayer.THEME_ORDER[index])
+		theme_option.add_item(str(FloorLayer.THEME_TITLES.get(theme_id, theme_id)))
+		if theme_id == floor.theme_id:
+			selected_theme = index
+	if theme_option.item_count > 0:
+		theme_option.select(selected_theme)
+	theme_option.item_selected.connect(_on_floor_theme_selected)
+	_content.add_child(theme_option)
+	# Базовый пол: строка и включение.
+	var base_check: CheckButton = CheckButton.new()
+	base_check.text = "Базовый пол включён"
+	base_check.button_pressed = floor.enabled_base_floor
+	base_check.custom_minimum_size = Vector2(0.0, 44.0)
+	base_check.focus_mode = Control.FOCUS_NONE
+	base_check.toggled.connect(_on_floor_base_enabled_toggled)
+	_content.add_child(base_check)
+	_content.add_child(UiKit.label("Строка базового пола (Y): %d" % floor.base_floor_y, 13, GamePalette.TEXT_MUTED, true))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.add_child(row)
+	var minus_button: Button = UiKit.button("−", false, 44, 44)
+	minus_button.add_theme_font_size_override("font_size", 22)
+	minus_button.pressed.connect(_on_floor_base_step.bind(-1))
+	row.add_child(minus_button)
+	var slider: HSlider = HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = float(maxi(floor.grid_height - 1, 0))
+	slider.step = 1.0
+	slider.value = float(floor.base_floor_y)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size = Vector2(70.0, 44.0)
+	slider.focus_mode = Control.FOCUS_NONE
+	row.add_child(slider)
+	var value_label: Label = UiKit.label(str(floor.base_floor_y), 15, GamePalette.TEXT)
+	value_label.custom_minimum_size = Vector2(30.0, 0.0)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value_label)
+	var plus_button: Button = UiKit.button("+", false, 44, 44)
+	plus_button.add_theme_font_size_override("font_size", 22)
+	plus_button.pressed.connect(_on_floor_base_step.bind(1))
+	row.add_child(plus_button)
+	slider.value_changed.connect(_on_floor_base_slider_value.bind(value_label))
+	slider.drag_ended.connect(_on_floor_base_slider_drag_ended.bind(slider))
+	# Сброс до ровной линии.
+	var reset_button: Button = UiKit.button("Сбросить пол до ровной линии", false, 48)
+	reset_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_button.pressed.connect(_on_floor_reset_pressed)
+	_content.add_child(reset_button)
+	# Показ сетки.
+	var grid_check: CheckButton = CheckButton.new()
+	grid_check.text = "Показывать сетку"
+	grid_check.button_pressed = controller.show_grid
+	grid_check.custom_minimum_size = Vector2(0.0, 44.0)
+	grid_check.focus_mode = Control.FOCUS_NONE
+	grid_check.toggled.connect(_on_show_grid_toggled)
+	_content.add_child(grid_check)
+
+
+func _on_floor_theme_selected(index: int) -> void:
+	if controller == null or index < 0 or index >= FloorLayer.THEME_ORDER.size():
+		return
+	controller.set_floor_theme(str(FloorLayer.THEME_ORDER[index]))
+
+
+func _on_floor_base_enabled_toggled(enabled: bool) -> void:
+	if controller != null:
+		controller.set_base_floor_enabled(enabled)
+
+
+func _on_floor_base_step(direction: int) -> void:
+	if controller == null or controller.room == null or controller.room.floor_layer == null:
+		return
+	controller.set_base_floor_y(controller.room.floor_layer.base_floor_y + direction)
+
+
+func _on_floor_base_slider_value(raw_value: float, value_label: Label) -> void:
+	## Во время перетаскивания меняем только подпись, команда — в конце жеста.
+	if value_label != null and is_instance_valid(value_label):
+		value_label.text = str(int(round(raw_value)))
+
+
+func _on_floor_base_slider_drag_ended(_changed: bool, slider: HSlider) -> void:
+	if controller == null or slider == null:
+		return
+	controller.set_base_floor_y(int(round(slider.value)))
+
+
+func _on_floor_reset_pressed() -> void:
+	if controller != null:
+		controller.reset_flat_floor()
+
+
+func _on_show_grid_toggled(enabled: bool) -> void:
+	if controller != null:
+		controller.set_show_grid(enabled)
 
 
 func _build_accent_row(cell: Vector2i) -> void:

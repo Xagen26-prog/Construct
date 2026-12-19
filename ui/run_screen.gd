@@ -30,6 +30,7 @@ var _single_source: RoomData = null
 
 var _runtime: RoomRuntime
 var _terrain_layer: TerrainLayer
+var _floor_layer: FloorLayerNode
 var _actors: Node2D
 var _fx: FxPool
 var _player: Player
@@ -90,6 +91,9 @@ func _ready() -> void:
 	_terrain_layer = TerrainLayer.new()
 	_terrain_layer.name = "TerrainLayer"
 	add_child(_terrain_layer)
+	_floor_layer = FloorLayerNode.new()
+	_floor_layer.name = "FloorLayer"
+	add_child(_floor_layer)
 
 	_runtime = RoomRuntime.new()
 	_runtime.name = "Runtime"
@@ -329,6 +333,8 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 	_scan_room_fx()
 	if _terrain_layer != null:
 		_terrain_layer.set_room(_room)
+	if _floor_layer != null:
+		_floor_layer.set_floor(_room.floor_layer if _room != null else null)
 	if _room == null:
 		_runtime.clear()
 		return
@@ -962,7 +968,7 @@ func _update_view(snap: bool, delta: float = 0.0) -> void:
 	var changed: bool = not render_origin.is_equal_approx(_applied_view_origin) or not _view_ready
 	_applied_view_origin = render_origin
 	_view_ready = true
-	for layer_node in [_terrain_layer, _runtime, _actors, _fx]:
+	for layer_node in [_terrain_layer, _floor_layer, _runtime, _actors, _fx]:
 		if layer_node != null:
 			var node_2d: Node2D = layer_node
 			node_2d.position = render_origin

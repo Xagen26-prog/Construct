@@ -102,6 +102,11 @@ static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> 
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0.65, 0.78, 0.96, 0.35), false, maxf(2.0 / maxf(zoom, 0.05), 1.0))
 
 
+static func draw_floor(canvas: CanvasItem, floor: FloorLayer) -> void:
+	## Пол в стиле Mario Maker с автотайлингом кромок и односторонними настилами.
+	FloorRenderer.draw(canvas, floor)
+
+
 static func draw_terrain(canvas: CanvasItem, room: RoomData) -> void:
 	var colors: Dictionary = background_colors()
 	for row in room.get_ordered_entries(GameConfig.LAYER_TERRAIN):
