@@ -23,6 +23,7 @@ const ATLAS_CELLS: Dictionary = {
 
 static var _tile_atlas: Texture2D = null
 static var _tile_atlas_checked: bool = false
+static var _terrain_texture_cache: Dictionary = {}
 
 
 static func _get_tile_atlas() -> Texture2D:
@@ -102,6 +103,17 @@ static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> 
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0.65, 0.78, 0.96, 0.35), false, maxf(2.0 / maxf(zoom, 0.05), 1.0))
 
 
+static func _terrain_texture(path: String) -> Texture2D:
+	var clean: String = path.strip_edges()
+	if clean == "":
+		return null
+	if _terrain_texture_cache.has(clean):
+		return _terrain_texture_cache[clean]
+	var tex: Texture2D = SpriteLoader.load_texture(clean)
+	_terrain_texture_cache[clean] = tex
+	return tex
+
+
 static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 	if room == null or room.terrain_polygons.is_empty():
 		return
@@ -118,7 +130,7 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 		var tint: Color = Color(tint_str) if tint_str.begins_with("#") else Color.WHITE
 		fill_color = fill_color * tint
 		var fill_tex_path: String = str(poly.get("fill_texture_path", ""))
-		var fill_tex: Texture2D = SpriteLoader.load_texture(fill_tex_path)
+		var fill_tex: Texture2D = _terrain_texture(fill_tex_path)
 		if fill_tex != null:
 			var fill_scale: float = float(poly.get("fill_scale", 1.0))
 			var tex_size: Vector2 = fill_tex.get_size()

@@ -48,6 +48,7 @@ var _last_paint_cell: Vector2i = INVALID_CELL
 var _hover_floor_cell: Vector2i = INVALID_CELL
 var _last_floor_cell: Vector2i = INVALID_CELL
 var _hover_world: Vector2 = Vector2.ZERO
+var _terrain_texture_cache: Dictionary = {}
 var _drag_piece_index: int = -1
 var _last_piece_center: Vector2 = Vector2.ZERO
 ## Точки ломаной для обрезки пола по линии (мировые пиксели).
@@ -353,7 +354,7 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 			var tint: Color = Color(tint_str) if tint_str.begins_with("#") else Color.WHITE
 			fill_color = fill_color * tint
 			var fill_tex_path: String = str(poly.get("fill_texture_path", ""))
-			var fill_tex: Texture2D = SpriteLoader.load_texture(fill_tex_path)
+			var fill_tex: Texture2D = _terrain_texture(fill_tex_path)
 			if fill_tex != null:
 				var fill_scale: float = float(poly.get("fill_scale", 1.0))
 				var tex_size: Vector2 = fill_tex.get_size()
@@ -719,6 +720,17 @@ func _set_hover_from_local(local_pos: Vector2) -> void:
 		_hover_floor_cell = floor_cell
 		hover_changed.emit(cell)
 		_queue_redraw_all()
+
+
+func _terrain_texture(path: String) -> Texture2D:
+	var clean: String = path.strip_edges()
+	if clean == "":
+		return null
+	if _terrain_texture_cache.has(clean):
+		return _terrain_texture_cache[clean]
+	var tex: Texture2D = SpriteLoader.load_texture(clean)
+	_terrain_texture_cache[clean] = tex
+	return tex
 
 
 func _terrain_polygon_at(world: Vector2) -> int:
