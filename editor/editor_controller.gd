@@ -641,6 +641,55 @@ func reset_flat_floor() -> bool:
 	return _commit_floor_change(before, "Сброс пола")
 
 
+func list_floor_looks() -> Array:
+	## Все варианты пола: встроенные темы и пользовательские темы пола.
+	return FloorThemes.list_all()
+
+
+func set_floor_look(floor_id: String) -> bool:
+	## Выбирает пол отдельно от темы ("" — как у темы).
+	if room == null or room.floor_layer == null:
+		return false
+	var before: FloorLayer = room.floor_layer.clone()
+	if not room.floor_layer.set_floor_id(floor_id):
+		return false
+	return _commit_floor_change(before, "Стиль пола")
+
+
+func save_floor_theme(title: String, floor_source: String, edge_source: String) -> Dictionary:
+	## Сохраняет загруженные спрайт пола и кромку в тему и выбирает её для пола.
+	if room == null or room.floor_layer == null:
+		return {"ok": false, "id": "", "look": {}, "error": "Нет комнаты."}
+	var result: Dictionary = FloorThemes.save_theme(title, room.floor_layer.theme_id, floor_source, edge_source)
+	if not bool(result.get("ok", false)):
+		return result
+	var new_id: String = str(result.get("id", ""))
+	var before: FloorLayer = room.floor_layer.clone()
+	room.floor_layer.set_floor_id(new_id)
+	_commit_floor_change(before, "Тема пола: %s" % title.strip_edges())
+	status_message.emit("Тема пола сохранена: %s" % title.strip_edges())
+	data_changed.emit()
+	selection_changed.emit()
+	return result
+
+
+func delete_floor_theme(floor_id: String) -> Dictionary:
+	## Удаляет пользовательскую тему пола; комнаты с ней возвращаются к теме.
+	if room == null or room.floor_layer == null:
+		return {"ok": false, "error": "Нет комнаты."}
+	var result: Dictionary = FloorThemes.delete_user(floor_id)
+	if not bool(result.get("ok", false)):
+		return result
+	if room.floor_layer.floor_id == floor_id:
+		var before: FloorLayer = room.floor_layer.clone()
+		room.floor_layer.floor_id = ""
+		_commit_floor_change(before, "Удаление темы пола")
+	status_message.emit("Тема пола удалена: %s" % floor_id)
+	data_changed.emit()
+	selection_changed.emit()
+	return result
+
+
 # ---------------------------------------------------------------------------
 # Кисть, ластик, заливка
 # ---------------------------------------------------------------------------

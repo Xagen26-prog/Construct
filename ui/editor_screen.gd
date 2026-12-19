@@ -881,7 +881,10 @@ func _refresh_info() -> void:
 	var room: RoomData = controller.room
 	parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
 	if controller.is_floor_tool() and room.floor_layer != null:
-		parts.append("пол: %s" % str(FloorLayer.THEME_TITLES.get(room.floor_layer.theme_id, room.floor_layer.theme_id)))
+		var floor_look_title: String = str(FloorLayer.THEME_TITLES.get(room.floor_layer.theme_id, room.floor_layer.theme_id))
+		if room.floor_layer.floor_id != "":
+			floor_look_title = FloorThemes.look_title(room.floor_layer.floor_id)
+		parts.append("пол: %s" % floor_look_title)
 	if controller.active_item_id == "walker":
 		parts.append("пресет: %s" % controller.active_enemy_preset_name())
 	parts.append(Registry.title_of(controller.active_item_id))

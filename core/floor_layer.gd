@@ -15,6 +15,9 @@ const THEME_TITLES: Dictionary = {"earth": "Земля", "dungeon": "Подзе�
 
 var tile_size: int = DEFAULT_TILE_SIZE
 var theme_id: String = "earth"
+## Стиль пола отдельно от темы: "" — как у темы, иначе id темы пола
+## (встроенная earth/dungeon/castle или сохранённая пользователем).
+var floor_id: String = ""
 var base_floor_y: int = 0
 var enabled_base_floor: bool = false
 var grid_width: int = 1
@@ -176,6 +179,26 @@ func set_theme(new_theme_id: String) -> bool:
 	return true
 
 
+static func is_known_floor_id(id: String) -> bool:
+	## Встроенная тема или сохранённая пользователем тема пола.
+	if is_valid_theme(id):
+		return true
+	if id == "":
+		return false
+	return FileAccess.file_exists("user://floor_themes/%s.json" % id)
+
+
+func set_floor_id(new_floor_id: String) -> bool:
+	## Выбор пола отдельно от темы. Пустой id — брать пол из темы.
+	var clean: String = new_floor_id.strip_edges()
+	if clean == floor_id:
+		return false
+	if clean != "" and not is_known_floor_id(clean):
+		return false
+	floor_id = clean
+	return true
+
+
 func set_base_floor_y(y: int) -> bool:
 	var clamped: int = clampi(y, 0, grid_height - 1)
 	if clamped == base_floor_y:
@@ -306,6 +329,7 @@ func to_dict() -> Dictionary:
 	return {
 		"tile_size": tile_size,
 		"theme_id": theme_id,
+		"floor_id": floor_id,
 		"base_floor_y": base_floor_y,
 		"enabled_base_floor": enabled_base_floor,
 		"cells": cells_out,
@@ -334,6 +358,11 @@ static func parse_dict(raw: Variant, pixel_width: int, pixel_height: int) -> Dic
 		warnings.append("floor_layer.theme_id «%s» неизвестен — взята тема earth." % raw_theme)
 		raw_theme = "earth"
 	floor.theme_id = raw_theme
+	var raw_floor_id: String = str(data.get("floor_id", "")).strip_edges()
+	if raw_floor_id != "" and not is_known_floor_id(raw_floor_id):
+		warnings.append("floor_layer.floor_id «%s» неизвестен — используется тема." % raw_floor_id)
+		raw_floor_id = ""
+	floor.floor_id = raw_floor_id
 	floor.enabled_base_floor = bool(data.get("enabled_base_floor", false))
 	floor._initialized = true
 	floor.configure(pixel_width, pixel_height)
@@ -397,6 +426,7 @@ func clone() -> FloorLayer:
 	var copy: FloorLayer = FloorLayer.new()
 	copy.tile_size = tile_size
 	copy.theme_id = theme_id
+	copy.floor_id = floor_id
 	copy.base_floor_y = base_floor_y
 	copy.enabled_base_floor = enabled_base_floor
 	copy.grid_width = grid_width

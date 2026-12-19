@@ -26,6 +26,14 @@ var _kit_preview_row: HBoxContainer = null
 var _kit_file_dialog: FileDialog = null
 var _kit_selected_slot: String = "bodies"
 var _generate_message: Label = null
+var _floor_file_dialog: FileDialog = null
+var _floor_file_kind: String = "floor"
+var _floor_floor_source: String = ""
+var _floor_edge_source: String = ""
+var _floor_title_edit: LineEdit = null
+var _floor_sprites_message: Label = null
+var _floor_floor_preview: TextureRect = null
+var _floor_edge_preview: TextureRect = null
 
 
 func _ready() -> void:
@@ -106,6 +114,10 @@ func _rebuild() -> void:
 	_drag_key = ""
 	_sprite_preview = null
 	_sprite_path_label = null
+	_floor_title_edit = null
+	_floor_sprites_message = null
+	_floor_floor_preview = null
+	_floor_edge_preview = null
 	if _scroll != null:
 		_scroll.scroll_vertical = 0
 	if controller == null:
@@ -175,6 +187,83 @@ func _build_floor_section() -> void:
 		theme_option.select(selected_theme)
 	theme_option.item_selected.connect(_on_floor_theme_selected)
 	_content.add_child(theme_option)
+	# Выбор пола отдельно от темы: можно добавить разные полы.
+	_content.add_child(UiKit.label("Пол (отдельно от темы)", 13, GamePalette.TEXT_MUTED, true))
+	var look_option: OptionButton = OptionButton.new()
+	look_option.custom_minimum_size = Vector2(0.0, 48.0)
+	look_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	look_option.focus_mode = Control.FOCUS_NONE
+	var look_ids: Array = [""]
+	look_option.add_item("Как у темы")
+	for entry in controller.list_floor_looks():
+		if not (entry is Dictionary):
+			continue
+		var entry_id: String = str(entry.get("id", ""))
+		if entry_id == "":
+			continue
+		look_option.add_item(str(entry.get("title", entry_id)))
+		look_ids.append(entry_id)
+	var selected_look: int = look_ids.find(floor.floor_id)
+	if selected_look < 0:
+		selected_look = 0
+	if look_option.item_count > 0:
+		look_option.select(selected_look)
+	look_option.item_selected.connect(_on_floor_look_selected.bind(look_ids))
+	_content.add_child(look_option)
+	if floor.floor_id != "" and not FloorThemes.is_builtin(floor.floor_id):
+		var delete_theme_button: Button = UiKit.button("Удалить тему пола", false, 44)
+		delete_theme_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		delete_theme_button.add_theme_font_size_override("font_size", 13)
+		delete_theme_button.pressed.connect(_on_floor_delete_theme_pressed)
+		_content.add_child(delete_theme_button)
+	# Свои спрайты пола и кромки -> тема пола.
+	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
+	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)
+	floor_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(floor_hint)
+	_floor_title_edit = LineEdit.new()
+	_floor_title_edit.placeholder_text = "Название темы пола"
+	_floor_title_edit.text = str(FloorLayer.THEME_TITLES.get(floor.theme_id, floor.theme_id))
+	_floor_title_edit.max_length = 64
+	UiKit.input_height(_floor_title_edit, 44)
+	UiKit.fill_width(_floor_title_edit)
+	_content.add_child(_floor_title_edit)
+	var floor_row: HBoxContainer = HBoxContainer.new()
+	floor_row.add_theme_constant_override("separation", 6)
+	_content.add_child(floor_row)
+	_floor_floor_preview = TextureRect.new()
+	_floor_floor_preview.custom_minimum_size = Vector2(48.0, 48.0)
+	_floor_floor_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_floor_floor_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	floor_row.add_child(_floor_floor_preview)
+	var floor_pick_button: Button = UiKit.button("Спрайт пола…", false, 44)
+	floor_pick_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	floor_pick_button.add_theme_font_size_override("font_size", 13)
+	floor_pick_button.pressed.connect(_open_floor_file_dialog.bind("floor"))
+	floor_row.add_child(floor_pick_button)
+	var edge_row: HBoxContainer = HBoxContainer.new()
+	edge_row.add_theme_constant_override("separation", 6)
+	_content.add_child(edge_row)
+	_floor_edge_preview = TextureRect.new()
+	_floor_edge_preview.custom_minimum_size = Vector2(48.0, 48.0)
+	_floor_edge_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_floor_edge_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	edge_row.add_child(_floor_edge_preview)
+	var edge_pick_button: Button = UiKit.button("Кромка…", false, 44)
+	edge_pick_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edge_pick_button.add_theme_font_size_override("font_size", 13)
+	edge_pick_button.pressed.connect(_open_floor_file_dialog.bind("edge"))
+	edge_row.add_child(edge_pick_button)
+	var save_theme_button: Button = UiKit.button("Сохранить в тему пола", true, 48)
+	save_theme_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_theme_button.add_theme_font_size_override("font_size", 13)
+	save_theme_button.pressed.connect(_on_floor_save_theme_pressed)
+	_content.add_child(save_theme_button)
+	_floor_sprites_message = UiKit.label("", 12, GamePalette.DANGER, true)
+	_floor_sprites_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_floor_sprites_message.visible = false
+	_content.add_child(_floor_sprites_message)
+	_update_floor_source_previews()
 	# Базовый пол: строка и включение.
 	var base_check: CheckButton = CheckButton.new()
 	base_check.text = "Базовый пол включён"
@@ -230,6 +319,86 @@ func _on_floor_theme_selected(index: int) -> void:
 	if controller == null or index < 0 or index >= FloorLayer.THEME_ORDER.size():
 		return
 	controller.set_floor_theme(str(FloorLayer.THEME_ORDER[index]))
+
+
+func _on_floor_look_selected(index: int, look_ids: Array) -> void:
+	if controller == null or index < 0 or index >= look_ids.size():
+		return
+	controller.set_floor_look(str(look_ids[index]))
+
+
+func _open_floor_file_dialog(kind: String) -> void:
+	if controller == null:
+		return
+	_floor_file_kind = kind
+	if _floor_file_dialog == null:
+		_floor_file_dialog = FileDialog.new()
+		_floor_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_floor_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_floor_file_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
+		_floor_file_dialog.use_native_dialog = false
+		_floor_file_dialog.file_selected.connect(_on_floor_file_selected)
+		add_child(_floor_file_dialog)
+	if kind == "edge":
+		_floor_file_dialog.title = "Спрайт кромки — 48×16 px"
+	else:
+		_floor_file_dialog.title = "Спрайт пола — 48×48 px"
+	_floor_file_dialog.current_dir = "user://"
+	_floor_file_dialog.popup_centered_ratio(0.7)
+
+
+func _on_floor_file_selected(path: String) -> void:
+	var clean: String = path.strip_edges()
+	if clean == "":
+		return
+	var check: Dictionary = FloorThemes.validate_sprite(clean, _floor_file_kind)
+	if not bool(check.get("ok", false)):
+		_set_floor_sprites_message(str(check.get("error", "Неверный размер спрайта.")))
+		return
+	if _floor_file_kind == "edge":
+		_floor_edge_source = clean
+	else:
+		_floor_floor_source = clean
+	_set_floor_sprites_message("")
+	_update_floor_source_previews()
+
+
+func _update_floor_source_previews() -> void:
+	if _floor_floor_preview != null and is_instance_valid(_floor_floor_preview):
+		_floor_floor_preview.texture = SpriteLoader.load_texture(_floor_floor_source)
+	if _floor_edge_preview != null and is_instance_valid(_floor_edge_preview):
+		_floor_edge_preview.texture = SpriteLoader.load_texture(_floor_edge_source)
+
+
+func _set_floor_sprites_message(text: String) -> void:
+	if _floor_sprites_message != null and is_instance_valid(_floor_sprites_message):
+		_floor_sprites_message.text = text
+		_floor_sprites_message.visible = text != ""
+
+
+func _on_floor_save_theme_pressed() -> void:
+	if controller == null:
+		return
+	var title: String = _floor_title_edit.text if _floor_title_edit != null and is_instance_valid(_floor_title_edit) else ""
+	var result: Dictionary = controller.save_floor_theme(title, _floor_floor_source, _floor_edge_source)
+	if not bool(result.get("ok", false)):
+		_set_floor_sprites_message(str(result.get("error", "Не удалось сохранить тему пола.")))
+		return
+	_set_floor_sprites_message("")
+	_floor_floor_source = ""
+	_floor_edge_source = ""
+	_on_selection_changed()
+
+
+func _on_floor_delete_theme_pressed() -> void:
+	if controller == null or controller.room == null or controller.room.floor_layer == null:
+		return
+	var result: Dictionary = controller.delete_floor_theme(controller.room.floor_layer.floor_id)
+	if not bool(result.get("ok", false)):
+		_set_floor_sprites_message(str(result.get("error", "Не удалось удалить тему пола.")))
+		return
+	_set_floor_sprites_message("")
+	_on_selection_changed()
 
 
 func _on_floor_base_enabled_toggled(enabled: bool) -> void:
