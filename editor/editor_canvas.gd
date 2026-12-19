@@ -368,7 +368,7 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 				canvas.draw_colored_polygon(pts, fill_color)
 			# Кромка: рёбра, где внешняя нормаль.y < threshold.
 			var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
-			var edge_color: Color = Color(0.9, 0.85, 0.7, 0.95)
+			var edge_color: Color = Color(0.12, 0.08, 0.05, 1.0)
 			for i in range(pts.size()):
 				var a: Vector2 = pts[i]
 				var b: Vector2 = pts[(i + 1) % pts.size()]

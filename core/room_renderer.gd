@@ -144,7 +144,7 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 			canvas.draw_colored_polygon(pts, fill_color)
 		# Кромка.
 		var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
-		var edge_color: Color = Color(0.9, 0.85, 0.7, 0.95)
+		var edge_color: Color = Color(0.12, 0.08, 0.05, 1.0)
 		var edge_thickness: float = float(poly.get("edge_thickness", 4.0))
 		for i in range(pts.size()):
 			var a: Vector2 = pts[i]
