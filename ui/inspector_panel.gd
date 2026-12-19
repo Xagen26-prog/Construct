@@ -27,7 +27,6 @@ var _kit_file_dialog: FileDialog = null
 var _kit_selected_slot: String = "bodies"
 var _generate_message: Label = null
 var _floor_file_dialog: FileDialog = null
-var _texture_brush_file_dialog: FileDialog = null
 var _floor_file_kind: String = "floor"
 var _floor_floor_source: String = ""
 var _floor_edge_source: String = ""
@@ -161,9 +160,6 @@ func _rebuild() -> void:
 		return
 	if _build_floor_section():
 		_content.add_child(UiKit.separator())
-	if controller.tool == "texture_brush":
-		_build_texture_brush_controls()
-		return
 	var entry: Variant = controller.get_selected_entry()
 	if entry == null or controller.selected_cell == null:
 		var hint: Label = UiKit.label("Выберите деталь инструментом «Выделение» в верхней панели, чтобы изменить её свойства.", 14, GamePalette.TEXT_MUTED, true)
@@ -1496,114 +1492,3 @@ func _apply_json_text(text: String, key: String, type_name: String, edit: LineEd
 			edit.text = JSON.stringify(_current_json_value(key, type_name, is_preset))
 		return
 	_apply_value(key, parsed, is_preset)
-
-func _build_texture_brush_controls() -> void:
-	if controller == null or controller.room == null:
-		return
-	_content.add_child(UiKit.label("Свободная кисть текстурой", 14, GamePalette.TEXT, true))
-	var layer_row: HBoxContainer = HBoxContainer.new()
-	layer_row.add_theme_constant_override("separation", 6)
-	_content.add_child(layer_row)
-	layer_row.add_child(UiKit.label("Слой:", 12, GamePalette.TEXT_MUTED, true))
-	var layer_opt: OptionButton = OptionButton.new()
-	layer_opt.add_item("Тело", 0)
-	layer_opt.add_item("Кромка", 1)
-	layer_opt.selected = 0 if controller.texture_brush_layer == "fill" else 1
-	layer_opt.item_selected.connect(func(idx: int) -> void:
-		controller.texture_brush_layer = "fill" if idx == 0 else "edge"
-	)
-	layer_row.add_child(layer_opt)
-
-	var size_label: Label = UiKit.label("Размер: %.1f" % controller.texture_brush_size, 12, GamePalette.TEXT_MUTED, true)
-	_content.add_child(size_label)
-	var size_slider: HSlider = HSlider.new()
-	size_slider.min_value = 8.0
-	size_slider.max_value = 128.0
-	size_slider.step = 4.0
-	size_slider.value = controller.texture_brush_size
-	size_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	size_slider.value_changed.connect(func(v: float) -> void:
-		size_label.text = "Размер: %.1f" % v
-		controller.texture_brush_size = v
-	)
-	_content.add_child(size_slider)
-
-	var step_label: Label = UiKit.label("Шаг: %.1f" % controller.texture_brush_step, 12, GamePalette.TEXT_MUTED, true)
-	_content.add_child(step_label)
-	var step_slider: HSlider = HSlider.new()
-	step_slider.min_value = 4.0
-	step_slider.max_value = 64.0
-	step_slider.step = 2.0
-	step_slider.value = controller.texture_brush_step
-	step_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	step_slider.value_changed.connect(func(v: float) -> void:
-		step_label.text = "Шаг: %.1f" % v
-		controller.texture_brush_step = v
-	)
-	_content.add_child(step_slider)
-
-	var angle_label: Label = UiKit.label("Угол: %.1f" % controller.texture_brush_angle, 12, GamePalette.TEXT_MUTED, true)
-	_content.add_child(angle_label)
-	var angle_slider: HSlider = HSlider.new()
-	angle_slider.min_value = 0.0
-	angle_slider.max_value = 360.0
-	angle_slider.step = 1.0
-	angle_slider.value = rad_to_deg(controller.texture_brush_angle)
-	angle_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	angle_slider.value_changed.connect(func(v: float) -> void:
-		angle_label.text = "Угол: %.1f" % v
-		controller.texture_brush_angle = deg_to_rad(v)
-	)
-	_content.add_child(angle_slider)
-
-	var rot_check: CheckButton = CheckButton.new()
-	rot_check.text = "Случайный поворот"
-	rot_check.button_pressed = controller.texture_brush_random_rotate
-	rot_check.toggled.connect(func(v: bool) -> void: controller.texture_brush_random_rotate = v)
-	_content.add_child(rot_check)
-
-	var flip_check: CheckButton = CheckButton.new()
-	flip_check.text = "Случайный флип"
-	flip_check.button_pressed = controller.texture_brush_random_flip
-	flip_check.toggled.connect(func(v: bool) -> void: controller.texture_brush_random_flip = v)
-	_content.add_child(flip_check)
-
-	var tex_row: HBoxContainer = HBoxContainer.new()
-	tex_row.add_theme_constant_override("separation", 6)
-	_content.add_child(tex_row)
-	var preview: TextureRect = TextureRect.new()
-	preview.custom_minimum_size = Vector2(40.0, 40.0)
-	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	preview.texture = SpriteLoader.load_texture(controller.texture_brush_path)
-	tex_row.add_child(preview)
-	var path_edit: LineEdit = LineEdit.new()
-	path_edit.text = controller.texture_brush_path
-	path_edit.placeholder_text = "Путь к текстуре штампа"
-	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UiKit.input_height(path_edit, 36)
-	path_edit.text_changed.connect(func(v: String) -> void:
-		controller.texture_brush_path = v.strip_edges()
-		preview.texture = SpriteLoader.load_texture(controller.texture_brush_path)
-	)
-	tex_row.add_child(path_edit)
-	var btn: Button = UiKit.button("…", false, 36, 36)
-	btn.pressed.connect(func() -> void:
-		if _texture_brush_file_dialog == null:
-			_texture_brush_file_dialog = FileDialog.new()
-			_texture_brush_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-			_texture_brush_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-			_texture_brush_file_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
-			_texture_brush_file_dialog.use_native_dialog = false
-			_texture_brush_file_dialog.file_selected.connect(func(p: String) -> void:
-				controller.texture_brush_path = p
-				path_edit.text = p
-				preview.texture = SpriteLoader.load_texture(p)
-			)
-			add_child(_texture_brush_file_dialog)
-		_texture_brush_file_dialog.current_dir = "user://"
-		_texture_brush_file_dialog.popup_centered_ratio(0.7)
-	)
-	tex_row.add_child(btn)
-
-	_content.add_child(UiKit.label("ЛКМ — рисовать, Shift+ЛКМ — стирать", 11, GamePalette.TEXT_MUTED, true))

@@ -45,7 +45,6 @@ var _drag_kind: String = ""
 var _drag_start_cell: Vector2i = INVALID_CELL
 var _drag_end_cell: Vector2i = INVALID_CELL
 var _last_paint_cell: Vector2i = INVALID_CELL
-var _last_brush_pos: Vector2 = Vector2.ZERO
 var _hover_floor_cell: Vector2i = INVALID_CELL
 var _last_floor_cell: Vector2i = INVALID_CELL
 var _hover_world: Vector2 = Vector2.ZERO
@@ -88,7 +87,6 @@ func _ensure_layers() -> void:
 	add_child(_base_layer)
 	_terrain_layer = TerrainLayer.new()
 	_terrain_layer.name = "TerrainLayer"
-	_terrain_layer.editor_mode = true
 	add_child(_terrain_layer)
 	_floor_layer = FloorLayerNode.new()
 	_floor_layer.name = "FloorLayer"
@@ -421,10 +419,6 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 			# Гарантированный сброс трансформации и repeat после полигона.
 			canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
-
-	# Штампы свободной текстурной кисти (поверх пола).
-	if room != null:
-		RoomRenderer.draw_texture_stamps(canvas, room)
 
 
 	if tool == "floor_carve" and _carve_active:
@@ -817,20 +811,6 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_pointer_down = false
 			_queue_redraw_all()
 			return
-		if controller.tool == "texture_brush":
-			if not controller.begin_texture_brush_stroke():
-				_pointer_down = false
-				return
-			var world: Vector2 = screen_to_world(local_pos)
-			if Input.is_key_pressed(KEY_SHIFT):
-				controller.texture_brush_erase_at(world)
-			else:
-				controller.texture_brush_paint_segment(world, world)
-			_last_brush_pos = world
-			_pointer_down = true
-			_drag_kind = "texture_brush"
-			_queue_redraw_all()
-			return
 		if controller.tool == "floor_piece":
 			# Клик по плите — выбрать и тащить; клик по пустому месту — поставить новую.
 			if not controller.begin_floor_stroke("floor_piece"):
@@ -918,15 +898,6 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
-	if _drag_kind == "texture_brush":
-		var world: Vector2 = screen_to_world(local_pos)
-		if Input.is_key_pressed(KEY_SHIFT):
-			controller.texture_brush_erase_at(world)
-		else:
-			controller.texture_brush_paint_segment(_last_brush_pos, world)
-		_last_brush_pos = world
-		_queue_redraw_all()
-		return
 	if _drag_kind == "floor_carve_freehand":
 		controller.carve_floor_at(screen_to_world(local_pos))
 		_queue_redraw_all()
@@ -1003,12 +974,6 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 		_last_floor_cell = INVALID_CELL
 		_drag_piece_index = -1
 		controller.end_floor_stroke()
-		_set_hover_from_local(local_pos)
-		_queue_redraw_all()
-		return
-	if _drag_kind == "texture_brush":
-		_drag_kind = ""
-		controller.end_texture_brush_stroke()
 		_set_hover_from_local(local_pos)
 		_queue_redraw_all()
 		return

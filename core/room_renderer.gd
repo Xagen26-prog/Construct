@@ -186,32 +186,6 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
-
-static func draw_texture_stamps(canvas: CanvasItem, room: RoomData) -> void:
-	if room == null or room.texture_stamps.is_empty():
-		return
-	for stamp in room.texture_stamps:
-		if not (stamp is Dictionary):
-			continue
-		var tex_path: String = str(stamp.get("texture_path", ""))
-		var tex: Texture2D = null
-		if tex_path.strip_edges() != "":
-			tex = _terrain_texture(tex_path)
-		if tex == null:
-			tex = SpriteLoader.fallback_checker()
-		var pos: Vector2 = Vector2(float(stamp.get("pos", [0.0, 0.0])[0]), float(stamp.get("pos", [0.0, 0.0])[1]))
-		var size: float = float(stamp.get("size", 32.0))
-		var angle: float = float(stamp.get("angle", 0.0))
-		var flip_x: bool = bool(stamp.get("flip_x", false))
-		var flip_y: bool = bool(stamp.get("flip_y", false))
-		var sx: float = -1.0 if flip_x else 1.0
-		var sy: float = -1.0 if flip_y else 1.0
-		canvas.draw_set_transform(pos, angle, Vector2(sx, sy))
-		var rect: Rect2 = Rect2(Vector2(-size * 0.5, -size * 0.5), Vector2(size, size))
-		canvas.draw_texture_rect(tex, rect, false, Color.WHITE)
-		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
 static func draw_floor(canvas: CanvasItem, floor: FloorLayer) -> void:
 	## Пол в стиле Mario Maker с автотайлингом кромок и односторонними настилами.
 	FloorRenderer.draw(canvas, floor)

@@ -26,7 +26,7 @@ signal enemy_presets_changed
 ## Переключение показа сетки в редакторе (верхняя панель и инспектор).
 signal grid_changed(enabled: bool)
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece", "texture_brush"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
 const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
@@ -44,17 +44,6 @@ var floor_bridge_style: String = "wood"
 ## Делать ли кромку на месте выреза инструментом «Обрезать пол».
 var floor_carve_make_edge: bool = true
 var floor_carve_radius: float = 0.6
-## Свободная текстурная кисть.
-var texture_brush_layer: String = "fill"
-var texture_brush_path: String = ""
-var texture_brush_size: float = 32.0
-var texture_brush_step: float = 16.0
-var texture_brush_random_rotate: bool = false
-var texture_brush_random_flip: bool = false
-var texture_brush_angle: float = 0.0
-var _texture_brush_seed: int = 1
-var _texture_brush_stroke_active: bool = false
-var _texture_brush_before: Array = []
 ## Пол для рисования кистью: "" — как общий пол комнаты, иначе отдельный пол.
 var floor_paint_id: String = ""
 ## Плита пола: размер (в клетках) и угол для новой плиты.
@@ -1425,87 +1414,3 @@ func _entries_equal(a: Variant, b: Variant) -> bool:
 	if not (a is Dictionary) or not (b is Dictionary):
 		return false
 	return str(a.get("id", "")) == str(b.get("id", "")) and a.get("props", {}) == b.get("props", {})
-
-func begin_texture_brush_stroke() -> bool:
-	if room == null:
-		return false
-	_texture_brush_stroke_active = true
-	_texture_brush_before = room.texture_stamps.duplicate(true)
-	return true
-
-
-func texture_brush_paint_segment(from: Vector2, to: Vector2) -> void:
-	if room == null:
-		return
-	var step: float = maxf(1.0, texture_brush_step)
-	var dist: float = from.distance_to(to)
-	if dist <= 0.001:
-		var rng0: RandomNumberGenerator = RandomNumberGenerator.new()
-		rng0.seed = _texture_brush_seed + room.texture_stamps.size()
-		var angle0: float = texture_brush_angle
-		if texture_brush_random_rotate:
-			angle0 += rng0.randf() * TAU
-		room.texture_stamps.append({
-			"layer": texture_brush_layer,
-			"texture_path": texture_brush_path,
-			"pos": [from.x, from.y],
-			"size": texture_brush_size,
-			"angle": angle0,
-			"flip_x": texture_brush_random_flip and rng0.randf() > 0.5,
-			"flip_y": texture_brush_random_flip and rng0.randf() > 0.5,
-		})
-		_texture_brush_seed += 1
-		data_changed.emit()
-		return
-	var dir: Vector2 = (to - from).normalized()
-	var count: int = int(ceil(dist / step))
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	for i in range(1, count + 1):
-		var t: float = minf(float(i) * step, dist)
-		var pos: Vector2 = from + dir * t
-		rng.seed = _texture_brush_seed + room.texture_stamps.size()
-		var angle: float = texture_brush_angle
-		if texture_brush_random_rotate:
-			angle += rng.randf() * TAU
-		room.texture_stamps.append({
-			"layer": texture_brush_layer,
-			"texture_path": texture_brush_path,
-			"pos": [pos.x, pos.y],
-			"size": texture_brush_size,
-			"angle": angle,
-			"flip_x": texture_brush_random_flip and rng.randf() > 0.5,
-			"flip_y": texture_brush_random_flip and rng.randf() > 0.5,
-		})
-		_texture_brush_seed += 1
-	data_changed.emit()
-
-
-func texture_brush_erase_at(world: Vector2) -> bool:
-	if room == null:
-		return false
-	var radius: float = maxf(4.0, texture_brush_size * 0.6)
-	var changed: bool = false
-	for i in range(room.texture_stamps.size() - 1, -1, -1):
-		var s: Dictionary = room.texture_stamps[i]
-		var pos: Vector2 = Vector2(float(s.get("pos", [0.0, 0.0])[0]), float(s.get("pos", [0.0, 0.0])[1]))
-		if pos.distance_to(world) <= radius:
-			room.texture_stamps.remove_at(i)
-			changed = true
-	if changed:
-		data_changed.emit()
-	return changed
-
-
-func end_texture_brush_stroke() -> void:
-	if not _texture_brush_stroke_active:
-		return
-	_texture_brush_stroke_active = false
-	if room == null:
-		return
-	var after: Array = room.texture_stamps.duplicate(true)
-	if after == _texture_brush_before:
-		return
-	var cmd := TextureBrushCommand.new(room, _texture_brush_before, after)
-	_undo_stack.append(cmd)
-	_redo_stack.clear()
-	_texture_brush_before = []

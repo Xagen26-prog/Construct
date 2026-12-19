@@ -19,7 +19,6 @@ const TOOL_TITLES: Dictionary = {
 	"floor_carve": "Обрезать пол",
 	"bridge": "Мост",
 	"floor_piece": "Плита пола",
-	"texture_brush": "Кисть текстурой",
 }
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
@@ -33,7 +32,6 @@ const TOOL_BUTTONS: Array = [
 	{"id": "floor_carve", "width": 112},
 	{"id": "bridge", "width": 86},
 	{"id": "floor_piece", "width": 104},
-	{"id": "texture_brush", "width": 118},
 ]
 
 var controller: EditorController
