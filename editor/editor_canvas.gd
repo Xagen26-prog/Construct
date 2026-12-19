@@ -352,7 +352,19 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 			var tint_str: String = str(poly.get("fill_tint", "#ffffff"))
 			var tint: Color = Color(tint_str) if tint_str.begins_with("#") else Color.WHITE
 			fill_color = fill_color * tint
-			canvas.draw_colored_polygon(pts, fill_color)
+			var fill_tex_path: String = str(poly.get("fill_texture_path", ""))
+			var fill_tex: Texture2D = SpriteLoader.load_texture(fill_tex_path)
+			if fill_tex != null:
+				var fill_scale: float = float(poly.get("fill_scale", 1.0))
+				var tex_size: Vector2 = fill_tex.get_size()
+				var colors: PackedColorArray = PackedColorArray()
+				var uvs: PackedVector2Array = PackedVector2Array()
+				for p in pts:
+					colors.append(tint)
+					uvs.append(Vector2(p.x / maxf(tex_size.x * fill_scale, 1.0), p.y / maxf(tex_size.y * fill_scale, 1.0)))
+				canvas.draw_polygon(pts, colors, uvs, fill_tex)
+			else:
+				canvas.draw_colored_polygon(pts, fill_color)
 			# Кромка: рёбра, где внешняя нормаль.y < threshold.
 			var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
 			var edge_color: Color = Color(0.9, 0.85, 0.7, 0.95)
@@ -362,7 +374,7 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 				var edge: Vector2 = b - a
 				var normal: Vector2 = Vector2(edge.y, -edge.x).normalized()
 				if normal.y < threshold:
-					canvas.draw_line(a, b, edge_color, 3.0 * px)
+					canvas.draw_line(a, b, edge_color, maxf(1.0, float(poly.get("edge_thickness", 4.0)) * px))
 
 	# Вершины выбранного полигона (правка).
 	if controller != null and controller.tool == "terrain_polygon" and not controller.terrain_polygon_drawing and controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():
@@ -711,6 +723,21 @@ func _set_hover_from_local(local_pos: Vector2) -> void:
 		_queue_redraw_all()
 
 
+func _terrain_polygon_at(world: Vector2) -> int:
+	if controller == null or controller.room == null:
+		return -1
+	for i in range(controller.room.terrain_polygons.size() - 1, -1, -1):
+		var poly: Dictionary = controller.room.terrain_polygons[i]
+		var pts: PackedVector2Array = PackedVector2Array()
+		for pt in poly.get("points", []):
+			pts.append(Vector2(float(pt[0]), float(pt[1])))
+		if pts.size() < 3:
+			continue
+		if Geometry2D.is_point_in_polygon(world, pts):
+			return i
+	return -1
+
+
 func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 	if button_index == MOUSE_BUTTON_MIDDLE or controller.tool == "hand":
 		if button_index == MOUSE_BUTTON_MIDDLE or button_index == MOUSE_BUTTON_LEFT:
@@ -792,6 +819,13 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 						_queue_redraw_all()
 						return
 			if not controller.terrain_polygon_drawing:
+				var hit_poly: int = _terrain_polygon_at(screen_to_world(local_pos))
+				if hit_poly >= 0:
+					controller.terrain_polygon_selected = hit_poly
+					controller.selection_changed.emit()
+					_pointer_down = false
+					_queue_redraw_all()
+					return
 				controller.terrain_polygon_drawing = true
 				controller.terrain_polygon_points = [screen_to_world(local_pos)]
 			else:
@@ -884,6 +918,14 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_drag_start_cell = cell
 			_drag_end_cell = cell
 		"picker":
+			var hit_poly_picker: int = _terrain_polygon_at(screen_to_world(local_pos))
+			if hit_poly_picker >= 0:
+				controller.terrain_polygon_selected = hit_poly_picker
+				controller.set_tool("terrain_polygon")
+				_pointer_down = false
+				_drag_kind = ""
+				_queue_redraw_all()
+				return
 			controller.pick_at(cell)
 			_pointer_down = false
 			_drag_kind = ""

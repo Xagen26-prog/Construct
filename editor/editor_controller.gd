@@ -866,7 +866,11 @@ func finish_terrain_cut() -> bool:
 	var polyline: PackedVector2Array = PackedVector2Array()
 	for p in terrain_cut_points:
 		polyline.append(p)
-	var cutter: PackedVector2Array = Geometry2D.offset_polyline(polyline, terrain_cut_width, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND)
+	var offset_result: Array = Geometry2D.offset_polyline(polyline, terrain_cut_width, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND)
+	if offset_result.is_empty():
+		cancel_terrain_cut()
+		return false
+	var cutter: PackedVector2Array = offset_result[0]
 	if cutter.size() < 3:
 		cancel_terrain_cut()
 		return false
