@@ -677,7 +677,7 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 					_pointer_down = false
 					return
 				_carve_points.append(cur)
-			_carve_last_click_msec = now
+				_carve_last_click_msec = now
 			_pointer_down = false
 			_queue_redraw_all()
 			return
