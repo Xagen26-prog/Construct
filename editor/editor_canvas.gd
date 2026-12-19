@@ -390,7 +390,8 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 				var edge: Vector2 = b - a
 				var normal: Vector2 = Vector2(edge.y, -edge.x).normalized()
 				if normal.y < threshold:
-					var edge_thickness_px: float = maxf(1.0, float(poly.get("edge_thickness", 4.0)) * px)
+					var edge_thickness_world: float = maxf(1.0, float(poly.get("edge_thickness", 4.0)))
+					var edge_thickness_px: float = maxf(1.0, edge_thickness_world * px)
 					canvas.draw_line(a, b, edge_color, edge_thickness_px)
 					if edge_tex != null:
 						var center: Vector2 = (a + b) * 0.5
@@ -398,7 +399,7 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 						var angle: float = edge.angle()
 						canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 						canvas.draw_set_transform(center, angle, Vector2.ONE)
-						var rect: Rect2 = Rect2(Vector2(-length * 0.5, -edge_thickness_px * 0.5), Vector2(length, edge_thickness_px))
+						var rect: Rect2 = Rect2(Vector2(-length * 0.5, -edge_thickness_world * 0.5), Vector2(length, edge_thickness_world))
 						canvas.draw_texture_rect(edge_tex, rect, true, Color.WHITE)
 						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 						canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
