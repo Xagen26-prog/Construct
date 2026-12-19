@@ -122,12 +122,10 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 		if fill_tex != null:
 			var fill_scale: float = float(poly.get("fill_scale", 1.0))
 			var tex_size: Vector2 = fill_tex.get_size()
-			var colors: PackedColorArray = PackedColorArray()
 			var uvs: PackedVector2Array = PackedVector2Array()
 			for p in pts:
-				colors.append(tint)
 				uvs.append(Vector2(p.x / maxf(tex_size.x * fill_scale, 1.0), p.y / maxf(tex_size.y * fill_scale, 1.0)))
-			canvas.draw_polygon(pts, colors, uvs, fill_tex)
+			canvas.draw_colored_polygon(pts, tint, uvs, fill_tex)
 		else:
 			canvas.draw_colored_polygon(pts, fill_color)
 		# Кромка.
