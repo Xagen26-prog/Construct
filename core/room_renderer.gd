@@ -115,9 +115,21 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 			continue
 		var fill_color: Color = Color(0.55, 0.4, 0.25, 0.9)
 		var tint_str: String = str(poly.get("fill_tint", "#ffffff"))
-		if tint_str.begins_with("#"):
-			fill_color = fill_color * Color(tint_str)
-		canvas.draw_colored_polygon(pts, fill_color)
+		var tint: Color = Color(tint_str) if tint_str.begins_with("#") else Color.WHITE
+		fill_color = fill_color * tint
+		var fill_tex_path: String = str(poly.get("fill_texture_path", ""))
+		var fill_tex: Texture2D = SpriteLoader.load_texture(fill_tex_path)
+		if fill_tex != null:
+			var fill_scale: float = float(poly.get("fill_scale", 1.0))
+			var tex_size: Vector2 = fill_tex.get_size()
+			var colors: PackedColorArray = PackedColorArray()
+			var uvs: PackedVector2Array = PackedVector2Array()
+			for p in pts:
+				colors.append(tint)
+				uvs.append(Vector2(p.x / maxf(tex_size.x * fill_scale, 1.0), p.y / maxf(tex_size.y * fill_scale, 1.0)))
+			canvas.draw_polygon(pts, colors, uvs, fill_tex)
+		else:
+			canvas.draw_colored_polygon(pts, fill_color)
 		# Кромка.
 		var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
 		var edge_color: Color = Color(0.9, 0.85, 0.7, 0.95)
