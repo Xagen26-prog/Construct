@@ -23,6 +23,9 @@ var layers: Dictionary = {}
 ## Акцентные эффекты-эмиттеры: Vector2i -> fx_id из FxRegistry (не больше лимита).
 ## В JSON пишутся только если есть, старые комнаты без поля грузятся как обычно.
 var fx_markers: Dictionary = {}
+## Свободный рельеф (кисть-резец): {"version", "base": [[x,y],...], "ops": [...]}.
+## Хранится как есть, пересборку делает TerrainBrush. Пустой словарь — рельефа нет.
+var terrain: Dictionary = {}
 
 
 func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") -> void:
@@ -255,6 +258,7 @@ func clone() -> RoomData:
 	copy.name = name
 	copy.background = background
 	copy.background_config = background_config.duplicate(true)
+	copy.terrain = terrain.duplicate(true)
 	for cell in fx_markers.keys():
 		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
@@ -312,11 +316,14 @@ func to_dict() -> Dictionary:
 		for cell in sorted_cells:
 			fx_out.append({"x": cell.x, "y": cell.y, "fx_id": str(fx_markers[cell])})
 		meta_out["fx_markers"] = fx_out
-	return {
+	var root_out: Dictionary = {
 		"version": SCHEMA_VERSION,
 		"meta": meta_out,
 		"layers": layers_out,
 	}
+	if not terrain.is_empty():
+		root_out["terrain"] = terrain.duplicate(true)
+	return root_out
 
 
 static func from_dict(data: Variant, source: String = "") -> Dictionary:
@@ -458,6 +465,14 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		room.remove_entry(GameConfig.LAYER_OBJECTS, duplicate.cell)
 		errors.append("Слой objects: повторный маркер «%s» в клетке (%d, %d) удалён." % [str(duplicate.id), duplicate.cell.x, duplicate.cell.y])
 
+	# Свободный рельеф: опциональное поле, старые комнаты без него грузятся как обычно.
+	if root.has("terrain"):
+		var raw_terrain: Variant = root.get("terrain", null)
+		if raw_terrain is Dictionary and _is_valid_terrain(raw_terrain):
+			room.terrain = (raw_terrain as Dictionary).duplicate(true)
+		else:
+			warnings.append("Поле terrain некорректно — рельеф пропущен.")
+
 	_check_meta_consistency(room, meta, warnings)
 
 	return {
@@ -467,6 +482,16 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		"warnings": warnings,
 		"source": source,
 	}
+
+
+static func _is_valid_terrain(raw: Dictionary) -> bool:
+	var raw_base: Variant = raw.get("base", null)
+	if not (raw_base is Array) or (raw_base as Array).size() < 3:
+		return false
+	var raw_ops: Variant = raw.get("ops", [])
+	if not (raw_ops is Array):
+		return false
+	return true
 
 
 static func _from_dict_failure(errors: Array, warnings: Array, source: String) -> Dictionary:

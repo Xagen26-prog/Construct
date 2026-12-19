@@ -18,8 +18,15 @@ signal room_replaced
 ## В комнату загружена другая модель (загрузка JSON, шаблон, новая комната).
 signal room_type_changed(room_type: String)
 signal status_message(text: String)
+## Изменились настройки кисти рельефа (режим резки/досыпки, радиус).
+signal terrain_settings_changed
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "terrain"]
+const TERRAIN_MODE_CUT: String = "cut"
+const TERRAIN_MODE_ADD: String = "add"
+const TERRAIN_RADIUS_MIN: float = 8.0
+const TERRAIN_RADIUS_MAX: float = 240.0
+const TERRAIN_RADIUS_STEP: float = 4.0
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
 
@@ -29,6 +36,9 @@ var active_item_id: String = "stone"
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
+## Настройки кисти рельефа: "cut" (резец) или "add" (досыпка).
+var terrain_mode: String = TERRAIN_MODE_CUT
+var terrain_radius: float = 40.0
 
 var _undo_stack: Array = []
 var _redo_stack: Array = []
@@ -187,6 +197,68 @@ func set_room_size(new_width: int, new_height: int) -> bool:
 	_flush_preview()
 	var command: ResizeCommand = ResizeCommand.new(room, new_width, new_height)
 	return _execute(command, true)
+
+
+# ---------------------------------------------------------------------------
+# Рельеф (свободный пол/платформа, TerrainBrush)
+# ---------------------------------------------------------------------------
+
+func set_terrain_mode(mode: String) -> void:
+	if mode != TERRAIN_MODE_CUT and mode != TERRAIN_MODE_ADD:
+		return
+	if terrain_mode == mode:
+		return
+	terrain_mode = mode
+	terrain_settings_changed.emit()
+
+
+func toggle_terrain_mode() -> void:
+	set_terrain_mode(TERRAIN_MODE_ADD if terrain_mode == TERRAIN_MODE_CUT else TERRAIN_MODE_CUT)
+
+
+func set_terrain_radius(radius: float) -> void:
+	var clamped: float = clampf(radius, TERRAIN_RADIUS_MIN, TERRAIN_RADIUS_MAX)
+	if is_equal_approx(clamped, terrain_radius):
+		return
+	terrain_radius = clamped
+	terrain_settings_changed.emit()
+
+
+func change_terrain_radius(direction: int) -> void:
+	set_terrain_radius(terrain_radius + TERRAIN_RADIUS_STEP * float(signi(direction)))
+
+
+func default_terrain_data() -> Dictionary:
+	## Базовая полоса пола внизу комнаты (толщина в одну клетку).
+	var w: float = float(room.width * GameConfig.CELL_SIZE)
+	var h: float = float(room.height * GameConfig.CELL_SIZE)
+	var thick: float = float(GameConfig.CELL_SIZE)
+	var top: float = maxf(h - thick, 0.0)
+	return {
+		"version": 1,
+		"base": [[0.0, top], [w, top], [w, h], [0.0, h]],
+		"ops": [],
+	}
+
+
+func terrain_data_for_edit() -> Dictionary:
+	## Данные рельефа для кисти: сохранённый рельеф или базовый пол.
+	if room != null and not room.terrain.is_empty():
+		return room.terrain.duplicate(true)
+	return default_terrain_data()
+
+
+func commit_terrain(data: Dictionary, label: String = "Рельеф") -> bool:
+	## Записывает рельеф после штриха одной командой Undo/Redo.
+	if room == null or not TerrainBrush.is_valid_data(data):
+		return false
+	var clean: Dictionary = data.duplicate(true)
+	if JSON.stringify(room.terrain) == JSON.stringify(clean):
+		return false
+	_flush_preview()
+	var mode_title: String = "досыпка" if terrain_mode == TERRAIN_MODE_ADD else "резец"
+	var command: TerrainCommand = TerrainCommand.new(room, room.terrain, clean, "%s: %s" % [label, mode_title])
+	return _execute(command, false)
 
 
 # ---------------------------------------------------------------------------

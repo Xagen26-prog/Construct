@@ -34,6 +34,7 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 	if _room == null:
 		return
 	_build_static(_room)
+	_build_shape_terrain(_room)
 	_build_entities(_room)
 	if _transitions_enabled:
 		_build_connector_areas(_room)
@@ -103,6 +104,25 @@ func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way
 		shape_node.one_way_collision = true
 		shape_node.one_way_collision_margin = 4.0
 	body.add_child(shape_node)
+
+
+# ---------------------------------------------------------------------------
+# Свободный рельеф (кисть-резец): визуал + коллизия из RoomData.terrain
+# ---------------------------------------------------------------------------
+
+func _build_shape_terrain(room: RoomData) -> void:
+	if room.terrain.is_empty():
+		return
+	var brush: TerrainBrush = TerrainBrush.new()
+	brush.name = "ShapeTerrain"
+	brush.brush_enabled = false
+	brush.input_enabled = false
+	brush.show_collision = false
+	brush.collision_layer = GameConfig.PhysicsLayer.WORLD
+	add_child(brush)
+	if not brush.from_dict(room.terrain):
+		remove_child(brush)
+		brush.queue_free()
 
 
 # ---------------------------------------------------------------------------

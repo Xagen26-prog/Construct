@@ -14,6 +14,7 @@ const TOOL_TITLES: Dictionary = {
 	"picker": "Пипетка",
 	"select": "Выделение",
 	"hand": "Ладонь",
+	"terrain": "Рельеф",
 }
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
@@ -22,6 +23,7 @@ const TOOL_BUTTONS: Array = [
 	{"id": "picker", "width": 90},
 	{"id": "select", "width": 104},
 	{"id": "hand", "width": 92},
+	{"id": "terrain", "width": 86},
 ]
 
 var controller: EditorController
@@ -41,6 +43,9 @@ var room_size_button: Button
 var room_type_option: OptionButton
 var zoom_label: Label
 var hand_button: Button
+var terrain_controls: HBoxContainer
+var terrain_mode_button: Button
+var terrain_radius_label: Label
 var info_label: Label
 var modal_layer: Control
 
@@ -266,6 +271,29 @@ func _build_topbar() -> void:
 		row2.add_child(tool_button)
 		_tool_buttons[tool_id] = tool_button
 	hand_button = _tool_buttons.get("hand", null) as Button
+
+	# Настройки кисти рельефа: режим (резец/досыпка) и радиус. Видны при инструменте «Рельеф».
+	terrain_controls = HBoxContainer.new()
+	terrain_controls.add_theme_constant_override("separation", 4)
+	terrain_controls.visible = false
+	terrain_mode_button = UiKit.button("Режим: рез", false, 48, 134)
+	terrain_mode_button.pressed.connect(_on_terrain_mode_pressed)
+	terrain_controls.add_child(terrain_mode_button)
+	var terrain_radius_minus: Button = UiKit.button("−", false, 48, 48)
+	terrain_radius_minus.add_theme_font_size_override("font_size", 20)
+	terrain_radius_minus.pressed.connect(_on_terrain_radius_pressed.bind(-1))
+	terrain_controls.add_child(terrain_radius_minus)
+	terrain_radius_label = UiKit.label("R 40", 14, GamePalette.TEXT)
+	terrain_radius_label.custom_minimum_size = Vector2(58.0, 0.0)
+	terrain_radius_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	terrain_radius_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	terrain_controls.add_child(terrain_radius_label)
+	var terrain_radius_plus: Button = UiKit.button("+", false, 48, 48)
+	terrain_radius_plus.add_theme_font_size_override("font_size", 20)
+	terrain_radius_plus.pressed.connect(_on_terrain_radius_pressed.bind(1))
+	terrain_controls.add_child(terrain_radius_plus)
+	row2.add_child(terrain_controls)
+
 	row2.add_child(UiKit.label("Комната:", 14, GamePalette.TEXT_MUTED))
 	room_type_option = OptionButton.new()
 	room_type_option.custom_minimum_size = Vector2(150.0, 48.0)
@@ -333,6 +361,7 @@ func _connect_signals() -> void:
 	controller.status_message.connect(_on_status_message)
 	controller.active_item_changed.connect(_on_active_item_changed)
 	controller.tool_changed.connect(_on_tool_changed)
+	controller.terrain_settings_changed.connect(_on_terrain_settings_changed)
 	controller.data_changed.connect(_on_data_changed)
 	controller.room_replaced.connect(_on_room_replaced)
 	controller.room_type_changed.connect(_sync_room_type_option)
@@ -523,6 +552,32 @@ func _sync_tool_buttons() -> void:
 		var tool_button: Button = _tool_buttons[tool_id]
 		var active: bool = str(tool_id) == controller.tool
 		UiKit.style_button(tool_button, active, false, false)
+	_sync_terrain_controls()
+
+
+func _sync_terrain_controls() -> void:
+	if controller == null or terrain_controls == null:
+		return
+	terrain_controls.visible = controller.tool == "terrain"
+	if terrain_mode_button != null:
+		terrain_mode_button.text = "Режим: досып" if controller.terrain_mode == EditorController.TERRAIN_MODE_ADD else "Режим: рез"
+	if terrain_radius_label != null:
+		terrain_radius_label.text = "R %d" % int(round(controller.terrain_radius))
+
+
+func _on_terrain_mode_pressed() -> void:
+	if controller != null:
+		controller.toggle_terrain_mode()
+
+
+func _on_terrain_radius_pressed(direction: int) -> void:
+	if controller != null:
+		controller.change_terrain_radius(direction)
+
+
+func _on_terrain_settings_changed() -> void:
+	_sync_terrain_controls()
+	_refresh_info()
 
 
 func _on_room_type_selected(index: int) -> void:
@@ -607,7 +662,13 @@ func _refresh_info() -> void:
 	var parts: Array = []
 	var room: RoomData = controller.room
 	parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
-	parts.append(Registry.title_of(controller.active_item_id))
+	if controller.tool == "terrain":
+		parts.append("рельеф: %s, R %d" % [
+			"досыпка" if controller.terrain_mode == EditorController.TERRAIN_MODE_ADD else "резец",
+			int(round(controller.terrain_radius)),
+		])
+	else:
+		parts.append(Registry.title_of(controller.active_item_id))
 	parts.append("%s, %dx%d" % [
 		GameConfig.room_type_title(room.room_type), room.width, room.height,
 	])
@@ -913,6 +974,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			controller.set_tool("picker")
 		KEY_5:
 			controller.set_tool("select")
+		KEY_6:
+			controller.set_tool("terrain")
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 			canvas.zoom_by(1.2)
 		KEY_MINUS, KEY_KP_SUBTRACT:

@@ -38,6 +38,13 @@ var _pinch_start_zoom: float = 1.0
 var _pinch_world_anchor: Vector2 = Vector2.ZERO
 var _ignore_mouse_until: int = 0
 
+# Свободный рельеф (кисть-резец) — дочерний узел canvas в координатах комнаты.
+var _terrain_brush: TerrainBrush = null
+var _terrain_cursor: Line2D = null
+var _terrain_source_key: String = ""
+var _hover_local: Vector2 = Vector2.ZERO
+var _hover_local_valid: bool = false
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -51,6 +58,7 @@ func _ready() -> void:
 		resized.connect(_on_resized)
 	if not mouse_exited.is_connected(_on_mouse_exited):
 		mouse_exited.connect(_on_mouse_exited)
+	_setup_terrain_brush()
 
 
 func setup(p_controller: EditorController) -> void:
@@ -67,6 +75,11 @@ func setup(p_controller: EditorController) -> void:
 		controller.active_item_changed.connect(_on_active_item_changed)
 	if not controller.room_replaced.is_connected(_on_room_replaced):
 		controller.room_replaced.connect(_on_room_replaced)
+	if not controller.terrain_settings_changed.is_connected(_on_terrain_settings_changed):
+		controller.terrain_settings_changed.connect(_on_terrain_settings_changed)
+	if _terrain_brush != null:
+		_terrain_source_key = ""
+		_sync_terrain_from_room(true)
 	canvas_size_hint_changed()
 	call_deferred("fit_view")
 
@@ -74,6 +87,94 @@ func setup(p_controller: EditorController) -> void:
 func canvas_size_hint_changed() -> void:
 	## Вызывается после смены раскладки, чтобы кадр перерисовался.
 	queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# Свободный рельеф (TerrainBrush)
+# ---------------------------------------------------------------------------
+
+func _setup_terrain_brush() -> void:
+	if _terrain_brush != null:
+		return
+	_terrain_brush = TerrainBrush.new()
+	_terrain_brush.name = "TerrainBrush"
+	# Вводом управляет canvas, а не сам TerrainBrush.
+	_terrain_brush.input_enabled = false
+	_terrain_brush.brush_enabled = false
+	_terrain_brush.show_collision = false
+	add_child(_terrain_brush)
+	# Кольцо курсора рисуется поверх рельефа (дочерний узел кисти).
+	_terrain_cursor = Line2D.new()
+	_terrain_cursor.name = "BrushCursor"
+	_terrain_cursor.closed = true
+	_terrain_cursor.width = 2.0
+	_terrain_cursor.joint_mode = Line2D.LINE_JOINT_ROUND
+	_terrain_cursor.antialiased = true
+	_terrain_cursor.z_index = 10
+	_terrain_cursor.visible = false
+	_terrain_brush.add_child(_terrain_cursor)
+	if controller != null and controller.room != null:
+		_sync_terrain_from_room(true)
+
+
+func _sync_terrain_from_room(force: bool = false) -> void:
+	if _terrain_brush == null or controller == null or controller.room == null:
+		return
+	var has_data: bool = not controller.room.terrain.is_empty()
+	var want_show: bool = has_data or controller.tool == "terrain"
+	_terrain_brush.visible = want_show
+	if not want_show:
+		_update_terrain_cursor()
+		return
+	var data: Dictionary = controller.terrain_data_for_edit()
+	var key: String = JSON.stringify(data)
+	if force or key != _terrain_source_key:
+		_terrain_source_key = key
+		_terrain_brush.from_dict(data)
+	_apply_terrain_settings()
+	_update_terrain_cursor()
+
+
+func _apply_terrain_settings() -> void:
+	if _terrain_brush == null or controller == null:
+		return
+	_terrain_brush.set_brush_mode(controller.terrain_mode)
+	_terrain_brush.set_brush_radius(controller.terrain_radius)
+
+
+func _on_terrain_settings_changed() -> void:
+	_apply_terrain_settings()
+	_update_terrain_cursor()
+	queue_redraw()
+
+
+func _sync_terrain_view() -> void:
+	if _terrain_brush == null:
+		return
+	_terrain_brush.position = pan
+	_terrain_brush.scale = Vector2(zoom, zoom)
+
+
+func _update_terrain_cursor() -> void:
+	if _terrain_cursor == null or _terrain_brush == null or controller == null:
+		return
+	var show: bool = controller.tool == "terrain" and _hover_local_valid and controller.room != null and _terrain_brush.visible
+	_terrain_cursor.visible = show
+	if not show:
+		return
+	var center: Vector2 = screen_to_world(_hover_local)
+	var radius: float = maxf(controller.terrain_radius, 2.0)
+	var points: PackedVector2Array = PackedVector2Array()
+	var segments: int = 48
+	for i in range(segments):
+		var angle: float = TAU * float(i) / float(segments)
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
+	_terrain_cursor.points = points
+	_terrain_cursor.width = maxf(2.0 / maxf(zoom, 0.05), 0.5)
+	if controller.terrain_mode == EditorController.TERRAIN_MODE_ADD:
+		_terrain_cursor.default_color = Color(0.45, 0.95, 0.55, 0.92)
+	else:
+		_terrain_cursor.default_color = Color(1.0, 0.42, 0.42, 0.92)
 
 
 # ---------------------------------------------------------------------------
@@ -91,6 +192,8 @@ func fit_view() -> void:
 	zoom = clampf(fit_zoom, MIN_ZOOM, MAX_ZOOM)
 	pan = (size - world * zoom) * 0.5
 	view_changed.emit(zoom)
+	_sync_terrain_view()
+	_update_terrain_cursor()
 	queue_redraw()
 
 
@@ -106,6 +209,8 @@ func zoom_at(new_zoom: float, at_local: Vector2) -> void:
 	zoom = clamped
 	pan = at_local - world_at * zoom
 	view_changed.emit(zoom)
+	_sync_terrain_view()
+	_update_terrain_cursor()
 	queue_redraw()
 
 
@@ -149,6 +254,7 @@ func _draw() -> void:
 	if controller == null or controller.room == null:
 		return
 	var room: RoomData = controller.room
+	_sync_terrain_view()
 	var view_transform: Transform2D = Transform2D(0.0, Vector2(zoom, zoom), 0.0, pan)
 	BackgroundController.apply_shader(self, BackgroundController.config_for_room(room), RoomRenderer.world_size(room))
 	draw_set_transform(pan, 0.0, Vector2(zoom, zoom))
@@ -175,14 +281,14 @@ func _draw_overlays(room: RoomData) -> void:
 			draw_rect(selected_rect.grow(1.5 * px), GamePalette.ACCENT, false, 2.5 * px)
 
 	var hover_valid: bool = room.in_bounds(_hover_cell)
-	if hover_valid:
+	if hover_valid and controller.tool != "terrain":
 		var hover_rect: Rect2 = GameConfig.cell_rect(_hover_cell)
 		draw_rect(hover_rect, Color(1.0, 1.0, 1.0, 0.35), false, maxf(1.0, 1.2 * px))
 
 	_draw_fx_accents(room, px)
 
 	var tool: String = controller.tool
-	if tool == "hand":
+	if tool == "hand" or tool == "terrain":
 		return
 
 	if tool == "brush" and hover_valid:
@@ -329,6 +435,10 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 		var delta: Vector2 = local_pos - _pan_last
 		_pan_last = local_pos
 		pan += delta
+		_hover_local = local_pos
+		_hover_local_valid = true
+		_sync_terrain_view()
+		_update_terrain_cursor()
 		queue_redraw()
 		accept_event()
 		return
@@ -343,6 +453,8 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 func _on_mouse_exited() -> void:
 	if _pointer_down or _panning or _pinching:
 		return
+	_hover_local_valid = false
+	_update_terrain_cursor()
 	if _hover_cell != INVALID_CELL:
 		_hover_cell = INVALID_CELL
 		hover_changed.emit(INVALID_CELL)
@@ -407,6 +519,7 @@ func _begin_pinch() -> void:
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
 	_last_paint_cell = INVALID_CELL
+	_cancel_terrain_stroke()
 	queue_redraw()
 
 
@@ -424,6 +537,8 @@ func _update_pinch() -> void:
 	zoom = new_zoom
 	pan = center - _pinch_world_anchor * zoom
 	view_changed.emit(zoom)
+	_sync_terrain_view()
+	_update_terrain_cursor()
 	queue_redraw()
 
 
@@ -432,6 +547,9 @@ func _update_pinch() -> void:
 # ---------------------------------------------------------------------------
 
 func _set_hover_from_local(local_pos: Vector2) -> void:
+	_hover_local = local_pos
+	_hover_local_valid = true
+	_update_terrain_cursor()
 	var cell: Vector2i = local_to_cell(local_pos)
 	if controller == null or controller.room == null or not controller.room.in_bounds(cell):
 		cell = INVALID_CELL
@@ -448,6 +566,13 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_panning = true
 			_pan_last = local_pos
 			_drag_kind = ""
+		return
+	if controller.tool == "terrain":
+		_sync_terrain_from_room()
+		_terrain_brush.begin_stroke_at(screen_to_world(local_pos))
+		_pointer_down = true
+		_drag_kind = "terrain"
+		queue_redraw()
 		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
@@ -486,6 +611,11 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
+	if _drag_kind == "terrain":
+		if _terrain_brush != null:
+			_terrain_brush.move_stroke_to(screen_to_world(local_pos))
+			queue_redraw()
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
 		return
@@ -516,6 +646,17 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
+	if _drag_kind == "terrain":
+		_drag_kind = ""
+		if _terrain_brush != null:
+			var data: Dictionary = _terrain_brush.end_stroke_at(screen_to_world(local_pos))
+			_terrain_source_key = JSON.stringify(data)
+			if not controller.commit_terrain(data):
+				_terrain_source_key = ""
+				_sync_terrain_from_room(true)
+		_set_hover_from_local(local_pos)
+		queue_redraw()
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	var inside: bool = controller.room.in_bounds(cell)
 	if _drag_kind == "rect" and _drag_start_cell.x >= 0:
@@ -539,7 +680,16 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_room_changed() -> void:
+	_sync_terrain_from_room()
 	queue_redraw()
+
+
+func _cancel_terrain_stroke() -> void:
+	## Прерывает незавершённый штрих рельефа (пинч, смена комнаты) без записи.
+	if _terrain_brush != null and _terrain_brush.is_stroke_active():
+		_terrain_brush.end_stroke_at(screen_to_world(_hover_local))
+		_terrain_source_key = ""
+		_sync_terrain_from_room(true)
 
 
 func _on_selection_changed() -> void:
@@ -550,6 +700,10 @@ func _on_tool_changed(_tool_id: String) -> void:
 	_drag_kind = ""
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
+	_pointer_down = false
+	_cancel_terrain_stroke()
+	_sync_terrain_from_room()
+	_update_terrain_cursor()
 	queue_redraw()
 
 
@@ -564,5 +718,8 @@ func _on_room_replaced() -> void:
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
 	_last_paint_cell = INVALID_CELL
+	_terrain_source_key = ""
+	_sync_terrain_from_room(true)
+	_update_terrain_cursor()
 	if is_inside_tree():
 		call_deferred("fit_view")
