@@ -19,16 +19,13 @@ signal room_replaced
 signal room_type_changed(room_type: String)
 signal status_message(text: String)
 ## Изменился черновик формы края (новая точка, курсор, отмена).
-signal shape_draft_changed
 ## Активный пресет врага или его черновик изменился.
 signal enemy_preset_changed(preset_id: String)
 ## Список пресетов врагов изменился (сохранение, удаление, загрузка).
 signal enemy_presets_changed
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "shape"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand"]
 const HISTORY_LIMIT: int = 100
-## Шаг точек свободного штриха формы (пиксели комнаты).
-const SHAPE_STROKE_STEP: float = 8.0
 const OBJECT_LAYER: String = "objects"
 
 var room: RoomData
@@ -37,11 +34,6 @@ var active_item_id: String = "stone"
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
-## Черновик формы края: точки, которые игрок уже поставил (пиксели комнаты).
-var shape_draft: PackedVector2Array = PackedVector2Array()
-## Курсор инструмента «Форма» в пикселях комнаты.
-var shape_cursor: Vector2 = Vector2.ZERO
-var shape_cursor_active: bool = false
 ## Активный пресет врага для спавна и его редактируемый черновик.
 var active_enemy_preset_id: String = EnemyPresets.BUILTIN_ID
 var enemy_preset_draft: Dictionary = {}
@@ -92,10 +84,6 @@ func replace_room(new_room: RoomData, clear_history: bool = true) -> void:
 	room = new_room
 	selected_cell = null
 	selected_layer = ""
-	if not shape_draft.is_empty() or shape_cursor_active:
-		shape_draft.clear()
-		shape_cursor_active = false
-		shape_draft_changed.emit()
 	if clear_history:
 		_undo_stack.clear()
 		_redo_stack.clear()
@@ -144,10 +132,6 @@ func set_tool(tool_id: String) -> void:
 	if not TOOLS.has(tool_id) or tool_id == tool:
 		return
 	_flush_preview()
-	if tool == "shape" and not shape_draft.is_empty():
-		shape_draft.clear()
-		shape_cursor_active = false
-		shape_draft_changed.emit()
 	tool = tool_id
 	tool_changed.emit(tool)
 
@@ -455,161 +439,6 @@ func set_room_size(new_width: int, new_height: int) -> bool:
 	_flush_preview()
 	var command: ResizeCommand = ResizeCommand.new(room, new_width, new_height)
 	return _execute(command, true)
-
-
-# ---------------------------------------------------------------------------
-# Форма края: платформы видны и твёрдые только внутри формы
-# ---------------------------------------------------------------------------
-
-func add_shape_point(pos: Vector2, close_radius: float = 14.0) -> bool:
-	## Добавляет точку формы (режим кликов). Клик рядом с первой точкой (при 3+ точках) замыкает форму.
-	if room == null or tool != "shape":
-		return false
-	var point: Vector2 = _clamp_to_room(pos)
-	shape_cursor = point
-	shape_cursor_active = true
-	if shape_draft.size() >= 3 and point.distance_to(shape_draft[0]) <= close_radius:
-		return finish_shape()
-	if not shape_draft.is_empty() and point.distance_to(shape_draft[shape_draft.size() - 1]) < 2.0:
-		return false
-	shape_draft.append(point)
-	shape_draft_changed.emit()
-	return true
-
-
-func begin_shape_drag(pos: Vector2, close_radius: float = 14.0) -> bool:
-	## Нажатие в инструменте «Форма»: добавляет точку и начинает штрих.
-	## Возвращает false, если форма замкнута этим нажатием или черновик не начат.
-	if room == null or tool != "shape":
-		return false
-	var point: Vector2 = _clamp_to_room(pos)
-	shape_cursor = point
-	shape_cursor_active = true
-	if shape_draft.size() >= 3 and point.distance_to(shape_draft[0]) <= close_radius:
-		finish_shape()
-		return false
-	if shape_draft.is_empty() or point.distance_to(shape_draft[shape_draft.size() - 1]) >= 2.0:
-		shape_draft.append(point)
-		shape_draft_changed.emit()
-	return true
-
-
-func add_shape_stroke_point(pos: Vector2) -> bool:
-	## Свободное ведение мыши: точки идут с шагом, форма потом сглаживается.
-	if room == null or tool != "shape":
-		return false
-	var point: Vector2 = _clamp_to_room(pos)
-	shape_cursor = point
-	shape_cursor_active = true
-	if shape_draft.is_empty():
-		shape_draft.append(point)
-		shape_draft_changed.emit()
-		return true
-	if point.distance_to(shape_draft[shape_draft.size() - 1]) < SHAPE_STROKE_STEP:
-		return false
-	shape_draft.append(point)
-	shape_draft_changed.emit()
-	return true
-
-
-func finish_shape_stroke() -> bool:
-	## Отпускание после свободного ведения: сглаживает контур и замыкает форму.
-	if room == null:
-		return false
-	if shape_draft.size() < 3:
-		cancel_shape_draft()
-		return false
-	return finish_shape()
-
-
-func update_shape_cursor(pos: Vector2) -> void:
-	if room == null or tool != "shape":
-		return
-	var point: Vector2 = _clamp_to_room(pos)
-	if shape_cursor_active and point.is_equal_approx(shape_cursor):
-		return
-	shape_cursor = point
-	shape_cursor_active = true
-	if not shape_draft.is_empty():
-		shape_draft_changed.emit()
-
-
-func remove_last_shape_point() -> bool:
-	if shape_draft.is_empty():
-		return false
-	shape_draft.remove_at(shape_draft.size() - 1)
-	shape_draft_changed.emit()
-	return true
-
-
-func cancel_shape_draft() -> bool:
-	if shape_draft.is_empty():
-		return false
-	shape_draft.clear()
-	shape_cursor_active = false
-	shape_draft_changed.emit()
-	return true
-
-
-func finish_shape() -> bool:
-	## Замыкает черновик и записывает форму одной командой Undo/Redo.
-	if room == null:
-		return false
-	if shape_draft.size() < 3:
-		status_message.emit("Форма края: нужно минимум 3 точки.")
-		return false
-	var poly: PackedVector2Array = RoomData.smooth_edge_shape(shape_draft, 2)
-	if not RoomData.is_valid_edge_shape(poly):
-		status_message.emit("Форма края: линия пересекается или площадь слишком мала.")
-		return false
-	var after: Array = room.edge_shapes.duplicate()
-	after.append(poly)
-	var command: EdgeShapesCommand = EdgeShapesCommand.new(room, room.edge_shapes, after, "Форма края")
-	shape_draft.clear()
-	shape_cursor_active = false
-	shape_draft_changed.emit()
-	_execute(command, false)
-	status_message.emit("Форма края добавлена: %d" % room.edge_shapes.size())
-	return true
-
-
-func clear_edge_shapes() -> bool:
-	## Убирает все формы края (и черновик) одной командой Undo/Redo.
-	if room == null:
-		return false
-	var had_draft: bool = not shape_draft.is_empty()
-	if had_draft:
-		shape_draft.clear()
-		shape_cursor_active = false
-		shape_draft_changed.emit()
-	if room.edge_shapes.is_empty():
-		if had_draft:
-			status_message.emit("Форма края: черновик очищен.")
-		return had_draft
-	var command: EdgeShapesCommand = EdgeShapesCommand.new(room, room.edge_shapes, [], "Очистить форму края")
-	var ok: bool = _execute(command, false)
-	if ok:
-		status_message.emit("Форма края очищена.")
-	return ok
-
-
-func has_shape_draft() -> bool:
-	return not shape_draft.is_empty()
-
-
-func shape_preview_polygon() -> PackedVector2Array:
-	## Черновик + курсор: многоугольник для живой обрезки платформ.
-	var preview: PackedVector2Array = PackedVector2Array(shape_draft)
-	if shape_cursor_active and not preview.is_empty():
-		preview.append(shape_cursor)
-	return preview
-
-
-func _clamp_to_room(pos: Vector2) -> Vector2:
-	if room == null:
-		return pos
-	var world: Vector2 = Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE))
-	return Vector2(clampf(pos.x, 0.0, world.x), clampf(pos.y, 0.0, world.y))
 
 
 # ---------------------------------------------------------------------------

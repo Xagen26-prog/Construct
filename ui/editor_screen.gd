@@ -14,7 +14,6 @@ const TOOL_TITLES: Dictionary = {
 	"picker": "Пипетка",
 	"select": "Выделение",
 	"hand": "Ладонь",
-	"shape": "Форма",
 }
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
@@ -23,7 +22,6 @@ const TOOL_BUTTONS: Array = [
 	{"id": "picker", "width": 90},
 	{"id": "select", "width": 104},
 	{"id": "hand", "width": 92},
-	{"id": "shape", "width": 86},
 ]
 
 var controller: EditorController
@@ -45,9 +43,6 @@ var zoom_label: Label
 var hand_button: Button
 var enemy_preset_button: MenuButton
 var enemy_preset_menu: PopupMenu
-var shape_controls: HBoxContainer
-var shape_close_button: Button
-var shape_clear_button: Button
 var info_label: Label
 var modal_layer: Control
 
@@ -282,17 +277,6 @@ func _build_topbar() -> void:
 		_tool_buttons[tool_id] = tool_button
 	hand_button = _tool_buttons.get("hand", null) as Button
 
-	# Кнопки инструмента «Форма»: замкнуть черновик и очистить все формы.
-	shape_controls = HBoxContainer.new()
-	shape_controls.add_theme_constant_override("separation", 4)
-	shape_close_button = UiKit.button("Замкнуть", false, 48, 116)
-	shape_close_button.pressed.connect(_on_shape_close_pressed)
-	shape_controls.add_child(shape_close_button)
-	shape_clear_button = UiKit.button("Очистить", false, 48, 116)
-	shape_clear_button.pressed.connect(_on_shape_clear_pressed)
-	shape_controls.add_child(shape_clear_button)
-	row2.add_child(shape_controls)
-
 	# Динамическое меню «Патрульный»: встроенный и пользовательские пресеты.
 	enemy_preset_button = MenuButton.new()
 	enemy_preset_button.name = "EnemyPresetButton"
@@ -375,7 +359,6 @@ func _connect_signals() -> void:
 	controller.status_message.connect(_on_status_message)
 	controller.active_item_changed.connect(_on_active_item_changed)
 	controller.tool_changed.connect(_on_tool_changed)
-	controller.shape_draft_changed.connect(_on_shape_draft_changed)
 	controller.enemy_presets_changed.connect(_on_enemy_presets_changed)
 	controller.enemy_preset_changed.connect(_on_enemy_preset_changed)
 	controller.data_changed.connect(_on_data_changed)
@@ -568,32 +551,6 @@ func _sync_tool_buttons() -> void:
 		var tool_button: Button = _tool_buttons[tool_id]
 		var active: bool = str(tool_id) == controller.tool
 		UiKit.style_button(tool_button, active, false, false)
-	_sync_shape_controls()
-
-
-func _sync_shape_controls() -> void:
-	if shape_controls == null or controller == null:
-		return
-	shape_controls.visible = controller.tool == "shape"
-	if shape_close_button != null:
-		shape_close_button.disabled = controller.shape_draft.size() < 3
-	if shape_clear_button != null:
-		shape_clear_button.disabled = controller.room == null or (controller.room.edge_shapes.is_empty() and controller.shape_draft.is_empty())
-
-
-func _on_shape_close_pressed() -> void:
-	if controller != null:
-		controller.finish_shape()
-
-
-func _on_shape_clear_pressed() -> void:
-	if controller != null:
-		controller.clear_edge_shapes()
-
-
-func _on_shape_draft_changed() -> void:
-	_sync_shape_controls()
-	_refresh_info()
 
 
 func _on_room_type_selected(index: int) -> void:
@@ -905,15 +862,9 @@ func _refresh_info() -> void:
 	var parts: Array = []
 	var room: RoomData = controller.room
 	parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
-	if controller.tool == "shape":
-		var shape_info: String = "форм края: %d" % controller.room.edge_shapes.size()
-		if not controller.shape_draft.is_empty():
-			shape_info += ", в черновике точек: %d" % controller.shape_draft.size()
-		parts.append(shape_info)
-	else:
-		if controller.active_item_id == "walker":
-			parts.append("пресет: %s" % controller.active_enemy_preset_name())
-		parts.append(Registry.title_of(controller.active_item_id))
+	if controller.active_item_id == "walker":
+		parts.append("пресет: %s" % controller.active_enemy_preset_name())
+	parts.append(Registry.title_of(controller.active_item_id))
 	parts.append("%s, %dx%d" % [
 		GameConfig.room_type_title(room.room_type), room.width, room.height,
 	])
@@ -1197,12 +1148,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match key:
 		KEY_DELETE, KEY_BACKSPACE:
-			if controller.tool == "shape":
-				if controller.remove_last_shape_point():
-					get_viewport().set_input_as_handled()
-			else:
-				if controller.delete_selected():
-					get_viewport().set_input_as_handled()
+			if controller.delete_selected():
+				get_viewport().set_input_as_handled()
 		KEY_G:
 			_set_grid_enabled(not canvas.show_grid)
 			get_viewport().set_input_as_handled()
@@ -1210,16 +1157,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_on_test_pressed()
 			get_viewport().set_input_as_handled()
 		KEY_ESCAPE:
-			if controller.tool == "shape" and controller.has_shape_draft():
-				controller.cancel_shape_draft()
-			else:
-				controller.clear_selection()
-				if controller.tool == "hand":
-					controller.set_tool("brush")
-		KEY_ENTER, KEY_KP_ENTER:
-			if controller.tool == "shape":
-				controller.finish_shape()
-				get_viewport().set_input_as_handled()
+			controller.clear_selection()
+			if controller.tool == "hand":
+				controller.set_tool("brush")
 		KEY_1:
 			controller.set_tool("brush")
 		KEY_2:
@@ -1230,8 +1170,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			controller.set_tool("picker")
 		KEY_5:
 			controller.set_tool("select")
-		KEY_6:
-			controller.set_tool("shape")
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 			canvas.zoom_by(1.2)
 		KEY_MINUS, KEY_KP_SUBTRACT:

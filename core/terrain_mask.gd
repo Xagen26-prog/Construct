@@ -1,23 +1,63 @@
 class_name TerrainMask
 extends RefCounted
-## Маска формы края: полигоны комнаты -> текстура + шейдер обрезки платформ.
-## Пиксели платформ вне формы отбрасываются шейдером, сама форма хранится
-## в RoomData.edge_shapes (пиксели комнаты). Текстура кэшируется по подписи.
+## Край рельефа: карта занятости клеток -> текстура + шейдер, который
+## скругляет внешние углы платформ и жидкостей. Сами клетки не меняются:
+## рельеф рисуется кистью, а край становится плавным автоматически.
+## Шейдер работает в локальных пикселях слоя TerrainLayer.
 
-const MATERIAL_TAG: String = "terrain_edge_mask"
-const MAX_TEXELS: int = 256
-const MIN_TEXEL_SIZE: float = 8.0
+const MATERIAL_TAG: String = "terrain_edge_round"
+const CORNER_RADIUS: float = 15.0
 const SHADER_CODE: String = """shader_type canvas_item;
-uniform sampler2D mask_tex : filter_linear, repeat_disable;
-uniform vec2 world_size = vec2(1.0);
-varying vec2 mask_uv;
+uniform sampler2D occ_tex : filter_nearest, repeat_disable;
+uniform vec2 cells = vec2(1.0);
+uniform float cell_size = 48.0;
+uniform float corner_radius = 15.0;
+varying vec2 local_pos;
+
 void vertex() {
-	mask_uv = VERTEX / world_size;
+	local_pos = VERTEX;
 }
+
+float occ(vec2 c) {
+	if (c.x < 0.0 || c.y < 0.0 || c.x >= cells.x || c.y >= cells.y) {
+		return 0.0;
+	}
+	return texture(occ_tex, (c + vec2(0.5)) / cells).a;
+}
+
+float corner_cut(vec2 p, vec2 center, vec2 dir) {
+	vec2 q = (p - center) * -dir;
+	if (q.x <= 0.0 || q.y <= 0.0) {
+		return 1.0;
+	}
+	float dist = length(q);
+	return 1.0 - smoothstep(corner_radius - 1.2, corner_radius + 0.2, dist);
+}
+
 void fragment() {
-	float mask_alpha = texture(mask_tex, mask_uv).a;
-	COLOR.a *= mask_alpha;
-	if (COLOR.a <= 0.002) {
+	vec2 cell = floor(local_pos / cell_size);
+	vec2 p = local_pos - cell * cell_size;
+	float r = corner_radius;
+	float s = cell_size;
+	bool n = occ(cell + vec2(0.0, -1.0)) < 0.5;
+	bool e = occ(cell + vec2(1.0, 0.0)) < 0.5;
+	bool so = occ(cell + vec2(0.0, 1.0)) < 0.5;
+	bool w = occ(cell + vec2(-1.0, 0.0)) < 0.5;
+	float a = 1.0;
+	if (n && w) {
+		a = min(a, corner_cut(p, vec2(r, r), vec2(1.0, 1.0)));
+	}
+	if (n && e) {
+		a = min(a, corner_cut(p, vec2(s - r, r), vec2(-1.0, 1.0)));
+	}
+	if (so && w) {
+		a = min(a, corner_cut(p, vec2(r, s - r), vec2(1.0, -1.0)));
+	}
+	if (so && e) {
+		a = min(a, corner_cut(p, vec2(s - r, s - r), vec2(-1.0, -1.0)));
+	}
+	COLOR.a *= a;
+	if (COLOR.a < 0.01) {
 		discard;
 	}
 }
@@ -35,84 +75,46 @@ static func _get_shader() -> Shader:
 	return _shader
 
 
-static func _pack_points(points: PackedVector2Array) -> String:
-	var parts: PackedStringArray = PackedStringArray()
-	for point in points:
-		parts.append("%d;%d" % [int(round(point.x * 10.0)), int(round(point.y * 10.0))])
-	return ",".join(parts)
-
-
-static func _collect_polygons(room: RoomData, preview: PackedVector2Array) -> Array:
-	var polygons: Array = []
-	if room != null:
-		for shape in room.edge_shapes:
-			if shape is PackedVector2Array and (shape as PackedVector2Array).size() >= 3:
-				polygons.append(shape)
-	if preview.size() >= 3:
-		polygons.append(preview)
-	return polygons
-
-
-static func signature(room: RoomData, preview: PackedVector2Array = PackedVector2Array()) -> String:
-	## Пустая строка — формы нет, обрезка не нужна.
-	var polygons: Array = _collect_polygons(room, preview)
-	if polygons.is_empty():
+static func signature(room: RoomData) -> String:
+	## Подпись карты занятости: размер комнаты и список занятых клеток платформ.
+	if room == null:
 		return ""
 	var parts: PackedStringArray = PackedStringArray()
-	for poly in polygons:
-		parts.append(_pack_points(poly))
-	return "|".join(parts)
+	for row in room.get_ordered_entries(GameConfig.LAYER_TERRAIN):
+		parts.append("%d,%d" % [row.cell.x, row.cell.y])
+	if parts.is_empty():
+		return ""
+	return "%dx%d|%s" % [room.width, room.height, ";".join(parts)]
 
 
-static func get_texture(room: RoomData, preview: PackedVector2Array = PackedVector2Array()) -> ImageTexture:
-	## Текстура маски для комнаты (и черновика формы). null, если формы нет.
-	var sig: String = signature(room, preview)
+static func get_texture(room: RoomData) -> ImageTexture:
+	## Текстура занятости (1 тексель = 1 клетка). null, если платформ нет.
+	var sig: String = signature(room)
 	if sig == "":
 		return null
 	if sig == _tex_signature and _tex != null:
 		return _tex
 	_tex_signature = sig
-	_tex = _build_texture(room, preview)
+	_tex = _build_texture(room)
 	return _tex
 
 
-static func _build_texture(room: RoomData, preview: PackedVector2Array) -> ImageTexture:
-	var world: Vector2 = Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE))
-	var texel: float = maxf(MIN_TEXEL_SIZE, maxf(world.x, world.y) / float(MAX_TEXELS))
-	var tex_w: int = maxi(1, int(ceil(world.x / texel)))
-	var tex_h: int = maxi(1, int(ceil(world.y / texel)))
-	var polygons: Array = _collect_polygons(room, preview)
-	var bounds: Array = []
-	for poly in polygons:
-		var min_p: Vector2 = poly[0]
-		var max_p: Vector2 = poly[0]
-		for point in poly:
-			min_p = Vector2(minf(min_p.x, point.x), minf(min_p.y, point.y))
-			max_p = Vector2(maxf(max_p.x, point.x), maxf(max_p.y, point.y))
-		bounds.append(Rect2(min_p, max_p - min_p))
-	var image: Image = Image.create(tex_w, tex_h, false, Image.FORMAT_RGBA8)
+static func _build_texture(room: RoomData) -> ImageTexture:
+	var image: Image = Image.create(maxi(room.width, 1), maxi(room.height, 1), false, Image.FORMAT_RGBA8)
 	image.fill(Color(0.0, 0.0, 0.0, 0.0))
 	var white: Color = Color(1.0, 1.0, 1.0, 1.0)
-	for y in range(tex_h):
-		var py: float = (float(y) + 0.5) * texel
-		for x in range(tex_w):
-			var px: float = (float(x) + 0.5) * texel
-			var point: Vector2 = Vector2(px, py)
-			for index in range(polygons.size()):
-				var rect: Rect2 = bounds[index]
-				if px < rect.position.x or py < rect.position.y or px > rect.end.x or py > rect.end.y:
-					continue
-				if Geometry2D.is_point_in_polygon(point, polygons[index]):
-					image.set_pixel(x, y, white)
-					break
+	for row in room.get_ordered_entries(GameConfig.LAYER_TERRAIN):
+		var cell: Vector2i = row.cell
+		if cell.x >= 0 and cell.y >= 0 and cell.x < room.width and cell.y < room.height:
+			image.set_pixel(cell.x, cell.y, white)
 	return ImageTexture.create_from_image(image)
 
 
-static func apply_material(canvas: CanvasItem, room: RoomData, preview: PackedVector2Array = PackedVector2Array()) -> void:
-	## Навешивает шейдер обрезки на слой платформ. Без формы снимает шейдер.
+static func apply_material(canvas: CanvasItem, room: RoomData) -> void:
+	## Навешивает шейдер скругления края на слой платформ. Без платформ снимает шейдер.
 	if canvas == null:
 		return
-	var texture: ImageTexture = get_texture(room, preview)
+	var texture: ImageTexture = get_texture(room)
 	if texture == null:
 		if canvas.material is ShaderMaterial and canvas.material.resource_name == MATERIAL_TAG:
 			canvas.material = null
@@ -125,5 +127,7 @@ static func apply_material(canvas: CanvasItem, room: RoomData, preview: PackedVe
 		material.shader = _get_shader()
 		material.resource_name = MATERIAL_TAG
 		canvas.material = material
-	material.set_shader_parameter("mask_tex", texture)
-	material.set_shader_parameter("world_size", Vector2(float(room.width * GameConfig.CELL_SIZE), float(room.height * GameConfig.CELL_SIZE)))
+	material.set_shader_parameter("occ_tex", texture)
+	material.set_shader_parameter("cells", Vector2(float(room.width), float(room.height)))
+	material.set_shader_parameter("cell_size", float(GameConfig.CELL_SIZE))
+	material.set_shader_parameter("corner_radius", CORNER_RADIUS)

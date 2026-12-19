@@ -6,7 +6,7 @@ extends Control
 ## передаёт клетки/жесты. Перерисовка идёт по queue_redraw(), не каждый кадр.
 ##
 ## Отрисовка разбита на три дочерних слоя по порядку:
-## BaseLayer (фон + сетка) -> TerrainLayer (платформы с шейдером маски формы края)
+## BaseLayer (фон + сетка) -> TerrainLayer (платформы со скруглённым краем)
 ## -> ContentLayer (фон-декор, объекты, выделение и прочие оверлеи).
 ## Parent сам ничего не рисует, поэтому платформы оказываются между фоном и объектами.
 
@@ -18,7 +18,6 @@ const MIN_ZOOM: float = 0.3
 const MAX_ZOOM: float = 3.0
 const WHEEL_FACTOR: float = 1.12
 const PINCH_ZOOM_FACTOR: float = 1.0
-const SHAPE_CLOSE_RADIUS: float = 14.0
 
 
 class CanvasLayerDraw extends Control:
@@ -46,7 +45,6 @@ var _drag_kind: String = ""
 var _drag_start_cell: Vector2i = INVALID_CELL
 var _drag_end_cell: Vector2i = INVALID_CELL
 var _last_paint_cell: Vector2i = INVALID_CELL
-var _shape_press_count: int = 0
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -115,8 +113,6 @@ func setup(p_controller: EditorController) -> void:
 		controller.active_item_changed.connect(_on_active_item_changed)
 	if not controller.room_replaced.is_connected(_on_room_replaced):
 		controller.room_replaced.connect(_on_room_replaced)
-	if not controller.shape_draft_changed.is_connected(_on_shape_draft_changed):
-		controller.shape_draft_changed.connect(_on_shape_draft_changed)
 	_sync_terrain_layer()
 	canvas_size_hint_changed()
 	call_deferred("fit_view")
@@ -147,17 +143,6 @@ func _sync_terrain_layer() -> void:
 	if _terrain_layer == null or controller == null:
 		return
 	_terrain_layer.set_room(controller.room)
-	_sync_shape_preview()
-
-
-func _sync_shape_preview() -> void:
-	if _terrain_layer == null or controller == null:
-		return
-	var preview: PackedVector2Array = controller.shape_preview_polygon()
-	if preview.size() < 3:
-		preview = PackedVector2Array()
-	_terrain_layer.set_preview(preview)
-
 
 # ---------------------------------------------------------------------------
 # Вид: масштаб и панорамирование
@@ -262,10 +247,6 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 			canvas.draw_rect(selected_rect.grow(1.5 * px), GamePalette.ACCENT, false, 2.5 * px)
 
 	var tool: String = controller.tool
-	if tool == "shape":
-		_draw_shape_overlay(canvas, room, px)
-		return
-
 	var hover_valid: bool = room.in_bounds(_hover_cell)
 	if hover_valid:
 		var hover_rect: Rect2 = GameConfig.cell_rect(_hover_cell)
@@ -313,37 +294,6 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 				if target_cell != controller.selected_cell:
 					ItemVisuals.draw_entry(canvas, entry, GameConfig.cell_to_center(target_cell), 0.62)
 				canvas.draw_rect(GameConfig.cell_rect(target_cell).grow(1.0), GamePalette.ACCENT, false, 2.5 * px)
-
-
-func _draw_shape_overlay(canvas: CanvasItem, room: RoomData, px: float) -> void:
-	## Контуры готовых форм и черновик новой формы.
-	var accent: Color = Color(1.0, 0.82, 0.3, 0.95)
-	var teal: Color = Color(0.18, 0.83, 0.75, 0.95)
-	for shape in room.edge_shapes:
-		if not (shape is PackedVector2Array) or (shape as PackedVector2Array).size() < 3:
-			continue
-		var poly: PackedVector2Array = shape
-		canvas.draw_colored_polygon(poly, Color(1.0, 0.82, 0.3, 0.09))
-		var closed: PackedVector2Array = PackedVector2Array(poly)
-		closed.append(poly[0])
-		canvas.draw_polyline(closed, accent, 2.5 * px, true)
-		for point in poly:
-			canvas.draw_circle(point, 3.5 * px, accent)
-	var draft: PackedVector2Array = controller.shape_draft
-	if draft.is_empty():
-		return
-	var line: PackedVector2Array = PackedVector2Array(draft)
-	if controller.shape_cursor_active:
-		line.append(controller.shape_cursor)
-	if line.size() >= 2:
-		canvas.draw_polyline(line, teal, 2.5 * px, true)
-	if controller.shape_cursor_active and draft.size() >= 2:
-		canvas.draw_polyline(PackedVector2Array([controller.shape_cursor, draft[0]]), Color(0.18, 0.83, 0.75, 0.45), 2.0 * px, true)
-	for index in range(draft.size()):
-		var is_first: bool = index == 0
-		canvas.draw_circle(draft[index], (6.5 if is_first else 4.0) * px, accent if is_first else Color(1.0, 1.0, 1.0, 0.95))
-		if is_first and draft.size() >= 3:
-			canvas.draw_arc(draft[index], 12.0 * px, 0.0, TAU, 20, accent, 2.0 * px)
 
 
 func _draw_fx_accents(canvas: CanvasItem, room: RoomData, px: float) -> void:
@@ -427,18 +377,12 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 		accept_event()
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
-		if event.pressed and controller.tool == "shape":
-			controller.remove_last_shape_point()
 		accept_event()
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			grab_focus()
 			_set_hover_from_local(local_pos)
-			if controller.tool == "shape" and event.double_click:
-				controller.finish_shape()
-				accept_event()
-				return
 			_begin_pointer_press(local_pos, MOUSE_BUTTON_LEFT)
 		else:
 			_begin_pointer_release(local_pos)
@@ -493,10 +437,6 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
 		_touches[event.index] = event.position
 		if _touches.size() == 2:
-			if _drag_kind == "shape":
-				_drag_kind = ""
-				_pointer_down = false
-				controller.cancel_shape_draft()
 			_begin_pinch()
 	else:
 		_touches.erase(event.index)
@@ -567,8 +507,6 @@ func _update_pinch() -> void:
 # ---------------------------------------------------------------------------
 
 func _set_hover_from_local(local_pos: Vector2) -> void:
-	if controller != null and controller.tool == "shape":
-		controller.update_shape_cursor(screen_to_world(local_pos))
 	var cell: Vector2i = local_to_cell(local_pos)
 	if controller == null or controller.room == null or not controller.room.in_bounds(cell):
 		cell = INVALID_CELL
@@ -585,17 +523,6 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_panning = true
 			_pan_last = local_pos
 			_drag_kind = ""
-		return
-	if controller.tool == "shape":
-		var started: bool = controller.begin_shape_drag(screen_to_world(local_pos), SHAPE_CLOSE_RADIUS / maxf(zoom, 0.1))
-		if started:
-			_pointer_down = true
-			_drag_kind = "shape"
-			_shape_press_count = controller.shape_draft.size()
-		else:
-			_pointer_down = false
-			_drag_kind = ""
-		_queue_redraw_all()
 		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
@@ -634,9 +561,6 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
-	if _drag_kind == "shape":
-		controller.add_shape_stroke_point(screen_to_world(local_pos))
-		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
 		return
@@ -667,13 +591,6 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
-	if _drag_kind == "shape":
-		_drag_kind = ""
-		if controller.shape_draft.size() >= _shape_press_count + 3:
-			controller.finish_shape_stroke()
-		_set_hover_from_local(local_pos)
-		_queue_redraw_all()
-		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	var inside: bool = controller.room.in_bounds(cell)
 	if _drag_kind == "rect" and _drag_start_cell.x >= 0:
@@ -698,11 +615,6 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 
 func _on_room_changed() -> void:
 	_sync_terrain_layer()
-	_queue_redraw_all()
-
-
-func _on_shape_draft_changed() -> void:
-	_sync_shape_preview()
 	_queue_redraw_all()
 
 

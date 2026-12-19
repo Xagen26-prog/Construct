@@ -65,13 +65,13 @@ func _build_static(room: RoomData) -> void:
 		var x: int = 0
 		while x < room.width:
 			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-			if entry == null or not Registry.is_solid_tile(str(entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
+			if entry == null or not Registry.is_solid_tile(str(entry.id)):
 				x += 1
 				continue
 			var start_x: int = x
 			while x < room.width:
 				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-				if next_entry == null or not Registry.is_solid_tile(str(next_entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
+				if next_entry == null or not Registry.is_solid_tile(str(next_entry.id)):
 					break
 				x += 1
 			_add_rect_shape(body, Vector2((float(start_x) + float(x - start_x) * 0.5) * cell_size, (float(y) + 0.5) * cell_size), Vector2(float(x - start_x) * cell_size, cell_size), false)
@@ -79,13 +79,13 @@ func _build_static(room: RoomData) -> void:
 		x = 0
 		while x < room.width:
 			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-			if entry == null or not Registry.is_one_way(str(entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
+			if entry == null or not Registry.is_one_way(str(entry.id)):
 				x += 1
 				continue
 			var start_x: int = x
 			while x < room.width:
 				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-				if next_entry == null or not Registry.is_one_way(str(next_entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
+				if next_entry == null or not Registry.is_one_way(str(next_entry.id)):
 					break
 				x += 1
 			var count: int = x - start_x
