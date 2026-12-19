@@ -12,7 +12,7 @@ extends RefCounted
 const THEME_DIR: String = "user://floor_themes"
 const FLOOR_SIZE: Vector2i = Vector2i(48, 48)
 const EDGE_SIZE: Vector2i = Vector2i(48, 16)
-const HINT_TEXT: String = "Спрайт пола: 48×48 px. Спрайт кромки: 48×16 px. PNG, WebP или JPG. Файлы копируются в тему пола."
+const HINT_TEXT: String = "Спрайты любого размера подгоняются: пол — 48×48 px, кромка — 48×16 px. PNG, WebP или JPG. Файлы копируются в тему пола."
 
 
 static func theme_path(id: String) -> String:
@@ -179,22 +179,18 @@ static func _expected_for(kind: String) -> Dictionary:
 
 
 static func validate_sprite(path: String, kind: String) -> Dictionary:
-	## Проверяет картинку и её размер. kind: "floor" или "edge".
+	## Читает картинку и подгоняет её до размера спрайта. kind: "floor" или "edge".
 	var expected: Dictionary = _expected_for(kind)
 	var expected_size: Vector2i = expected.size
-	var label: String = str(expected.label)
 	var decoded: Dictionary = _decode_image(path)
 	if not bool(decoded.get("ok", false)):
-		return {"ok": false, "error": str(decoded.get("error", "Не удалось прочитать изображение.")), "image": null}
+		return {"ok": false, "error": str(decoded.get("error", "Не удалось прочитать изображение.")), "image": null, "resized": false, "original_size": Vector2i.ZERO}
 	var image: Image = decoded.image
 	var actual: Vector2i = Vector2i(image.get_width(), image.get_height())
-	if actual != expected_size:
-		return {
-			"ok": false,
-			"error": "%s должен быть %d×%d px, а выбран %d×%d px." % [label, expected_size.x, expected_size.y, actual.x, actual.y],
-			"image": null,
-		}
-	return {"ok": true, "error": "", "image": image}
+	var resized: bool = actual != expected_size
+	if resized:
+		image.resize(expected_size.x, expected_size.y, Image.INTERPOLATE_LANCZOS)
+	return {"ok": true, "error": "", "image": image, "resized": resized, "original_size": actual}
 
 
 static func _unique_id(title: String) -> String:

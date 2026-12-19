@@ -34,6 +34,7 @@ var _floor_title_edit: LineEdit = null
 var _floor_sprites_message: Label = null
 var _floor_floor_preview: TextureRect = null
 var _floor_edge_preview: TextureRect = null
+var _scroll_context_key: String = ""
 
 
 func _ready() -> void:
@@ -61,6 +62,8 @@ func setup(p_controller: EditorController) -> void:
 		controller.history_changed.connect(_on_selection_changed)
 	if not controller.grid_changed.is_connected(_on_grid_changed):
 		controller.grid_changed.connect(_on_grid_changed)
+	if not controller.tool_changed.is_connected(_on_tool_changed):
+		controller.tool_changed.connect(_on_tool_changed)
 	_rebuild()
 
 
@@ -95,9 +98,33 @@ func _on_grid_changed(_enabled: bool) -> void:
 	_on_selection_changed()
 
 
+func _on_tool_changed(_tool_id: String) -> void:
+	_on_selection_changed()
+
+
+func _next_scroll_context_key() -> String:
+	if controller == null:
+		return ""
+	var room_id: int = controller.room.get_instance_id() if controller.room != null else 0
+	var cell: Vector2i = controller.selected_cell if controller.selected_cell != null else Vector2i(-1, -1)
+	return "%d|%s|%d,%d|%s" % [room_id, controller.selected_layer, cell.x, cell.y, controller.tool]
+
+
 func _rebuild_deferred() -> void:
 	_rebuild_queued = false
 	_rebuild()
+
+
+func _restore_scroll_deferred(target: int) -> void:
+	## Возвращает прокрутку после пересборки, когда контейнер уже посчитал размеры.
+	if target <= 0 or _scroll == null or not is_instance_valid(_scroll):
+		return
+	if not is_inside_tree():
+		_scroll.scroll_vertical = target
+		return
+	await get_tree().process_frame
+	if _scroll != null and is_instance_valid(_scroll):
+		_scroll.scroll_vertical = target
 
 
 func _clear_content() -> void:
@@ -118,13 +145,21 @@ func _rebuild() -> void:
 	_floor_sprites_message = null
 	_floor_floor_preview = null
 	_floor_edge_preview = null
+	# Прокрутка сохраняется при обновлении свойств (базовый пол, Undo и т.п.)
+	# и сбрасывается вверх только при смене выделения, комнаты или инструмента.
+	var prev_scroll: int = _scroll.scroll_vertical if _scroll != null else 0
+	var context_key: String = _next_scroll_context_key()
+	var keep_scroll: bool = context_key == _scroll_context_key
+	_scroll_context_key = context_key
+	var target_scroll: int = prev_scroll if keep_scroll else 0
 	if _scroll != null:
-		_scroll.scroll_vertical = 0
+		_scroll.scroll_vertical = target_scroll
+		call_deferred("_restore_scroll_deferred", target_scroll)
 	if controller == null:
 		_content.add_child(UiKit.label("Нет контроллера.", 14, GamePalette.TEXT_MUTED, true))
 		return
-	_build_floor_section()
-	_content.add_child(UiKit.separator())
+	if _build_floor_section():
+		_content.add_child(UiKit.separator())
 	var entry: Variant = controller.get_selected_entry()
 	if entry == null or controller.selected_cell == null:
 		var hint: Label = UiKit.label("Выберите деталь инструментом «Выделение» в верхней панели, чтобы изменить её свойства.", 14, GamePalette.TEXT_MUTED, true)
@@ -166,9 +201,13 @@ func _rebuild() -> void:
 # Настройки пола (Mario Maker): тема, базовый пол, сброс, сетка
 # ---------------------------------------------------------------------------
 
-func _build_floor_section() -> void:
+func _build_floor_section() -> bool:
+	# Свойства пола показываются только для инструментов пола и «сворачиваются»
+	# при выборе других инструментов.
 	if controller == null or controller.room == null or controller.room.floor_layer == null:
-		return
+		return false
+	if not controller.is_floor_tool():
+		return false
 	var floor: FloorLayer = controller.room.floor_layer
 	_content.add_child(UiKit.label("ПОЛ", 13, GamePalette.TEXT_MUTED, true))
 	# Тема пола.
@@ -339,6 +378,7 @@ func _build_floor_section() -> void:
 	grid_check.focus_mode = Control.FOCUS_NONE
 	grid_check.toggled.connect(_on_show_grid_toggled)
 	_content.add_child(grid_check)
+	return true
 
 
 func _on_floor_theme_selected(index: int) -> void:
@@ -372,9 +412,9 @@ func _open_floor_file_dialog(kind: String) -> void:
 		_floor_file_dialog.file_selected.connect(_on_floor_file_selected)
 		add_child(_floor_file_dialog)
 	if kind == "edge":
-		_floor_file_dialog.title = "Спрайт кромки — 48×16 px"
+		_floor_file_dialog.title = "Спрайт кромки — подгонка до 48×16 px"
 	else:
-		_floor_file_dialog.title = "Спрайт пола — 48×48 px"
+		_floor_file_dialog.title = "Спрайт пола — подгонка до 48×48 px"
 	_floor_file_dialog.current_dir = "user://"
 	_floor_file_dialog.popup_centered_ratio(0.7)
 
@@ -385,13 +425,18 @@ func _on_floor_file_selected(path: String) -> void:
 		return
 	var check: Dictionary = FloorThemes.validate_sprite(clean, _floor_file_kind)
 	if not bool(check.get("ok", false)):
-		_set_floor_sprites_message(str(check.get("error", "Неверный размер спрайта.")))
+		_set_floor_sprites_message(str(check.get("error", "Не удалось прочитать спрайт.")), true)
 		return
 	if _floor_file_kind == "edge":
 		_floor_edge_source = clean
 	else:
 		_floor_floor_source = clean
-	_set_floor_sprites_message("")
+	if bool(check.get("resized", false)):
+		var target: Vector2i = FloorThemes.EDGE_SIZE if _floor_file_kind == "edge" else FloorThemes.FLOOR_SIZE
+		var original: Vector2i = check.get("original_size", target)
+		_set_floor_sprites_message("Спрайт подогнан: %d×%d → %d×%d px." % [original.x, original.y, target.x, target.y], false)
+	else:
+		_set_floor_sprites_message("")
 	_update_floor_source_previews()
 
 
@@ -402,10 +447,11 @@ func _update_floor_source_previews() -> void:
 		_floor_edge_preview.texture = SpriteLoader.load_texture(_floor_edge_source)
 
 
-func _set_floor_sprites_message(text: String) -> void:
+func _set_floor_sprites_message(text: String, is_error: bool = true) -> void:
 	if _floor_sprites_message != null and is_instance_valid(_floor_sprites_message):
 		_floor_sprites_message.text = text
 		_floor_sprites_message.visible = text != ""
+		_floor_sprites_message.add_theme_color_override("font_color", GamePalette.DANGER if is_error else GamePalette.TEXT_MUTED)
 
 
 func _on_floor_save_theme_pressed() -> void:
