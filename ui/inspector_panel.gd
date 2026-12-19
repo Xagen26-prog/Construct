@@ -19,6 +19,12 @@ var _sprite_dialog: FileDialog = null
 var _sprite_preview: TextureRect = null
 var _sprite_path_label: Label = null
 var _preset_dialog: Control = null
+var _kit_dialog: Control = null
+var _kit_slot_option: OptionButton = null
+var _kit_list_label: Label = null
+var _kit_preview_row: HBoxContainer = null
+var _kit_file_dialog: FileDialog = null
+var _kit_selected_slot: String = "bodies"
 
 
 func _ready() -> void:
@@ -306,7 +312,171 @@ func _build_walker_sprite_row() -> void:
 	edit.text_submitted.connect(_on_sprite_path_submitted)
 	edit.focus_exited.connect(_on_sprite_path_focus_exited.bind(edit))
 	_content.add_child(edit)
+	var regen_code: Button = UiKit.button("Перегенерировать (код)", false, 44)
+	regen_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	regen_code.add_theme_font_size_override("font_size", 13)
+	regen_code.pressed.connect(_on_regenerate_pressed.bind(EnemySpriteGenerator.MODE_CODE_FAST))
+	_content.add_child(regen_code)
+	var regen_kit: Button = UiKit.button("Перегенерировать (заготовки)", false, 44)
+	regen_kit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	regen_kit.add_theme_font_size_override("font_size", 13)
+	regen_kit.pressed.connect(_on_regenerate_pressed.bind(EnemySpriteGenerator.MODE_KIT_COMPOSITE))
+	_content.add_child(regen_kit)
+	var kit_manager: Button = UiKit.button("Менеджер заготовок", false, 44)
+	kit_manager.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kit_manager.add_theme_font_size_override("font_size", 13)
+	kit_manager.pressed.connect(_open_kit_manager_dialog)
+	_content.add_child(kit_manager)
 	_update_sprite_preview()
+
+
+func _on_regenerate_pressed(mode: String) -> void:
+	if controller == null:
+		return
+	var result: Dictionary = controller.regenerate_enemy_sprite(mode)
+	if not bool(result.get("ok", false)):
+		controller.status_message.emit(str(result.get("error", "Не удалось перегенерировать спрайт.")))
+		return
+	_update_sprite_preview()
+
+
+# ---------------------------------------------------------------------------
+# Менеджер заготовок
+# ---------------------------------------------------------------------------
+
+func _close_kit_dialog() -> void:
+	if _kit_dialog != null and is_instance_valid(_kit_dialog):
+		if _kit_dialog.get_parent() != null:
+			_kit_dialog.get_parent().remove_child(_kit_dialog)
+		_kit_dialog.queue_free()
+	_kit_dialog = null
+	_kit_slot_option = null
+	_kit_list_label = null
+	_kit_preview_row = null
+
+
+func _open_kit_manager_dialog() -> void:
+	if controller == null:
+		return
+	_close_kit_dialog()
+	var overlay: Control = Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 250
+	_kit_dialog = overlay
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(360.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	center.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	box.add_child(UiKit.label("Менеджер заготовок", 18, GamePalette.TEXT, true))
+	var hint: Label = UiKit.label("PNG/WebP/JPG. Базовый холст 128×128, детали центрируются по якорям. Формат: user://enemy_kits/<slot>/; якоря можно задать в user://enemy_kits/manifest.json (anchors: anchor_body, anchor_head, anchor_visor, anchor_weapon, anchor_shield, anchor_cape).", 12, GamePalette.TEXT_MUTED, true)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
+	box.add_child(UiKit.label("Категория", 13, GamePalette.TEXT_MUTED, true))
+	_kit_slot_option = OptionButton.new()
+	_kit_slot_option.custom_minimum_size = Vector2(0.0, 48.0)
+	_kit_slot_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_kit_slot_option.focus_mode = Control.FOCUS_NONE
+	for slot in EnemySpriteGenerator.KIT_SLOTS:
+		var slot_id: String = str(slot)
+		_kit_slot_option.add_item("%s (%s)" % [str(EnemySpriteGenerator.SLOT_TITLES.get(slot_id, slot_id)), slot_id])
+	_kit_slot_option.select(maxi(EnemySpriteGenerator.KIT_SLOTS.find(_kit_selected_slot), 0))
+	_kit_slot_option.item_selected.connect(_on_kit_slot_selected)
+	box.add_child(_kit_slot_option)
+	_kit_list_label = UiKit.label("", 13, GamePalette.TEXT, true)
+	_kit_list_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_kit_list_label)
+	_kit_preview_row = HBoxContainer.new()
+	_kit_preview_row.add_theme_constant_override("separation", 6)
+	box.add_child(_kit_preview_row)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	box.add_child(buttons)
+	var load_button: Button = UiKit.button("Загрузить заготовки...", true, 48)
+	load_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	load_button.add_theme_font_size_override("font_size", 13)
+	load_button.pressed.connect(_open_kit_file_dialog)
+	buttons.add_child(load_button)
+	var close_button: Button = UiKit.button("Закрыть", false, 48)
+	close_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close_button.pressed.connect(_close_kit_dialog)
+	buttons.add_child(close_button)
+	_root_control().add_child(overlay)
+	_refresh_kit_manager()
+
+
+func _on_kit_slot_selected(index: int) -> void:
+	if index < 0 or index >= EnemySpriteGenerator.KIT_SLOTS.size():
+		return
+	_kit_selected_slot = str(EnemySpriteGenerator.KIT_SLOTS[index])
+	_refresh_kit_manager()
+
+
+func _refresh_kit_manager() -> void:
+	if _kit_list_label == null or _kit_preview_row == null:
+		return
+	var all_parts: Dictionary = EnemySpriteGenerator.list_kit_parts()
+	var parts: Array = all_parts.get(_kit_selected_slot, [])
+	var names: Array = []
+	for part in parts:
+		if part is Dictionary:
+			names.append(str(part.get("name", "")))
+	if names.is_empty():
+		_kit_list_label.text = "Категория «%s»: заготовок нет (user://enemy_kits/%s/)." % [str(EnemySpriteGenerator.SLOT_TITLES.get(_kit_selected_slot, _kit_selected_slot)), _kit_selected_slot]
+	else:
+		_kit_list_label.text = "Категория «%s»: %d шт. — %s" % [str(EnemySpriteGenerator.SLOT_TITLES.get(_kit_selected_slot, _kit_selected_slot)), parts.size(), ", ".join(names.slice(0, 6))]
+	for child in _kit_preview_row.get_children():
+		_kit_preview_row.remove_child(child)
+		child.queue_free()
+	for part in parts.slice(0, 4):
+		if not (part is Dictionary):
+			continue
+		var thumb: TextureRect = TextureRect.new()
+		thumb.custom_minimum_size = Vector2(48.0, 48.0)
+		thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		thumb.texture = SpriteLoader.load_texture(str(part.get("path", "")))
+		_kit_preview_row.add_child(thumb)
+
+
+func _open_kit_file_dialog() -> void:
+	if _kit_file_dialog == null:
+		_kit_file_dialog = FileDialog.new()
+		_kit_file_dialog.title = "Загрузить заготовки"
+		_kit_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES
+		_kit_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_kit_file_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
+		_kit_file_dialog.use_native_dialog = false
+		_kit_file_dialog.files_selected.connect(_on_kit_files_selected)
+		add_child(_kit_file_dialog)
+	_kit_file_dialog.current_dir = "user://"
+	_kit_file_dialog.popup_centered_ratio(0.7)
+
+
+func _on_kit_files_selected(paths: PackedStringArray) -> void:
+	if controller == null:
+		return
+	var result: Dictionary = EnemySpriteGenerator.import_kit_files(_kit_selected_slot, Array(paths))
+	var imported: Array = result.get("imported", [])
+	var errors: Array = result.get("errors", [])
+	if not imported.is_empty():
+		var message: String = "Загружено заготовок: %d → user://enemy_kits/%s/" % [imported.size(), _kit_selected_slot]
+		if not errors.is_empty():
+			message += " (ошибок: %d)" % errors.size()
+		controller.status_message.emit(message)
+	elif not errors.is_empty():
+		controller.status_message.emit("Не удалось загрузить заготовки: %s" % str(errors[0]))
+	_refresh_kit_manager()
 
 
 func _update_sprite_preview() -> void:

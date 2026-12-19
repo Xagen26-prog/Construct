@@ -70,6 +70,11 @@ var _tool_buttons: Dictionary = {}
 var _enemy_preset_ids: Array = []
 var _delete_preset_dialog: Control = null
 var _delete_preset_id: String = ""
+var _gen_dialog: Control = null
+var _gen_prompt_edit: LineEdit = null
+var _gen_mode_option: OptionButton = null
+var _gen_error_label: Label = null
+var _gen_tool_before: String = ""
 var _status_text: String = ""
 var _run_screen: RunScreen = null
 
@@ -712,6 +717,9 @@ func _refresh_enemy_preset_menu() -> void:
 		var delete_index: int = _enemy_preset_ids.size() + 1
 		enemy_preset_menu.add_item("Удалить активный пресет...", 9001)
 		enemy_preset_menu.set_item_metadata(delete_index, "delete")
+	enemy_preset_menu.add_separator()
+	enemy_preset_menu.add_item("Сгенерировать (быстрый код)", 9101)
+	enemy_preset_menu.add_item("Сгенерировать из заготовок", 9102)
 
 
 func _on_enemy_preset_menu_id_pressed(id: int) -> void:
@@ -720,12 +728,115 @@ func _on_enemy_preset_menu_id_pressed(id: int) -> void:
 	if id == 9001:
 		_open_delete_preset_dialog()
 		return
+	if id == 9101:
+		_open_generate_dialog(EnemySpriteGenerator.MODE_CODE_FAST)
+		return
+	if id == 9102:
+		_open_generate_dialog(EnemySpriteGenerator.MODE_KIT_COMPOSITE)
+		return
 	if id < 0 or id >= _enemy_preset_ids.size():
 		return
 	var preset_id: String = str(_enemy_preset_ids[id])
 	controller.select_enemy_preset(preset_id)
 	_status_text = "Пресет врага: %s" % controller.active_enemy_preset_name()
 	_refresh_info()
+
+
+func _open_generate_dialog(mode: String) -> void:
+	## Компактный модал генерации спрайта по слову. После закрытия
+	## возвращает инструмент, который был активен до открытия.
+	if controller == null or modal_layer.visible or _run_screen != null:
+		return
+	_gen_tool_before = controller.tool
+	var overlay: Control = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_gen_dialog = overlay
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(340.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	center.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	box.add_child(UiKit.label("Генерация спрайта врага", 18, GamePalette.TEXT, true))
+	box.add_child(UiKit.label("Слово или название", 13, GamePalette.TEXT_MUTED, true))
+	_gen_prompt_edit = LineEdit.new()
+	_gen_prompt_edit.placeholder_text = "Огненный щитоносец"
+	_gen_prompt_edit.max_length = 64
+	UiKit.input_height(_gen_prompt_edit, 48)
+	UiKit.fill_width(_gen_prompt_edit)
+	box.add_child(_gen_prompt_edit)
+	box.add_child(UiKit.label("Режим генерации", 13, GamePalette.TEXT_MUTED, true))
+	_gen_mode_option = OptionButton.new()
+	_gen_mode_option.custom_minimum_size = Vector2(0.0, 48.0)
+	_gen_mode_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gen_mode_option.focus_mode = Control.FOCUS_NONE
+	_gen_mode_option.add_item("Быстрый код (без заготовок)")
+	_gen_mode_option.add_item("Из заготовок (гибрид)")
+	_gen_mode_option.select(1 if mode == EnemySpriteGenerator.MODE_KIT_COMPOSITE else 0)
+	box.add_child(_gen_mode_option)
+	_gen_error_label = UiKit.label("", 13, GamePalette.DANGER, true)
+	_gen_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gen_error_label.visible = false
+	box.add_child(_gen_error_label)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	box.add_child(buttons)
+	var generate_button: Button = UiKit.button("Сгенерировать", true, 48)
+	generate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(generate_button)
+	var cancel_button: Button = UiKit.button("Отмена", false, 48)
+	cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(cancel_button)
+	generate_button.pressed.connect(_confirm_generate_dialog)
+	cancel_button.pressed.connect(func() -> void: _close_generate_dialog(true))
+	_gen_prompt_edit.text_submitted.connect(func(_text: String) -> void: _confirm_generate_dialog())
+	_open_modal(overlay)
+
+
+func _show_generate_error(text: String) -> void:
+	if _gen_error_label != null and is_instance_valid(_gen_error_label):
+		_gen_error_label.text = text
+		_gen_error_label.visible = text != ""
+
+
+func _confirm_generate_dialog() -> void:
+	if controller == null or _gen_prompt_edit == null:
+		return
+	var word: String = _gen_prompt_edit.text.strip_edges()
+	if word == "":
+		_show_generate_error("Введите слово или название врага.")
+		if _gen_prompt_edit.is_inside_tree():
+			_gen_prompt_edit.grab_focus()
+		return
+	var mode: String = EnemySpriteGenerator.MODE_CODE_FAST
+	if _gen_mode_option != null and _gen_mode_option.selected == 1:
+		mode = EnemySpriteGenerator.MODE_KIT_COMPOSITE
+	var result: Dictionary = controller.generate_enemy_from_prompt(word, mode)
+	if not bool(result.get("ok", false)):
+		_show_generate_error(str(result.get("error", "Не удалось сгенерировать спрайт.")))
+		return
+	_close_generate_dialog(true)
+
+
+func _close_generate_dialog(restore_tool: bool = true) -> void:
+	var previous_tool: String = _gen_tool_before
+	_gen_tool_before = ""
+	_gen_prompt_edit = null
+	_gen_mode_option = null
+	_gen_error_label = null
+	if _gen_dialog != null and is_instance_valid(_gen_dialog):
+		_close_modal(_gen_dialog)
+	_gen_dialog = null
+	if restore_tool and controller != null and previous_tool != "" and EditorController.TOOLS.has(previous_tool):
+		controller.set_tool(previous_tool)
 
 
 func _open_delete_preset_dialog() -> void:

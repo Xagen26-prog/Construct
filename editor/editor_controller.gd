@@ -261,6 +261,106 @@ func save_enemy_preset_as(display_name: String, overwrite: bool = false, as_copy
 	return result
 
 
+func generate_enemy_from_prompt(prompt_word: String, mode: String = EnemySpriteGenerator.MODE_CODE_FAST) -> Dictionary:
+	## Генерирует спрайт по слову, создаёт/обновляет пользовательский пресет
+	## в user://enemy_presets/ и сразу делает его активным для спавна.
+	var word: String = prompt_word.strip_edges()
+	if word == "":
+		return {"ok": false, "error": "Введите слово или название врага."}
+	var slug: String = EnemyPresets.slugify(word)
+	if slug == EnemyPresets.BUILTIN_ID:
+		return {"ok": false, "error": "Встроенный пресет patrol_default перезаписать нельзя. Укажите другое название."}
+	var generated: Dictionary = EnemySpriteGenerator.generate(word, slug, mode)
+	if not bool(generated.get("ok", false)):
+		return generated
+	var preset: Dictionary = EnemyPresets.load_preset(slug) if EnemyPresets.exists(slug) and slug != EnemyPresets.BUILTIN_ID else EnemyPresets.builtin_preset()
+	preset["id"] = slug
+	preset["display_name"] = word
+	preset["is_builtin"] = false
+	preset["sprite_path"] = str(generated.path)
+	preset["generation"] = {
+		"mode": str(generated.mode),
+		"prompt_word": word,
+		"seed": int(generated.seed),
+		"kit_version": str(generated.kit_version),
+	}
+	var saved: Dictionary = EnemyPresets.save_preset(preset, slug, true)
+	if not bool(saved.get("ok", false)):
+		return saved
+	_flush_preview()
+	active_enemy_preset_id = slug
+	enemy_preset_draft = EnemyPresets.load_preset(slug)
+	# Выбранному врагу сразу подставляем новый пресет и путь спрайта в комнату.
+	if _selected_is_walker():
+		var entry: Variant = get_selected_entry()
+		if entry != null:
+			var props: Dictionary = entry.props.duplicate(true)
+			props["preset_id"] = slug
+			var overrides: Dictionary = props.get("override_stats", {}).duplicate(true) if props.get("override_stats", {}) is Dictionary else {}
+			overrides["sprite_path"] = str(generated.path)
+			props["override_stats"] = overrides
+			var after_entry: Dictionary = {"id": "walker", "props": Registry.sanitize_props("walker", props).get("props", {})}
+			var change: Dictionary = _make_change(selected_layer, selected_cell, entry, after_entry)
+			var command: BatchCommand = BatchCommand.new(room, [change], "Враг: %s" % word)
+			command.execute()
+			_undo_stack.append(command)
+			_trim_history()
+			_redo_stack.clear()
+			history_changed.emit()
+	if active_item_id != "walker":
+		active_item_id = "walker"
+		active_item_changed.emit(active_item_id)
+	var fallback_note: String = " (заготовок нет — использован быстрый код)" if bool(generated.get("fallback", false)) else ""
+	status_message.emit("Пресет создан: %s%s" % [word, fallback_note])
+	enemy_presets_changed.emit()
+	enemy_preset_changed.emit(active_enemy_preset_id)
+	selection_changed.emit()
+	data_changed.emit()
+	return {"ok": true, "id": slug, "path": str(generated.path), "mode": str(generated.mode), "fallback": bool(generated.get("fallback", false)), "error": ""}
+
+
+func regenerate_enemy_sprite(mode: String = EnemySpriteGenerator.MODE_CODE_FAST) -> Dictionary:
+	## Перегенерирует спрайт активного пресета по сохранённому слову (или имени).
+	if is_active_enemy_preset_builtin():
+		return {"ok": false, "error": "Встроенный пресет patrol_default перезаписать нельзя. Сначала сохраните его под другим именем."}
+	var generation: Dictionary = enemy_preset_draft.get("generation", {})
+	var word: String = str(generation.get("prompt_word", "")).strip_edges()
+	if word == "":
+		word = str(enemy_preset_draft.get("display_name", "")).strip_edges()
+	if word == "":
+		return {"ok": false, "error": "У пресета нет слова для генерации. Укажите имя пресета."}
+	var slug: String = active_enemy_preset_id
+	if slug == "" or slug == EnemyPresets.BUILTIN_ID:
+		return {"ok": false, "error": "Встроенный пресет patrol_default перезаписать нельзя."}
+	var generated: Dictionary = EnemySpriteGenerator.generate(word, slug, mode)
+	if not bool(generated.get("ok", false)):
+		return generated
+	enemy_preset_draft["sprite_path"] = str(generated.path)
+	enemy_preset_draft["generation"] = {
+		"mode": str(generated.mode),
+		"prompt_word": word,
+		"seed": int(generated.seed),
+		"kit_version": str(generated.kit_version),
+	}
+	var saved: Dictionary = EnemyPresets.save_preset(enemy_preset_draft, slug, true)
+	if not bool(saved.get("ok", false)):
+		return saved
+	enemy_preset_draft = EnemyPresets.load_preset(slug)
+	if _selected_is_walker():
+		var entry: Variant = get_selected_entry()
+		if entry != null:
+			var overrides: Dictionary = entry.props.get("override_stats", {}).duplicate(true)
+			overrides["sprite_path"] = str(generated.path)
+			change_prop("override_stats", overrides)
+	var fallback_note: String = " (заготовок нет — использован быстрый код)" if bool(generated.get("fallback", false)) else ""
+	status_message.emit("Спрайт перегенерирован: %s%s" % [word, fallback_note])
+	enemy_presets_changed.emit()
+	enemy_preset_changed.emit(active_enemy_preset_id)
+	selection_changed.emit()
+	data_changed.emit()
+	return {"ok": true, "id": slug, "path": str(generated.path), "mode": str(generated.mode), "fallback": bool(generated.get("fallback", false)), "error": ""}
+
+
 func delete_active_enemy_preset() -> Dictionary:
 	if is_active_enemy_preset_builtin():
 		return {"ok": false, "error": "Встроенный пресет удалить нельзя."}

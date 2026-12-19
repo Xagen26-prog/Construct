@@ -128,6 +128,7 @@ static func builtin_preset() -> Dictionary:
 		"base_type": "walker",
 		"is_builtin": true,
 		"sprite_path": "",
+		"generation": {"mode": "", "prompt_word": "", "seed": 0, "kit_version": ""},
 	}
 	for def in FIELDS:
 		var section: String = str(def.section)
@@ -175,6 +176,14 @@ static func normalize(raw: Variant, forced_id: String = "") -> Dictionary:
 	preset["base_type"] = str(source.get("base_type", "walker"))
 	preset["is_builtin"] = bool(source.get("is_builtin", preset.id == BUILTIN_ID)) or preset.id == BUILTIN_ID
 	preset["sprite_path"] = str(source.get("sprite_path", ""))
+	var raw_generation: Variant = source.get("generation", {})
+	var gen_source: Dictionary = raw_generation if raw_generation is Dictionary else {}
+	preset["generation"] = {
+		"mode": str(gen_source.get("mode", "")),
+		"prompt_word": str(gen_source.get("prompt_word", "")),
+		"seed": int(_as_float(gen_source.get("seed", 0.0), 0.0)),
+		"kit_version": str(gen_source.get("kit_version", "")),
+	}
 	for def in FIELDS:
 		var section: String = str(def.section)
 		var key: String = str(def.key)
@@ -331,8 +340,6 @@ static func slugify(name: String) -> String:
 		out = out.replace("__", "_")
 	out = out.strip_edges().trim_prefix("_").trim_suffix("_")
 	if out == "":
-		out = "enemy"
-	if out == BUILTIN_ID:
 		out = "enemy"
 	return out
 
