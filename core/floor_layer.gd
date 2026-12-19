@@ -38,6 +38,9 @@ var one_way_platforms: Array = []
 var pieces: Array = []
 
 var _initialized: bool = false
+## Кэш: клетка -> массив индексов плит, пересекающихся с ней.
+var _piece_cell_map: Dictionary = {}
+var _piece_index_dirty: bool = true
 
 
 static func theme_titles() -> Dictionary:
@@ -86,6 +89,7 @@ func configure(pixel_width: int, pixel_height: int) -> void:
 			base_floor_y = grid_height - 1
 	base_floor_y = clampi(base_floor_y, 0, grid_height - 1)
 	_prune_out_of_bounds()
+	_piece_index_dirty = true
 
 
 func _prune_out_of_bounds() -> void:
@@ -105,6 +109,7 @@ func _prune_out_of_bounds() -> void:
 			if not clean_piece.is_empty():
 				kept_pieces.append(clean_piece)
 	pieces = kept_pieces
+	_piece_index_dirty = true
 	var kept: Array = []
 	for raw in one_way_platforms:
 		if not (raw is Dictionary):
@@ -304,9 +309,14 @@ func piece_center(index: int) -> Vector2:
 
 func point_in_any_piece(point: Vector2) -> bool:
 	## Точка в клетках сетки пола (float) попадает хотя бы в одну плиту.
-	for raw_piece in pieces:
-		if raw_piece is Dictionary and point_in_piece(raw_piece, point):
-			return true
+	var cell: Vector2i = Vector2i(floor(point.x), floor(point.y))
+	_ensure_piece_index()
+	if not _piece_cell_map.has(cell):
+		return false
+	for idx in _piece_cell_map[cell]:
+		if idx >= 0 and idx < pieces.size() and pieces[idx] is Dictionary:
+			if point_in_piece(pieces[idx], point):
+				return true
 	return false
 
 
@@ -314,6 +324,18 @@ func cell_intersects_piece(cell: Vector2i, piece: Dictionary) -> bool:
 	## Плита пересекается с клеткой (по углам и центру).
 	var s: float = float(tile_size)
 	var origin: Vector2 = Vector2(float(cell.x) * s, float(cell.y) * s)
+	# Быстрый отсев по расстоянию между центрами.
+	var w: float = float(piece.get("w", 1.0))
+	var h: float = float(piece.get("h", 1.0))
+	var pcx: float = (float(piece.get("x", 0.0)) + w * 0.5) * s
+	var pcy: float = (float(piece.get("y", 0.0)) + h * 0.5) * s
+	var cell_cx: float = (float(cell.x) + 0.5) * s
+	var cell_cy: float = (float(cell.y) + 0.5) * s
+	var maxr: float = sqrt(w * w + h * h) * s * 0.5 + s * 0.72
+	var ddx: float = pcx - cell_cx
+	var ddy: float = pcy - cell_cy
+	if ddx * ddx + ddy * ddy > maxr * maxr:
+		return false
 	# Центр клетки внутри плиты.
 	if point_in_piece(piece, (origin + Vector2(s * 0.5, s * 0.5)) / s):
 		return true
@@ -323,12 +345,12 @@ func cell_intersects_piece(cell: Vector2i, piece: Dictionary) -> bool:
 		if point_in_piece(piece, cc / s):
 			return true
 	# Углы плиты внутри клетки.
-	var w: float = float(piece.get("w", 1.0)) * s
-	var h: float = float(piece.get("h", 1.0)) * s
-	var cx: float = (float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5) * s
-	var cy: float = (float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5) * s
+	var pw: float = w * s
+	var ph: float = h * s
+	var cx: float = pcx
+	var cy: float = pcy
 	var angle: float = deg_to_rad(float(piece.get("angle", 0.0)))
-	var half_corners: Array = [Vector2(-w * 0.5, -h * 0.5), Vector2(w * 0.5, -h * 0.5), Vector2(w * 0.5, h * 0.5), Vector2(-w * 0.5, h * 0.5)]
+	var half_corners: Array = [Vector2(-pw * 0.5, -ph * 0.5), Vector2(pw * 0.5, -ph * 0.5), Vector2(pw * 0.5, ph * 0.5), Vector2(-pw * 0.5, ph * 0.5)]
 	for hc in half_corners:
 		var wc: Vector2 = Vector2(cx, cy) + (hc as Vector2).rotated(angle)
 		var pc: Vector2 = wc / s
@@ -341,10 +363,11 @@ func is_floor_present_cell(cell: Vector2i) -> bool:
 	## Клетка содержит пол: твёрдая клетка ИЛИ пересекается с плитой.
 	if in_grid(cell) and is_solid(cell):
 		return true
-	for raw_piece in pieces:
-		if raw_piece is Dictionary and cell_intersects_piece(cell, raw_piece):
-			return true
-	return false
+	_ensure_piece_index()
+	if not _piece_cell_map.has(cell):
+		return false
+	var arr: Array = _piece_cell_map[cell]
+	return arr.size() > 0
 
 
 func is_floor_present_at(world_pos: Vector2) -> bool:
@@ -352,23 +375,77 @@ func is_floor_present_at(world_pos: Vector2) -> bool:
 	var cell: Vector2i = pixel_to_cell(world_pos)
 	if in_grid(cell) and is_solid(cell):
 		return true
-	return point_in_any_piece(world_pos / float(tile_size))
+	_ensure_piece_index()
+	if not _piece_cell_map.has(cell):
+		return false
+	var point: Vector2 = world_pos / float(tile_size)
+	for idx in _piece_cell_map[cell]:
+		if idx >= 0 and idx < pieces.size() and pieces[idx] is Dictionary:
+			if point_in_piece(pieces[idx], point):
+				return true
+	return false
 
 
 func point_in_piece(piece: Dictionary, point: Vector2) -> bool:
 	var w: float = float(piece.get("w", 1.0))
 	var h: float = float(piece.get("h", 1.0))
 	var center: Vector2 = Vector2(float(piece.get("x", 0.0)) + w * 0.5, float(piece.get("y", 0.0)) + h * 0.5)
+	# Быстрый отсев по описанной окружности.
+	var dx: float = point.x - center.x
+	var dy: float = point.y - center.y
+	var r: float = sqrt(w * w + h * h) * 0.5 + 0.02
+	if dx * dx + dy * dy > r * r:
+		return false
 	var local: Vector2 = (point - center).rotated(-deg_to_rad(float(piece.get("angle", 0.0))))
 	return absf(local.x) <= w * 0.5 and absf(local.y) <= h * 0.5
 
 
 func piece_at(point: Vector2) -> int:
 	## Верхняя плита под точкой (в клетках сетки пола), -1 — нет.
+	var cell: Vector2i = Vector2i(floor(point.x), floor(point.y))
+	_ensure_piece_index()
+	if _piece_cell_map.has(cell):
+		var arr: Array = _piece_cell_map[cell]
+		for i in range(arr.size() - 1, -1, -1):
+			var idx: int = int(arr[i])
+			if idx >= 0 and idx < pieces.size() and pieces[idx] is Dictionary and point_in_piece(pieces[idx], point):
+				return idx
+	# Запасной полный поиск, если карта не покрыла (например, точка вне сетки).
 	for index in range(pieces.size() - 1, -1, -1):
 		if pieces[index] is Dictionary and point_in_piece(pieces[index], point):
 			return index
 	return -1
+
+
+func _ensure_piece_index() -> void:
+	if not _piece_index_dirty:
+		return
+	_piece_cell_map.clear()
+	for idx in range(pieces.size()):
+		var raw_piece: Variant = pieces[idx]
+		if not (raw_piece is Dictionary):
+			continue
+		var piece: Dictionary = raw_piece
+		var w: float = float(piece.get("w", 1.0))
+		var h: float = float(piece.get("h", 1.0))
+		var cx: float = (float(piece.get("x", 0.0)) + w * 0.5) * float(tile_size)
+		var cy: float = (float(piece.get("y", 0.0)) + h * 0.5) * float(tile_size)
+		var radius_cells: float = sqrt(w * w + h * h) * 0.5 + 0.8
+		var min_cx: int = int(floor((cx / float(tile_size)) - radius_cells))
+		var max_cx: int = int(ceil((cx / float(tile_size)) + radius_cells))
+		var min_cy: int = int(floor((cy / float(tile_size)) - radius_cells))
+		var max_cy: int = int(ceil((cy / float(tile_size)) + radius_cells))
+		for cy_i in range(min_cy, max_cy + 1):
+			for cx_i in range(min_cx, max_cx + 1):
+				var cell: Vector2i = Vector2i(cx_i, cy_i)
+				if not in_grid(cell):
+					continue
+				if not cell_intersects_piece(cell, piece):
+					continue
+				if not _piece_cell_map.has(cell):
+					_piece_cell_map[cell] = []
+				(_piece_cell_map[cell] as Array).append(idx)
+	_piece_index_dirty = false
 
 
 func add_piece(center: Vector2, size: Vector2, angle: float, look_id: String = "") -> int:
@@ -383,6 +460,7 @@ func add_piece(center: Vector2, size: Vector2, angle: float, look_id: String = "
 	if piece.is_empty():
 		return -1
 	pieces.append(piece)
+	_piece_index_dirty = true
 	return pieces.size() - 1
 
 
@@ -390,6 +468,7 @@ func remove_piece(index: int) -> bool:
 	if index < 0 or index >= pieces.size():
 		return false
 	pieces.remove_at(index)
+	_piece_index_dirty = true
 	return true
 
 
@@ -405,6 +484,7 @@ func move_piece(index: int, center: Vector2) -> bool:
 		return false
 	piece["x"] = new_x
 	piece["y"] = new_y
+	_piece_index_dirty = true
 	return true
 
 
@@ -421,6 +501,7 @@ func set_piece_size(index: int, size: Vector2) -> bool:
 	if clean.is_empty() or clean == piece:
 		return false
 	pieces[index] = clean
+	_piece_index_dirty = true
 	return true
 
 
@@ -432,6 +513,7 @@ func set_piece_angle(index: int, angle: float) -> bool:
 	if is_equal_approx(clean_angle, float(piece.get("angle", 0.0))):
 		return false
 	piece["angle"] = clean_angle
+	_piece_index_dirty = true
 	return true
 
 
@@ -661,6 +743,7 @@ static func parse_dict(raw: Variant, pixel_width: int, pixel_height: int) -> Dic
 			floor.pieces.append(piece)
 	elif raw_pieces != null:
 		warnings.append("floor_layer.pieces должен быть массивом — пропущен.")
+	floor._piece_index_dirty = true
 	return {"floor": floor, "warnings": warnings}
 
 

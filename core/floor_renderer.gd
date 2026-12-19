@@ -173,7 +173,7 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 	var piece_angle_rad: float = deg_to_rad(float(piece.get("angle", 0.0)))
 	# Соседи по сторонам плиты (в мировых координатах), чтобы края сливались с общим полом.
 	var eps: float = 6.0
-	var steps: int = 7
+	var steps: int = 5
 	var solid_left: bool = false
 	var solid_right: bool = false
 	var solid_top: bool = false
