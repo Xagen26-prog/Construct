@@ -172,13 +172,13 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 	var outline: Color = colors.outline
 	var piece_angle_rad: float = deg_to_rad(float(piece.get("angle", 0.0)))
 	# Соседи по сторонам плиты (в мировых координатах), чтобы края сливались с общим полом.
-	var solid_left: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(-w * 0.5 - 2.0, 0.0).rotated(piece_angle_rad))
-	var solid_right: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(w * 0.5 + 2.0, 0.0).rotated(piece_angle_rad))
-	var solid_top: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - 2.0).rotated(piece_angle_rad))
-	var solid_bottom: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, h * 0.5 + 2.0).rotated(piece_angle_rad))
+	var eps: float = 4.0
+	var solid_left: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(-w * 0.5 - eps, 0.0).rotated(piece_angle_rad))
+	var solid_right: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(w * 0.5 + eps, 0.0).rotated(piece_angle_rad))
+	var solid_top: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - eps).rotated(piece_angle_rad))
+	var solid_bottom: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, h * 0.5 + eps).rotated(piece_angle_rad))
 	canvas.draw_set_transform(Vector2(cx, cy), piece_angle_rad, Vector2.ONE)
-	# Тонкая тёмная обводка и тень, чтобы плита читалась под любым углом.
-	canvas.draw_rect(rect.grow(1.5), Color(outline.r, outline.g, outline.b, 0.85))
+	# Тень под плитой.
 	canvas.draw_rect(Rect2(rect.position + Vector2(1.5, 2.5), rect.size), Color(0.0, 0.0, 0.0, 0.22))
 	if floor_tex != null:
 		canvas.draw_texture_rect(floor_tex, rect, false)
@@ -203,7 +203,16 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 		canvas.draw_rect(Rect2(rect.position + Vector2(w - side_band, 0.0), Vector2(side_band, h)), Color(side_dark.r, side_dark.g, side_dark.b, 0.75))
 	if not solid_bottom:
 		canvas.draw_rect(Rect2(rect.position + Vector2(0.0, h - bottom_band), Vector2(w, bottom_band)), Color(side_dark.r, side_dark.g, side_dark.b, 0.8))
-	canvas.draw_rect(rect, Color(outline.r, outline.g, outline.b, 0.55), false, 1.5)
+	# Обводка только с открытых сторон, чтобы плиты стыковались без шва.
+	var ol: Color = Color(outline.r, outline.g, outline.b, 0.55)
+	if not solid_top:
+		canvas.draw_line(rect.position, rect.position + Vector2(w, 0.0), ol, 1.5)
+	if not solid_bottom:
+		canvas.draw_line(rect.position + Vector2(0.0, h), rect.position + Vector2(w, h), ol, 1.5)
+	if not solid_left:
+		canvas.draw_line(rect.position, rect.position + Vector2(0.0, h), ol, 1.5)
+	if not solid_right:
+		canvas.draw_line(rect.position + Vector2(w, 0.0), rect.position + Vector2(w, h), ol, 1.5)
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
