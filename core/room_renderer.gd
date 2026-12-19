@@ -129,6 +129,17 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 			pts.append(Vector2(float(pt[0]), float(pt[1])))
 		if pts.size() < 3:
 			continue
+		# Нормализуем обход в CCW, чтобы верхние грани имели normal.y < 0.
+		var _area: float = 0.0
+		for _i in range(pts.size()):
+			var _a: Vector2 = pts[_i]
+			var _b: Vector2 = pts[(_i + 1) % pts.size()]
+			_area += _a.x * _b.y - _b.x * _a.y
+		if _area < 0.0:
+			var _rev: PackedVector2Array = PackedVector2Array()
+			for _i in range(pts.size() - 1, -1, -1):
+				_rev.append(pts[_i])
+			pts = _rev
 		var fill_color: Color = Color(0.55, 0.4, 0.25, 0.9)
 		var tint_str: String = str(poly.get("fill_tint", "#ffffff"))
 		var tint: Color = Color(tint_str) if tint_str.begins_with("#") else Color.WHITE
@@ -171,6 +182,9 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 					canvas.draw_texture_rect(edge_tex, rect, true, Color.WHITE)
 					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 					canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+		# Гарантированный сброс трансформации и repeat после полигона.
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
 
 static func draw_floor(canvas: CanvasItem, floor: FloorLayer) -> void:
