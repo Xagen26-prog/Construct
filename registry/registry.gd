@@ -202,6 +202,8 @@ static func sanitize_props(item_id: String, raw_props: Variant) -> Dictionary:
 	if typeof(raw_props) != TYPE_DICTIONARY:
 		warnings.append("%s: props не является словарём, взяты значения по умолчанию" % item_id)
 		return {"props": result, "warnings": warnings}
+	if item_id == "walker":
+		raw_props = _migrate_legacy_walker(raw_props)
 	var schemas: Dictionary = _items[item_id].get("props_by_key", {})
 	for raw_key in raw_props.keys():
 		var key: String = str(raw_key)
@@ -211,6 +213,39 @@ static func sanitize_props(item_id: String, raw_props: Variant) -> Dictionary:
 		var schema: Dictionary = schemas[key]
 		result[key] = _coerce_value(schema, raw_props[raw_key], "%s.%s" % [item_id, key], warnings)
 	return {"props": result, "warnings": warnings}
+
+
+static func _migrate_legacy_walker(raw_props: Dictionary) -> Dictionary:
+	## Старые комнаты хранили speed/hp/damage/direction/range прямо в props.
+	## Переносим их в оверрайды экземпляра, чтобы не дублировать пресет.
+	var legacy_keys: Array = ["speed", "hp", "damage", "direction", "range"]
+	var has_legacy: bool = false
+	for key in legacy_keys:
+		if raw_props.has(key):
+			has_legacy = true
+			break
+	if not has_legacy:
+		return raw_props
+	var clean: Dictionary = raw_props.duplicate(true)
+	var overrides: Dictionary = clean.get("override_stats", {}).duplicate(true) if clean.get("override_stats", {}) is Dictionary else {}
+	if clean.has("speed"):
+		overrides["physics.move_speed"] = float(clean.speed)
+	if clean.has("hp"):
+		overrides["combat.max_hp"] = int(clean.hp)
+	if clean.has("damage"):
+		overrides["combat.damage"] = int(clean.damage)
+	if clean.has("direction") and not clean.has("facing"):
+		clean["facing"] = "right" if str(clean.direction) == "right" else "left"
+	if clean.has("range") and not clean.has("patrol_points"):
+		var cells: int = clampi(int(round(float(clean.range))), 1, 8)
+		var points: Array = []
+		for index in range(cells + 1):
+			points.append([index * 48, 0])
+		clean["patrol_points"] = points
+	clean["override_stats"] = overrides
+	for key in legacy_keys:
+		clean.erase(key)
+	return clean
 
 
 static func _coerce_value(schema: Dictionary, value: Variant, label: String, warnings: Array) -> Variant:
@@ -270,5 +305,15 @@ static func _coerce_value(schema: Dictionary, value: Variant, label: String, war
 				return text
 			warnings.append("%s: ожидается строка, взято значение по умолчанию" % label)
 			return str(schema.get("default", ""))
+		"array":
+			if typeof(value) == TYPE_ARRAY:
+				return EnemyPresets._sanitize_array(label, value)
+			warnings.append("%s: ожидается массив, взято значение по умолчанию" % label)
+			return (schema.get("default", []) as Array).duplicate(true)
+		"dict":
+			if typeof(value) == TYPE_DICTIONARY:
+				return EnemyPresets._sanitize_dict(value)
+			warnings.append("%s: ожидается объект, взято значение по умолчанию" % label)
+			return (schema.get("default", {}) as Dictionary).duplicate(true)
 	warnings.append("%s: неизвестный тип параметра «%s»" % [label, type_name])
 	return schema.get("default")

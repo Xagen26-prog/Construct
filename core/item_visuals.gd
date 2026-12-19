@@ -28,7 +28,7 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 		"moving_platform":
 			_draw_moving_platform(canvas, center, alpha)
 		"walker":
-			_draw_walker(canvas, center, alpha, str(entry.get("props", {}).get("direction", "left")))
+			_draw_walker(canvas, center, alpha, entry)
 		"checkpoint":
 			_draw_checkpoint(canvas, center, alpha)
 		"shop_altar":
@@ -131,9 +131,24 @@ static func _draw_moving_platform(canvas: CanvasItem, center: Vector2, alpha: fl
 	canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(27.0, 0.0), center + Vector2(21.0, -4.0), center + Vector2(21.0, 4.0)]), _c(Color("#e0f2fe"), alpha))
 
 
-static func _draw_walker(canvas: CanvasItem, center: Vector2, alpha: float, direction: String) -> void:
+static func _draw_walker(canvas: CanvasItem, center: Vector2, alpha: float, entry: Dictionary) -> void:
+	var props: Dictionary = entry.get("props", {})
+	var resolved: Dictionary = EnemyPresets.resolve_entry(entry)
+	var sprite_path: String = str(resolved.get("sprite_path", ""))
+	var texture: Texture2D = SpriteLoader.load_texture(sprite_path)
+	if texture != null:
+		var visual: Dictionary = resolved.get("visual", {})
+		var mult: float = clampf(float(visual.get("scale_multiplier", 1.0)), 0.25, 4.0)
+		var size: Vector2 = texture.get_size() * mult
+		var rect: Rect2 = Rect2(center - size * 0.5, size)
+		canvas.draw_texture_rect(texture, rect, false, Color(1.0, 1.0, 1.0, alpha))
+		return
 	var body_color: Color = Color("#fb7185")
-	var dark: Color = Color("#881337")
+	var palette_hex: String = str((resolved.get("visual", {}) as Dictionary).get("palette_override", ""))
+	if palette_hex != "" and Color.html_is_valid(palette_hex):
+		body_color = Color.html(palette_hex)
+	var dark: Color = body_color.darkened(0.55)
+	var direction: String = str(props.get("facing", "left"))
 	var dir: float = -1.0 if direction == "left" else 1.0
 	canvas.draw_rect(Rect2(center + Vector2(-13.0, 13.0), Vector2(8.0, 6.0)), _c(dark, alpha))
 	canvas.draw_rect(Rect2(center + Vector2(5.0, 13.0), Vector2(8.0, 6.0)), _c(dark, alpha))

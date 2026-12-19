@@ -20,6 +20,10 @@ signal room_type_changed(room_type: String)
 signal status_message(text: String)
 ## Изменились настройки кисти рельефа (режим резки/досыпки, радиус).
 signal terrain_settings_changed
+## Активный пресет врага или его черновик изменился.
+signal enemy_preset_changed(preset_id: String)
+## Список пресетов врагов изменился (сохранение, удаление, загрузка).
+signal enemy_presets_changed
 
 const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "terrain"]
 const TERRAIN_MODE_CUT: String = "cut"
@@ -39,6 +43,9 @@ var selected_layer: String = ""
 ## Настройки кисти рельефа: "cut" (резец) или "add" (досыпка).
 var terrain_mode: String = TERRAIN_MODE_CUT
 var terrain_radius: float = 40.0
+## Активный пресет врага для спавна и его редактируемый черновик.
+var active_enemy_preset_id: String = EnemyPresets.BUILTIN_ID
+var enemy_preset_draft: Dictionary = {}
 
 var _undo_stack: Array = []
 var _redo_stack: Array = []
@@ -51,6 +58,7 @@ func _init(p_room: RoomData = null) -> void:
 	if not Registry.has_item(active_item_id):
 		var all_ids: Array = Registry.ids()
 		active_item_id = str(all_ids[0]) if not all_ids.is_empty() else ""
+	enemy_preset_draft = EnemyPresets.load_preset(active_enemy_preset_id)
 
 
 # ---------------------------------------------------------------------------
@@ -155,6 +163,146 @@ func choose_active_item(item_id: String) -> void:
 	if tool != "brush":
 		tool = "brush"
 		tool_changed.emit(tool)
+
+
+# ---------------------------------------------------------------------------
+# Пресеты врагов
+# ---------------------------------------------------------------------------
+
+func list_enemy_presets() -> Array:
+	return EnemyPresets.list_presets()
+
+
+func select_enemy_preset(preset_id: String) -> bool:
+	## Делает пресет активным для спавна и подставляет его свойства.
+	if not Registry.has_item("walker"):
+		return false
+	_flush_preview()
+	var loaded: Dictionary = EnemyPresets.load_preset(preset_id)
+	active_enemy_preset_id = str(loaded.get("id", EnemyPresets.BUILTIN_ID))
+	enemy_preset_draft = loaded
+	enemy_preset_changed.emit(active_enemy_preset_id)
+	if _selected_is_walker():
+		selection_changed.emit()
+	if active_item_id != "walker":
+		active_item_id = "walker"
+		active_item_changed.emit(active_item_id)
+	if tool != "brush":
+		tool = "brush"
+		tool_changed.emit(tool)
+	return true
+
+
+func active_enemy_preset_name() -> String:
+	return str(enemy_preset_draft.get("display_name", active_enemy_preset_id))
+
+
+func is_active_enemy_preset_builtin() -> bool:
+	return active_enemy_preset_id == EnemyPresets.BUILTIN_ID or bool(enemy_preset_draft.get("is_builtin", false))
+
+
+func set_enemy_preset_field(path: String, raw_value: Variant, apply_instance_override: bool = true) -> bool:
+	## Меняет поле черновика активного пресета. Если выбран враг, значение
+	## сразу пишется точечным оверрайдом экземпляра (Undo + мгновенная перерисовка).
+	if EnemyPresets.field_def(path).is_empty() and path != "sprite_path":
+		return false
+	var clean: Variant = raw_value if path == "sprite_path" else EnemyPresets.coerce_field(path, raw_value)
+	if clean == null:
+		return false
+	var changed: bool = false
+	if path == "sprite_path":
+		changed = str(enemy_preset_draft.get("sprite_path", "")) != str(clean)
+	else:
+		changed = EnemyPresets.get_nested(enemy_preset_draft, path, null) != clean
+	if path == "sprite_path":
+		enemy_preset_draft["sprite_path"] = str(clean)
+	else:
+		var parts: PackedStringArray = path.split(".", true, 1)
+		var section: Dictionary = enemy_preset_draft.get(parts[0], {})
+		EnemyPresets.set_nested(section, parts[1], clean)
+		enemy_preset_draft[parts[0]] = section
+	if changed:
+		enemy_preset_changed.emit(active_enemy_preset_id)
+	if apply_instance_override and _selected_is_walker():
+		var entry: Variant = get_selected_entry()
+		if entry != null:
+			var overrides: Dictionary = entry.props.get("override_stats", {}).duplicate(true)
+			var override_key: String = "sprite_path" if path == "sprite_path" else path
+			if overrides.get(override_key, null) != clean:
+				overrides[override_key] = clean
+				change_prop("override_stats", overrides)
+		data_changed.emit()
+	return changed
+
+
+func save_enemy_preset_as(display_name: String, overwrite: bool = false, as_copy: bool = false) -> Dictionary:
+	## Сохраняет черновик в user://enemy_presets/. Возвращает результат EnemyPresets.
+	var name_text: String = display_name.strip_edges()
+	if name_text == "":
+		return {"ok": false, "id": "", "path": "", "error": "Введите имя пресета.", "needs_choice": false}
+	var draft: Dictionary = enemy_preset_draft.duplicate(true)
+	draft["display_name"] = name_text
+	var result: Dictionary = {}
+	if as_copy:
+		result = EnemyPresets.save_as_copy(draft, name_text)
+	else:
+		var slug: String = EnemyPresets.slugify(name_text)
+		if slug == EnemyPresets.BUILTIN_ID:
+			return {"ok": false, "id": "", "path": "", "error": "Встроенный пресет нельзя перезаписать. Укажите другое имя.", "needs_choice": false}
+		result = EnemyPresets.save_preset(draft, slug, overwrite)
+	if bool(result.get("ok", false)):
+		active_enemy_preset_id = str(result.id)
+		enemy_preset_draft = EnemyPresets.load_preset(active_enemy_preset_id)
+		status_message.emit("Пресет сохранён: %s" % str(enemy_preset_draft.get("display_name", active_enemy_preset_id)))
+		enemy_presets_changed.emit()
+		enemy_preset_changed.emit(active_enemy_preset_id)
+		selection_changed.emit()
+		data_changed.emit()
+	return result
+
+
+func delete_active_enemy_preset() -> Dictionary:
+	if is_active_enemy_preset_builtin():
+		return {"ok": false, "error": "Встроенный пресет удалить нельзя."}
+	var removed_id: String = active_enemy_preset_id
+	var result: Dictionary = EnemyPresets.delete_preset(removed_id)
+	if bool(result.get("ok", false)):
+		active_enemy_preset_id = EnemyPresets.BUILTIN_ID
+		enemy_preset_draft = EnemyPresets.load_preset(active_enemy_preset_id)
+		status_message.emit("Пресет удалён: %s" % removed_id)
+		enemy_presets_changed.emit()
+		enemy_preset_changed.emit(active_enemy_preset_id)
+		selection_changed.emit()
+		data_changed.emit()
+	return result
+
+
+func _sync_active_enemy_preset(preset_id: String) -> void:
+	var clean_id: String = preset_id if preset_id != "" else EnemyPresets.BUILTIN_ID
+	if clean_id == active_enemy_preset_id and not enemy_preset_draft.is_empty():
+		return
+	active_enemy_preset_id = clean_id
+	enemy_preset_draft = EnemyPresets.load_preset(clean_id)
+	active_enemy_preset_id = str(enemy_preset_draft.get("id", EnemyPresets.BUILTIN_ID))
+	enemy_preset_changed.emit(active_enemy_preset_id)
+
+
+func _selected_is_walker() -> bool:
+	if selected_cell == null:
+		return false
+	var entry: Variant = get_selected_entry()
+	return entry != null and str(entry.id) == "walker"
+
+
+func _make_entry_with_preset(item_id: String) -> Dictionary:
+	var entry: Dictionary = Registry.make_entry(item_id)
+	if entry.is_empty():
+		return entry
+	if item_id == "walker":
+		var props: Dictionary = entry.get("props", {})
+		props["preset_id"] = active_enemy_preset_id
+		entry["props"] = props
+	return entry
 
 
 func set_room_type(room_type: String) -> bool:
@@ -279,7 +427,7 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 	var before_here: Variant = room.get_entry(layer_name, cell)
 	if before_here != null and str(before_here.id) == item_id:
 		return false
-	var after_entry: Dictionary = Registry.make_entry(item_id)
+	var after_entry: Dictionary = _make_entry_with_preset(item_id)
 	if after_entry.is_empty():
 		return false
 	var changes: Array = []
@@ -317,7 +465,7 @@ func fill_rect(start_cell: Vector2i, end_cell: Vector2i, item_id_override: Strin
 		return false
 	_flush_preview()
 	var layer_name: String = Registry.layer_for(item_id)
-	var after_entry: Dictionary = Registry.make_entry(item_id)
+	var after_entry: Dictionary = _make_entry_with_preset(item_id)
 	var min_x: int = clampi(mini(start_cell.x, end_cell.x), 0, room.width - 1)
 	var max_x: int = clampi(maxi(start_cell.x, end_cell.x), 0, room.width - 1)
 	var min_y: int = clampi(mini(start_cell.y, end_cell.y), 0, room.height - 1)
@@ -379,6 +527,9 @@ func select_at(cell: Vector2i) -> bool:
 		next_layer = str(present[(index + 1) % present.size()])
 	selected_cell = cell
 	selected_layer = next_layer
+	var selected_entry: Variant = get_selected_entry()
+	if selected_entry != null and str(selected_entry.id) == "walker":
+		_sync_active_enemy_preset(str(selected_entry.props.get("preset_id", EnemyPresets.BUILTIN_ID)))
 	selection_changed.emit()
 	return true
 

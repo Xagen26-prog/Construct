@@ -12,6 +12,11 @@ var damage: int = 1
 var direction: String = "left"
 var patrol_range: int = 2
 var ctx: Node = null
+## Визуал из пресета: путь к спрайту, масштаб и цветовая замена.
+var sprite_path: String = ""
+var scale_multiplier: float = 1.0
+var palette_override: String = ""
+var _sprite: Sprite2D = null
 
 var _dir: int = -1
 var _base_x: float = 0.0
@@ -55,6 +60,7 @@ func _ready() -> void:
 
 	_dir = -1 if direction == "left" else 1
 	_base_x = position.x
+	_apply_visual()
 	queue_redraw()
 
 
@@ -65,6 +71,26 @@ func apply_props(props: Dictionary) -> void:
 	damage = clampi(int(props.get("damage", 1)), 1, 4)
 	direction = "right" if str(props.get("direction", "left")) == "right" else "left"
 	patrol_range = clampi(int(props.get("range", 2)), 1, 8)
+	sprite_path = str(props.get("sprite_path", ""))
+	scale_multiplier = clampf(float(props.get("scale_multiplier", 1.0)), 0.25, 4.0)
+	palette_override = str(props.get("palette_override", ""))
+	_apply_visual()
+
+
+func _apply_visual() -> void:
+	## Спрайт из пресета через общий загрузчик; при ошибке — векторный фолбэк.
+	if _sprite == null:
+		_sprite = Sprite2D.new()
+		_sprite.name = "Sprite"
+		add_child(_sprite)
+	var texture: Texture2D = SpriteLoader.load_texture(sprite_path)
+	if texture == null:
+		_sprite.texture = null
+		_sprite.visible = false
+		return
+	_sprite.texture = texture
+	_sprite.visible = true
+	_sprite.scale = Vector2(scale_multiplier, scale_multiplier)
 
 
 func bind_context(p_ctx: Node) -> void:
@@ -136,8 +162,12 @@ func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO) -> void:
 
 
 func _draw() -> void:
+	if _sprite != null and _sprite.visible:
+		return
 	var body_color: Color = Color("#fb7185")
-	var dark: Color = Color("#881337")
+	if palette_override != "" and Color.html_is_valid(palette_override):
+		body_color = Color.html(palette_override)
+	var dark: Color = body_color.darkened(0.55)
 	# лапы
 	draw_rect(Rect2(-13.0, 13.0, 8.0, 6.0), dark)
 	draw_rect(Rect2(5.0, 13.0, 8.0, 6.0), dark)

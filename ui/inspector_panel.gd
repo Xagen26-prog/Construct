@@ -2,7 +2,9 @@ class_name InspectorPanel
 extends PanelContainer
 ## Инспектор свойств выбранной детали. Строки строятся из схемы props в реестре:
 ## числа — «−», слайдер, значение, «+»; enum — выпадающий список; bool — переключатель.
-## Изменения сразу уходят в EditorController (Undo/Redo и перерисовка canvas).
+## Для врага «walker» дополнительно показываются все секции пресета
+## (visual, physics, combat, ai, resistances, env_interactions, spawn),
+## выбор спрайта и кнопка «Сохранить как пресет».
 
 var controller: EditorController = null
 
@@ -12,6 +14,11 @@ var _rebuild_queued: bool = false
 var _drag_active: bool = false
 var _drag_key: String = ""
 var _built: bool = false
+
+var _sprite_dialog: FileDialog = null
+var _sprite_preview: TextureRect = null
+var _sprite_path_label: Label = null
+var _preset_dialog: Control = null
 
 
 func _ready() -> void:
@@ -33,6 +40,8 @@ func setup(p_controller: EditorController) -> void:
 		controller.selection_changed.connect(_on_selection_changed)
 	if not controller.room_replaced.is_connected(_on_selection_changed):
 		controller.room_replaced.connect(_on_selection_changed)
+	if not controller.enemy_presets_changed.is_connected(_on_selection_changed):
+		controller.enemy_presets_changed.connect(_on_selection_changed)
 	_rebuild()
 
 
@@ -80,6 +89,8 @@ func _rebuild() -> void:
 	_clear_content()
 	_drag_active = false
 	_drag_key = ""
+	_sprite_preview = null
+	_sprite_path_label = null
 	if _scroll != null:
 		_scroll.scroll_vertical = 0
 	if controller == null:
@@ -97,13 +108,20 @@ func _rebuild() -> void:
 		return
 
 	var cell: Vector2i = controller.selected_cell
-	var title: Label = UiKit.label(str(item.get("name", item_id)), 19, GamePalette.TEXT, true)
+	var title_text: String = str(item.get("name", item_id))
+	if item_id == "walker":
+		title_text = "Патрульный: %s" % controller.active_enemy_preset_name()
+	var title: Label = UiKit.label(title_text, 19, GamePalette.TEXT, true)
 	_content.add_child(title)
 	var layer_title: String = str(GameConfig.LAYER_TITLES.get(controller.selected_layer, controller.selected_layer))
 	var meta: Label = UiKit.label("%s · клетка (%d, %d)" % [layer_title, cell.x, cell.y], 13, GamePalette.TEXT_MUTED, true)
 	_content.add_child(meta)
 	_content.add_child(UiKit.separator())
 	_build_accent_row(cell)
+
+	if item_id == "walker":
+		_build_walker_inspector(item, entry)
+		return
 
 	var props: Array = item.get("props", [])
 	if props.is_empty():
@@ -152,8 +170,321 @@ func _on_accent_selected(index: int, cell: Vector2i) -> void:
 	controller.set_accent_fx(cell, str(ids[index]))
 
 
-func _build_prop_row(schema: Dictionary, value: Variant) -> void:
-	var key: String = str(schema.get("key", ""))
+# ---------------------------------------------------------------------------
+# Инспектор врага: экземпляр + все секции пресета
+# ---------------------------------------------------------------------------
+
+func _section_header(text: String) -> void:
+	_content.add_child(UiKit.separator())
+	_content.add_child(UiKit.label(text, 13, GamePalette.TEXT_MUTED, true))
+
+
+func _build_walker_inspector(item: Dictionary, entry: Dictionary) -> void:
+	var values: Dictionary = entry.get("props", {})
+	var schemas: Dictionary = item.get("props_by_key", {})
+
+	_section_header("ЭКЗЕМПЛЯР НА КОМНАТЕ")
+	# Пресет экземпляра: выбор из списка пресетов.
+	_content.add_child(UiKit.label("Пресет экземпляра", 13, GamePalette.TEXT_MUTED, true))
+	var preset_option: OptionButton = OptionButton.new()
+	preset_option.custom_minimum_size = Vector2(0.0, 48.0)
+	preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preset_option.focus_mode = Control.FOCUS_NONE
+	var preset_ids: Array = []
+	var current_preset: String = str(values.get("preset_id", EnemyPresets.BUILTIN_ID))
+	var selected: int = 0
+	for info in controller.list_enemy_presets():
+		if not (info is Dictionary):
+			continue
+		preset_ids.append(str(info.get("id", "")))
+		var label_text: String = str(info.get("display_name", info.get("id", "")))
+		if bool(info.get("is_builtin", false)):
+			label_text += " (встроенный)"
+		preset_option.add_item(label_text)
+		if str(info.get("id", "")) == current_preset:
+			selected = preset_option.item_count - 1
+	if preset_option.item_count > 0:
+		preset_option.select(selected)
+	preset_option.item_selected.connect(_on_instance_preset_selected.bind(preset_ids))
+	_content.add_child(preset_option)
+
+	for key in ["facing", "wave_index", "spawn_delay", "patrol_points", "override_stats", "drop_override"]:
+		var schema: Dictionary = schemas.get(key, {})
+		if schema.is_empty():
+			continue
+		_build_prop_row(schema, values.get(key, schema.get("default")))
+
+	_section_header("ПРЕСЕТ: %s%s" % [
+		controller.active_enemy_preset_name().to_upper(),
+		" (ВСТРОЕННЫЙ)" if controller.is_active_enemy_preset_builtin() else "",
+	])
+	_build_walker_sprite_row()
+	for section in ["visual", "physics", "combat", "ai", "resistances", "env_interactions", "spawn"]:
+		var section_title: String = str(EnemyPresets.SECTION_TITLES.get(section, section))
+		_content.add_child(UiKit.label(section_title.to_upper(), 12, GamePalette.TEXT_MUTED, true))
+		for def in EnemyPresets.fields_for_section(section):
+			var schema: Dictionary = _preset_schema(def)
+			var path: String = "%s.%s" % [section, str(def.key)]
+			var value: Variant = EnemyPresets.get_nested(controller.enemy_preset_draft.get(section, {}), str(def.key), null)
+			_build_prop_row(schema, value, path)
+
+	_content.add_child(UiKit.separator())
+	var save_button: Button = UiKit.button("Сохранить как пресет", true, 48)
+	save_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	save_button.pressed.connect(_open_save_preset_dialog)
+	_content.add_child(save_button)
+
+
+func _preset_schema(def: Dictionary) -> Dictionary:
+	var type_name: String = str(def.get("type", "string"))
+	var schema: Dictionary = {
+		"key": str(def.key),
+		"label": str(def.label),
+		"type": type_name,
+		"default": def.get("default"),
+	}
+	if type_name == "int" or type_name == "float":
+		schema["min"] = def.get("min", 0)
+		schema["max"] = def.get("max", 100)
+		schema["step"] = def.get("step", 1)
+	if type_name == "enum":
+		var options: Array = []
+		var raw_options: Array = def.get("options", [])
+		var labels: Array = def.get("labels", [])
+		for index in range(raw_options.size()):
+			options.append({
+				"value": raw_options[index],
+				"label": labels[index] if index < labels.size() else raw_options[index],
+			})
+		schema["options"] = options
+	return schema
+
+
+func _on_instance_preset_selected(index: int, preset_ids: Array) -> void:
+	if controller == null or index < 0 or index >= preset_ids.size():
+		return
+	var preset_id: String = str(preset_ids[index])
+	# Сначала меняем пресет выбранного экземпляра, затем делаем его активным.
+	controller.change_prop("preset_id", preset_id)
+	controller.select_enemy_preset(preset_id)
+	controller.selection_changed.emit()
+
+
+func _build_walker_sprite_row() -> void:
+	_content.add_child(UiKit.label("Спрайт", 13, GamePalette.TEXT_MUTED, true))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_content.add_child(row)
+	_sprite_preview = TextureRect.new()
+	_sprite_preview.custom_minimum_size = Vector2(72.0, 72.0)
+	_sprite_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sprite_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	row.add_child(_sprite_preview)
+	var right: VBoxContainer = VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 4)
+	row.add_child(right)
+	var current_path: String = str(controller.enemy_preset_draft.get("sprite_path", ""))
+	_sprite_path_label = UiKit.label(current_path if current_path != "" else "Векторный фолбэк", 12, GamePalette.TEXT_MUTED, true)
+	_sprite_path_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	right.add_child(_sprite_path_label)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	right.add_child(buttons)
+	var pick_button: Button = UiKit.button("Выбрать…", false, 44)
+	pick_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick_button.pressed.connect(_open_sprite_dialog)
+	buttons.add_child(pick_button)
+	var reset_button: Button = UiKit.button("Сброс", false, 44, 88)
+	reset_button.pressed.connect(_on_sprite_reset_pressed)
+	buttons.add_child(reset_button)
+	var edit: LineEdit = LineEdit.new()
+	edit.text = current_path
+	edit.placeholder_text = "user://... или res://..."
+	UiKit.input_height(edit, 44)
+	UiKit.fill_width(edit)
+	edit.text_submitted.connect(_on_sprite_path_submitted)
+	edit.focus_exited.connect(_on_sprite_path_focus_exited.bind(edit))
+	_content.add_child(edit)
+	_update_sprite_preview()
+
+
+func _update_sprite_preview() -> void:
+	if _sprite_preview == null or controller == null:
+		return
+	var path: String = str(controller.enemy_preset_draft.get("sprite_path", ""))
+	_sprite_preview.texture = SpriteLoader.resolve_or_fallback(path)
+	if _sprite_path_label != null:
+		_sprite_path_label.text = path if path != "" else "Векторный фолбэк"
+
+
+func _open_sprite_dialog() -> void:
+	if controller == null:
+		return
+	if _sprite_dialog == null:
+		_sprite_dialog = FileDialog.new()
+		_sprite_dialog.title = "Спрайт врага"
+		_sprite_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_sprite_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_sprite_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
+		_sprite_dialog.use_native_dialog = false
+		_sprite_dialog.file_selected.connect(_on_sprite_file_selected)
+		add_child(_sprite_dialog)
+	_sprite_dialog.current_dir = "user://"
+	var path: String = str(controller.enemy_preset_draft.get("sprite_path", ""))
+	if path.begins_with("user://"):
+		_sprite_dialog.current_dir = path.get_base_dir()
+	_sprite_dialog.popup_centered_ratio(0.7)
+
+
+func _on_sprite_file_selected(path: String) -> void:
+	_apply_sprite_path(path)
+
+
+func _on_sprite_reset_pressed() -> void:
+	_apply_sprite_path("")
+
+
+func _on_sprite_path_submitted(text: String) -> void:
+	_apply_sprite_path(text.strip_edges())
+
+
+func _on_sprite_path_focus_exited(edit: LineEdit) -> void:
+	if edit == null or controller == null:
+		return
+	var text: String = edit.text.strip_edges()
+	if text != str(controller.enemy_preset_draft.get("sprite_path", "")):
+		_apply_sprite_path(text)
+
+
+func _apply_sprite_path(path: String) -> void:
+	if controller == null:
+		return
+	controller.set_enemy_preset_field("sprite_path", path)
+	_update_sprite_preview()
+	controller.data_changed.emit()
+
+
+# ---------------------------------------------------------------------------
+# Модальное окно «Сохранить как пресет»
+# ---------------------------------------------------------------------------
+
+func _root_control() -> Control:
+	var node: Node = self
+	var root_control: Control = self
+	while node.get_parent() is Control:
+		node = node.get_parent()
+		root_control = node
+	return root_control
+
+
+func _close_preset_dialog() -> void:
+	if _preset_dialog != null and is_instance_valid(_preset_dialog):
+		if _preset_dialog.get_parent() != null:
+			_preset_dialog.get_parent().remove_child(_preset_dialog)
+		_preset_dialog.queue_free()
+	_preset_dialog = null
+
+
+func _open_save_preset_dialog() -> void:
+	if controller == null:
+		return
+	_close_preset_dialog()
+	var overlay: Control = Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 250
+	_preset_dialog = overlay
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(320.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	center.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(UiKit.label("Сохранить как пресет", 18, GamePalette.TEXT, true))
+	box.add_child(UiKit.label("Имя пресета", 13, GamePalette.TEXT_MUTED, true))
+	var name_edit: LineEdit = LineEdit.new()
+	var default_name: String = controller.active_enemy_preset_name()
+	if controller.is_active_enemy_preset_builtin():
+		default_name = "Патрульный"
+	name_edit.text = default_name
+	UiKit.input_height(name_edit, 48)
+	UiKit.fill_width(name_edit)
+	box.add_child(name_edit)
+	var error_label: Label = UiKit.label("", 13, GamePalette.DANGER, true)
+	error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	error_label.visible = false
+	box.add_child(error_label)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	box.add_child(buttons)
+	var save_button: Button = UiKit.button("Сохранить", true, 48)
+	save_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(save_button)
+	var overwrite_button: Button = UiKit.button("Перезаписать", false, 48)
+	overwrite_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overwrite_button.visible = false
+	buttons.add_child(overwrite_button)
+	var copy_button: Button = UiKit.button("Создать копию", false, 48)
+	copy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	copy_button.visible = false
+	buttons.add_child(copy_button)
+	var cancel_button: Button = UiKit.button("Отмена", false, 48)
+	cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(cancel_button)
+
+	var show_error: Callable = func(text: String, offer_choice: bool) -> void:
+		error_label.text = text
+		error_label.visible = text != ""
+		save_button.visible = not offer_choice
+		overwrite_button.visible = offer_choice and not controller.is_active_enemy_preset_builtin()
+		copy_button.visible = offer_choice
+
+	var do_save: Callable = func(overwrite: bool, as_copy: bool) -> void:
+		var result: Dictionary = controller.save_enemy_preset_as(name_edit.text, overwrite, as_copy)
+		if bool(result.get("ok", false)):
+			_close_preset_dialog()
+			return
+		var message: String = str(result.get("error", "Не удалось сохранить пресет."))
+		var needs_choice: bool = bool(result.get("needs_choice", false))
+		# Для дубликата проверяем, не встроенное ли имя (slug == patrol_default).
+		if needs_choice and EnemyPresets.slugify(name_edit.text) == EnemyPresets.BUILTIN_ID:
+			needs_choice = false
+			message = "Это имя занято встроенным пресетом. Укажите другое имя."
+		show_error.call(message, needs_choice)
+
+	name_edit.text_changed.connect(func(_new_text: String) -> void: show_error.call("", false))
+	save_button.pressed.connect(func() -> void: do_save.call(false, false))
+	overwrite_button.pressed.connect(func() -> void: do_save.call(true, false))
+	copy_button.pressed.connect(func() -> void: do_save.call(false, true))
+	cancel_button.pressed.connect(_close_preset_dialog)
+	overlay.set_meta("close_callable", _close_preset_dialog)
+	_root_control().add_child(overlay)
+	call_deferred("_focus_preset_name", name_edit)
+
+
+func _focus_preset_name(name_edit: LineEdit) -> void:
+	if name_edit != null and is_instance_valid(name_edit) and name_edit.is_inside_tree():
+		name_edit.grab_focus()
+		name_edit.select_all()
+
+
+# ---------------------------------------------------------------------------
+# Строки свойств
+# ---------------------------------------------------------------------------
+
+func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "") -> void:
+	var is_preset: bool = preset_path != ""
+	var key: String = preset_path if is_preset else str(schema.get("key", ""))
 	var type_name: String = str(schema.get("type", "int"))
 	var label_text: String = str(schema.get("label", key))
 
@@ -188,11 +519,11 @@ func _build_prop_row(schema: Dictionary, value: Variant) -> void:
 		row.add_child(plus_button)
 
 		# Сигналы подключаются после установки значения, чтобы не создать команду.
-		minus_button.pressed.connect(_on_step_pressed.bind(key, schema, slider, -1.0))
-		plus_button.pressed.connect(_on_step_pressed.bind(key, schema, slider, 1.0))
-		slider.drag_started.connect(_on_slider_drag_started.bind(key))
-		slider.value_changed.connect(_on_slider_value_changed.bind(key, schema, value_label))
-		slider.drag_ended.connect(_on_slider_drag_ended.bind(key, schema, value_label))
+		minus_button.pressed.connect(_on_step_pressed.bind(key, schema, slider, -1.0, is_preset))
+		plus_button.pressed.connect(_on_step_pressed.bind(key, schema, slider, 1.0, is_preset))
+		slider.drag_started.connect(_on_slider_drag_started.bind(key, is_preset))
+		slider.value_changed.connect(_on_slider_value_changed.bind(key, schema, value_label, is_preset))
+		slider.drag_ended.connect(_on_slider_drag_ended.bind(key, schema, value_label, is_preset))
 
 	elif type_name == "enum":
 		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
@@ -209,7 +540,7 @@ func _build_prop_row(schema: Dictionary, value: Variant) -> void:
 					selected_index = index
 		if option.item_count > 0:
 			option.select(selected_index)
-		option.item_selected.connect(_on_enum_selected.bind(key, schema))
+		option.item_selected.connect(_on_enum_selected.bind(key, schema, is_preset))
 		_content.add_child(option)
 
 	elif type_name == "bool":
@@ -218,7 +549,7 @@ func _build_prop_row(schema: Dictionary, value: Variant) -> void:
 		check.button_pressed = bool(value)
 		check.custom_minimum_size = Vector2(0.0, 44.0)
 		check.focus_mode = Control.FOCUS_NONE
-		check.toggled.connect(_on_bool_toggled.bind(key))
+		check.toggled.connect(_on_bool_toggled.bind(key, is_preset))
 		_content.add_child(check)
 
 	elif type_name == "string":
@@ -228,14 +559,33 @@ func _build_prop_row(schema: Dictionary, value: Variant) -> void:
 		edit.max_length = int(schema.get("max_len", 0))
 		UiKit.input_height(edit, 48)
 		UiKit.fill_width(edit)
-		edit.text_submitted.connect(_on_string_submitted.bind(key))
-		edit.focus_exited.connect(_on_string_focus_exited.bind(key, edit))
+		edit.text_submitted.connect(_on_string_submitted.bind(key, is_preset))
+		edit.focus_exited.connect(_on_string_focus_exited.bind(key, edit, is_preset))
+		_content.add_child(edit)
+
+	elif type_name == "array" or type_name == "dict":
+		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		var edit: LineEdit = LineEdit.new()
+		edit.text = JSON.stringify(value if value != null else ([] if type_name == "array" else {}))
+		UiKit.input_height(edit, 48)
+		UiKit.fill_width(edit)
+		edit.text_submitted.connect(_on_json_submitted.bind(key, type_name, edit, is_preset))
+		edit.focus_exited.connect(_on_json_focus_exited.bind(key, type_name, edit, is_preset))
 		_content.add_child(edit)
 
 
 # ---------------------------------------------------------------------------
 # Обработчики props
 # ---------------------------------------------------------------------------
+
+func _apply_value(key: String, value: Variant, is_preset: bool) -> void:
+	if controller == null:
+		return
+	if is_preset:
+		controller.set_enemy_preset_field(key, value)
+	else:
+		controller.change_prop(key, value)
+
 
 func _normalize_number(schema: Dictionary, raw_value: float) -> Variant:
 	var type_name: String = str(schema.get("type", "int"))
@@ -271,27 +621,34 @@ func _format_value(schema: Dictionary, value: Variant) -> String:
 	return str(value)
 
 
-func _on_slider_drag_started(key: String) -> void:
+func _on_slider_drag_started(key: String, is_preset: bool) -> void:
+	if is_preset:
+		# Поля пресета применяются сразу, без отдельной команды Undo.
+		_drag_active = false
+		_drag_key = ""
+		return
 	_drag_active = true
 	_drag_key = key
 	if controller != null:
 		controller.begin_prop_preview(key)
 
 
-func _on_slider_value_changed(raw_value: float, key: String, schema: Dictionary, value_label: Label) -> void:
+func _on_slider_value_changed(raw_value: float, key: String, schema: Dictionary, value_label: Label, is_preset: bool) -> void:
 	if controller == null:
 		return
 	var value: Variant = _normalize_number(schema, raw_value)
 	value_label.text = _format_value(schema, value)
-	if _drag_active and _drag_key == key:
+	if is_preset:
+		controller.set_enemy_preset_field(key, value)
+	elif _drag_active and _drag_key == key:
 		# Живое применение: без записи в историю, одна команда — в конце жеста.
 		controller.preview_prop(key, value)
 	else:
 		controller.change_prop(key, value)
 
 
-func _on_slider_drag_ended(_value_changed: bool, key: String, _schema: Dictionary, _value_label: Label) -> void:
-	if controller == null:
+func _on_slider_drag_ended(_value_changed: bool, key: String, _schema: Dictionary, _value_label: Label, is_preset: bool) -> void:
+	if controller == null or is_preset:
 		return
 	if _drag_key == key:
 		controller.commit_prop_preview()
@@ -299,38 +656,75 @@ func _on_slider_drag_ended(_value_changed: bool, key: String, _schema: Dictionar
 	_drag_key = ""
 
 
-func _on_step_pressed(key: String, schema: Dictionary, slider: HSlider, direction: float) -> void:
+func _on_step_pressed(key: String, schema: Dictionary, slider: HSlider, direction: float, is_preset: bool) -> void:
 	if controller == null or slider == null:
 		return
-	_drag_active = false
-	_drag_key = ""
+	if not is_preset:
+		_drag_active = false
+		_drag_key = ""
 	var step_v: float = absf(float(schema.get("step", 1.0)))
 	if step_v < 0.00001:
 		step_v = 1.0
 	var target: Variant = _normalize_number(schema, slider.value + step_v * direction)
-	# Установка value вызывает value_changed → change_prop (одна команда).
+	# Установка value вызывает value_changed → применение значения.
 	slider.value = float(target)
 
 
-func _on_enum_selected(index: int, key: String, schema: Dictionary) -> void:
+func _on_enum_selected(index: int, key: String, schema: Dictionary, is_preset: bool) -> void:
 	if controller == null:
 		return
 	var options: Array = schema.get("options", [])
 	if index < 0 or index >= options.size() or not (options[index] is Dictionary):
 		return
-	controller.change_prop(key, options[index].get("value"))
+	_apply_value(key, options[index].get("value"), is_preset)
 
 
-func _on_bool_toggled(pressed: bool, key: String) -> void:
-	if controller != null:
-		controller.change_prop(key, pressed)
+func _on_bool_toggled(pressed: bool, key: String, is_preset: bool) -> void:
+	_apply_value(key, pressed, is_preset)
 
 
-func _on_string_submitted(text: String, key: String) -> void:
-	if controller != null:
-		controller.change_prop(key, text)
+func _on_string_submitted(text: String, key: String, is_preset: bool) -> void:
+	_apply_value(key, text, is_preset)
 
 
-func _on_string_focus_exited(key: String, edit: LineEdit) -> void:
+func _on_string_focus_exited(key: String, edit: LineEdit, is_preset: bool) -> void:
 	if controller != null and edit != null:
-		controller.change_prop(key, edit.text)
+		_apply_value(key, edit.text, is_preset)
+
+
+func _on_json_submitted(text: String, key: String, type_name: String, edit: LineEdit, is_preset: bool) -> void:
+	_apply_json_text(text, key, type_name, edit, is_preset)
+
+
+func _on_json_focus_exited(key: String, type_name: String, edit: LineEdit, is_preset: bool) -> void:
+	if edit == null or controller == null:
+		return
+	# Не применяем, если текст не изменился (иначе лишняя команда).
+	var current: Variant = _current_json_value(key, type_name, is_preset)
+	if edit.text.strip_edges() != JSON.stringify(current):
+		_apply_json_text(edit.text, key, type_name, edit, is_preset)
+
+
+func _current_json_value(key: String, type_name: String, is_preset: bool) -> Variant:
+	if is_preset:
+		var parts: PackedStringArray = key.split(".", true, 1)
+		if parts.size() == 2:
+			return EnemyPresets.get_nested(controller.enemy_preset_draft.get(parts[0], {}), parts[1], [] if type_name == "array" else {})
+		return [] if type_name == "array" else {}
+	var entry: Variant = controller.get_selected_entry()
+	if entry == null:
+		return [] if type_name == "array" else {}
+	return (entry.get("props", {}) as Dictionary).get(key, [] if type_name == "array" else {})
+
+
+func _apply_json_text(text: String, key: String, type_name: String, edit: LineEdit, is_preset: bool) -> void:
+	if controller == null:
+		return
+	var parsed: Variant = JSON.parse_string(text)
+	var valid: bool = (type_name == "array" and parsed is Array) or (type_name == "dict" and parsed is Dictionary)
+	if not valid:
+		# Возвращаем корректный текст, чтобы не сломать данные.
+		if edit != null:
+			edit.text = JSON.stringify(_current_json_value(key, type_name, is_preset))
+		return
+	_apply_value(key, parsed, is_preset)

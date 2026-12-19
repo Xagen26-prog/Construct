@@ -137,11 +137,33 @@ func _build_entities(room: RoomData) -> void:
 			var item_id: String = str(entry.get("id", ""))
 			if Registry.is_marker(item_id):
 				continue  # маркеры использует RunScreen / зоны дверей, не сцены
-			var node: Node = _instantiate_item(item_id, entry.get("props", {}), GameConfig.cell_to_center(cell))
+			var props: Dictionary = entry.get("props", {})
+			if item_id == "walker":
+				props = _walker_runtime_props(entry)
+			var node: Node = _instantiate_item(item_id, props, GameConfig.cell_to_center(cell))
 			if node != null:
 				add_child(node)
 				if node.has_method("bind_context"):
 					node.bind_context(_ctx)
+
+
+func _walker_runtime_props(entry: Dictionary) -> Dictionary:
+	## Разворачивает пресет и оверрайды экземпляра в свойства EnemyWalker.
+	var resolved: Dictionary = EnemyPresets.resolve_entry(entry)
+	var physics: Dictionary = resolved.get("physics", {})
+	var combat: Dictionary = resolved.get("combat", {})
+	var visual: Dictionary = resolved.get("visual", {})
+	var instance: Dictionary = resolved.get("instance", {})
+	return {
+		"speed": int(round(clampf(float(physics.get("move_speed", 70.0)), 30.0, 220.0))),
+		"hp": int(clampf(float(combat.get("max_hp", 3)), 1.0, 10.0)),
+		"damage": int(clampf(float(combat.get("damage", 1)), 1.0, 4.0)),
+		"direction": str(instance.get("facing", "left")),
+		"range": 2,
+		"sprite_path": str(resolved.get("sprite_path", "")),
+		"scale_multiplier": float(visual.get("scale_multiplier", 1.0)),
+		"palette_override": str(visual.get("palette_override", "")),
+	}
 
 
 func _instantiate_item(item_id: String, props: Dictionary, world_pos: Vector2) -> Node:

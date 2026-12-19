@@ -130,18 +130,22 @@ const ITEMS: Array = [
 		"id": "walker", "name": "Патрульный", "category": "enemies", "layer": "objects",
 		"scene": "res://entities/enemy_walker.tscn", "icon": "res://registry/icons/walker.svg",
 		"color": "#fb7185",
+		# В комнате у врага хранятся только preset_id и оверрайды экземпляра.
+		# Поля пресета (visual, physics, combat, ai, ...) живут в EnemyPresets.
 		"props": [
-			{"key": "speed", "label": "Скорость", "type": "int", "min": 30, "max": 220, "step": 5, "default": 70},
-			{"key": "hp", "label": "HP", "type": "int", "min": 1, "max": 10, "step": 1, "default": 3},
-			{"key": "damage", "label": "Урон", "type": "int", "min": 1, "max": 4, "step": 1, "default": 1},
+			{"key": "preset_id", "label": "Пресет", "type": "string", "max_len": 128, "default": "patrol_default"},
 			{
-				"key": "direction", "label": "Направление", "type": "enum", "default": "left",
+				"key": "facing", "label": "Направление", "type": "enum", "default": "left",
 				"options": [
 					{"value": "left", "label": "Влево"},
 					{"value": "right", "label": "Вправо"},
 				],
 			},
-			{"key": "range", "label": "Размах патруля, клеток", "type": "int", "min": 1, "max": 8, "step": 1, "default": 2},
+			{"key": "wave_index", "label": "Волна", "type": "int", "min": 0, "max": 99, "step": 1, "default": 0},
+			{"key": "spawn_delay", "label": "Задержка спавна", "type": "float", "min": 0.0, "max": 60.0, "step": 0.1, "default": 0.0},
+			{"key": "patrol_points", "label": "Точки патруля (JSON)", "type": "array", "default": []},
+			{"key": "override_stats", "label": "Оверрайды (JSON)", "type": "dict", "default": {}},
+			{"key": "drop_override", "label": "Дроп (id)", "type": "string", "max_len": 64, "default": ""},
 		],
 	},
 

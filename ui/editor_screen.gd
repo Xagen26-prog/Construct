@@ -43,6 +43,8 @@ var room_size_button: Button
 var room_type_option: OptionButton
 var zoom_label: Label
 var hand_button: Button
+var enemy_preset_button: MenuButton
+var enemy_preset_menu: PopupMenu
 var terrain_controls: HBoxContainer
 var terrain_mode_button: Button
 var terrain_radius_label: Label
@@ -65,6 +67,9 @@ var _layout_queued: bool = false
 
 var _hover_cell: Vector2i = Vector2i(-1, -1)
 var _tool_buttons: Dictionary = {}
+var _enemy_preset_ids: Array = []
+var _delete_preset_dialog: Control = null
+var _delete_preset_id: String = ""
 var _status_text: String = ""
 var _run_screen: RunScreen = null
 
@@ -294,6 +299,21 @@ func _build_topbar() -> void:
 	terrain_controls.add_child(terrain_radius_plus)
 	row2.add_child(terrain_controls)
 
+	# Динамическое меню «Патрульный»: встроенный и пользовательские пресеты.
+	enemy_preset_button = MenuButton.new()
+	enemy_preset_button.name = "EnemyPresetButton"
+	enemy_preset_button.text = "Патрульный"
+	enemy_preset_button.custom_minimum_size = Vector2(190.0, 48.0)
+	enemy_preset_button.focus_mode = Control.FOCUS_NONE
+	enemy_preset_button.clip_text = true
+	enemy_preset_button.add_theme_font_size_override("font_size", 14)
+	enemy_preset_menu = enemy_preset_button.get_popup()
+	enemy_preset_menu.add_theme_font_size_override("font_size", 15)
+	enemy_preset_menu.about_to_popup.connect(_refresh_enemy_preset_menu)
+	enemy_preset_menu.id_pressed.connect(_on_enemy_preset_menu_id_pressed)
+	row2.add_child(enemy_preset_button)
+	_refresh_enemy_preset_menu()
+
 	row2.add_child(UiKit.label("Комната:", 14, GamePalette.TEXT_MUTED))
 	room_type_option = OptionButton.new()
 	room_type_option.custom_minimum_size = Vector2(150.0, 48.0)
@@ -362,6 +382,8 @@ func _connect_signals() -> void:
 	controller.active_item_changed.connect(_on_active_item_changed)
 	controller.tool_changed.connect(_on_tool_changed)
 	controller.terrain_settings_changed.connect(_on_terrain_settings_changed)
+	controller.enemy_presets_changed.connect(_on_enemy_presets_changed)
+	controller.enemy_preset_changed.connect(_on_enemy_preset_changed)
 	controller.data_changed.connect(_on_data_changed)
 	controller.room_replaced.connect(_on_room_replaced)
 	controller.room_type_changed.connect(_sync_room_type_option)
@@ -632,6 +654,17 @@ func _on_active_item_changed(_item_id: String) -> void:
 
 func _on_tool_changed(_tool_id: String) -> void:
 	_sync_tool_buttons()
+	_refresh_enemy_preset_button()
+	_refresh_info()
+
+
+func _on_enemy_presets_changed() -> void:
+	_refresh_enemy_preset_menu()
+	_refresh_info()
+
+
+func _on_enemy_preset_changed(_preset_id: String) -> void:
+	_refresh_enemy_preset_menu()
 	_refresh_info()
 
 
@@ -641,7 +674,117 @@ func _on_data_changed() -> void:
 
 func _on_room_replaced() -> void:
 	_status_text = ""
+	_refresh_enemy_preset_menu()
 	_refresh_info()
+
+
+func _refresh_enemy_preset_button() -> void:
+	if enemy_preset_button == null or controller == null:
+		return
+	var preset_name: String = controller.active_enemy_preset_name()
+	enemy_preset_button.text = preset_name
+	enemy_preset_button.tooltip_text = "Пресет врага: %s (встроенный)" % preset_name if controller.is_active_enemy_preset_builtin() else "Пресет врага: %s" % preset_name
+	var walker_active: bool = controller.active_item_id == "walker" and controller.tool == "brush"
+	enemy_preset_button.modulate = Color(1.0, 1.0, 1.0) if walker_active else Color(0.86, 0.88, 0.92)
+
+
+func _refresh_enemy_preset_menu() -> void:
+	_refresh_enemy_preset_button()
+	if enemy_preset_menu == null or controller == null:
+		return
+	enemy_preset_menu.clear()
+	_enemy_preset_ids.clear()
+	var active_id: String = controller.active_enemy_preset_id
+	for info in controller.list_enemy_presets():
+		if not (info is Dictionary):
+			continue
+		var preset_id: String = str(info.get("id", ""))
+		var title: String = str(info.get("display_name", preset_id))
+		if bool(info.get("is_builtin", false)):
+			title += "  ·  базовый"
+		var index: int = _enemy_preset_ids.size()
+		_enemy_preset_ids.append(preset_id)
+		enemy_preset_menu.add_item(title, index)
+		if preset_id == active_id:
+			enemy_preset_menu.set_item_checked(index, true)
+	if not controller.is_active_enemy_preset_builtin():
+		enemy_preset_menu.add_separator()
+		var delete_index: int = _enemy_preset_ids.size() + 1
+		enemy_preset_menu.add_item("Удалить активный пресет...", 9001)
+		enemy_preset_menu.set_item_metadata(delete_index, "delete")
+
+
+func _on_enemy_preset_menu_id_pressed(id: int) -> void:
+	if controller == null:
+		return
+	if id == 9001:
+		_open_delete_preset_dialog()
+		return
+	if id < 0 or id >= _enemy_preset_ids.size():
+		return
+	var preset_id: String = str(_enemy_preset_ids[id])
+	controller.select_enemy_preset(preset_id)
+	_status_text = "Пресет врага: %s" % controller.active_enemy_preset_name()
+	_refresh_info()
+
+
+func _open_delete_preset_dialog() -> void:
+	if controller == null or controller.is_active_enemy_preset_builtin():
+		return
+	if modal_layer.visible:
+		return
+	var preset_id: String = controller.active_enemy_preset_id
+	_delete_preset_id = preset_id
+	var overlay: Control = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_delete_preset_dialog = overlay
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(320.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	center.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(UiKit.label("Удалить пресет?", 18, GamePalette.TEXT, true))
+	var text_label: Label = UiKit.label("Пресет «%s» будет удалён из user://enemy_presets/. Враги в комнате останутся, но без пресета получат базового «Патрульного»." % controller.active_enemy_preset_name(), 14, GamePalette.TEXT_MUTED, true)
+	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(text_label)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	box.add_child(buttons)
+	var delete_button: Button = UiKit.button("Удалить", true, 48)
+	delete_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(delete_button)
+	var cancel_button: Button = UiKit.button("Отмена", false, 48)
+	cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(cancel_button)
+	delete_button.pressed.connect(_confirm_delete_preset)
+	cancel_button.pressed.connect(_close_delete_preset_dialog)
+	_open_modal(overlay)
+
+
+func _confirm_delete_preset() -> void:
+	if controller != null:
+		var result: Dictionary = controller.delete_active_enemy_preset()
+		if not bool(result.get("ok", false)):
+			_status_text = str(result.get("error", "Не удалось удалить пресет."))
+	_close_delete_preset_dialog()
+	_refresh_enemy_preset_menu()
+	_refresh_info()
+
+
+func _close_delete_preset_dialog() -> void:
+	if _delete_preset_dialog != null and is_instance_valid(_delete_preset_dialog):
+		_close_modal(_delete_preset_dialog)
+	_delete_preset_dialog = null
+	_delete_preset_id = ""
 
 
 func _on_hover_changed(cell: Vector2i) -> void:
@@ -662,6 +805,8 @@ func _refresh_info() -> void:
 	var parts: Array = []
 	var room: RoomData = controller.room
 	parts.append(str(TOOL_TITLES.get(controller.tool, controller.tool)))
+	if controller.active_item_id == "walker":
+		parts.append("пресет: %s" % controller.active_enemy_preset_name())
 	if controller.tool == "terrain":
 		parts.append("рельеф: %s, R %d" % [
 			"досыпка" if controller.terrain_mode == EditorController.TERRAIN_MODE_ADD else "резец",
