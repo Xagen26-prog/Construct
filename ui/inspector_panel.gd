@@ -33,6 +33,8 @@ var _floor_edge_source: String = ""
 var _terrain_file_dialog: FileDialog = null
 var _terrain_file_kind: String = "fill"
 var _terrain_file_poly_index: int = -1
+var _terrain_fill_preview: TextureRect = null
+var _terrain_edge_preview: TextureRect = null
 var _floor_title_edit: LineEdit = null
 var _floor_sprites_message: Label = null
 var _floor_floor_preview: TextureRect = null
@@ -148,6 +150,8 @@ func _rebuild() -> void:
 	_floor_sprites_message = null
 	_floor_floor_preview = null
 	_floor_edge_preview = null
+	_terrain_fill_preview = null
+	_terrain_edge_preview = null
 	# Прокрутка сохраняется при обновлении свойств (базовый пол, Undo и т.п.)
 	# и сбрасывается вверх только при смене выделения, комнаты или инструмента.
 	var prev_scroll: int = _scroll.scroll_vertical if _scroll != null else 0
@@ -587,12 +591,12 @@ func _build_terrain_polygon_controls() -> void:
 		var fill_row: HBoxContainer = HBoxContainer.new()
 		fill_row.add_theme_constant_override("separation", 6)
 		_content.add_child(fill_row)
-		var fill_preview: TextureRect = TextureRect.new()
-		fill_preview.custom_minimum_size = Vector2(40.0, 40.0)
-		fill_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		fill_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		fill_preview.texture = SpriteLoader.load_texture(str(poly.get("fill_texture_path", "")))
-		fill_row.add_child(fill_preview)
+		_terrain_fill_preview = TextureRect.new()
+		_terrain_fill_preview.custom_minimum_size = Vector2(40.0, 40.0)
+		_terrain_fill_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_terrain_fill_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_terrain_fill_preview.texture = SpriteLoader.load_texture(str(poly.get("fill_texture_path", "")))
+		fill_row.add_child(_terrain_fill_preview)
 		var fill_path: LineEdit = LineEdit.new()
 		fill_path.text = str(poly.get("fill_texture_path", ""))
 		fill_path.placeholder_text = "Путь к текстуре заливки"
@@ -624,12 +628,12 @@ func _build_terrain_polygon_controls() -> void:
 		var edge_tex_row: HBoxContainer = HBoxContainer.new()
 		edge_tex_row.add_theme_constant_override("separation", 6)
 		_content.add_child(edge_tex_row)
-		var edge_tex_preview: TextureRect = TextureRect.new()
-		edge_tex_preview.custom_minimum_size = Vector2(40.0, 40.0)
-		edge_tex_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		edge_tex_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		edge_tex_preview.texture = SpriteLoader.load_texture(str(poly.get("edge_texture_path", "")))
-		edge_tex_row.add_child(edge_tex_preview)
+		_terrain_edge_preview = TextureRect.new()
+		_terrain_edge_preview.custom_minimum_size = Vector2(40.0, 40.0)
+		_terrain_edge_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_terrain_edge_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_terrain_edge_preview.texture = SpriteLoader.load_texture(str(poly.get("edge_texture_path", "")))
+		edge_tex_row.add_child(_terrain_edge_preview)
 		var edge_tex_path: LineEdit = LineEdit.new()
 		edge_tex_path.text = str(poly.get("edge_texture_path", ""))
 		edge_tex_path.placeholder_text = "Путь к текстуре кромки"
@@ -722,14 +726,20 @@ func _on_terrain_poly_fill_path_changed(value: String, idx: int) -> void:
 	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
 		return
 	controller.room.terrain_polygons[idx]["fill_texture_path"] = value.strip_edges()
+	if _terrain_fill_preview != null and is_instance_valid(_terrain_fill_preview):
+		_terrain_fill_preview.texture = SpriteLoader.load_texture(value.strip_edges())
 	controller.data_changed.emit()
+	controller.selection_changed.emit()
 
 
 func _on_terrain_poly_edge_path_changed(value: String, idx: int) -> void:
 	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
 		return
 	controller.room.terrain_polygons[idx]["edge_texture_path"] = value.strip_edges()
+	if _terrain_edge_preview != null and is_instance_valid(_terrain_edge_preview):
+		_terrain_edge_preview.texture = SpriteLoader.load_texture(value.strip_edges())
 	controller.data_changed.emit()
+	controller.selection_changed.emit()
 
 
 func _on_terrain_poly_uv_toggled(enabled: bool, idx: int) -> void:
