@@ -25,6 +25,7 @@ var _kit_list_label: Label = null
 var _kit_preview_row: HBoxContainer = null
 var _kit_file_dialog: FileDialog = null
 var _kit_selected_slot: String = "bodies"
+var _generate_message: Label = null
 
 
 func _ready() -> void:
@@ -312,16 +313,25 @@ func _build_walker_sprite_row() -> void:
 	edit.text_submitted.connect(_on_sprite_path_submitted)
 	edit.focus_exited.connect(_on_sprite_path_focus_exited.bind(edit))
 	_content.add_child(edit)
-	var regen_code: Button = UiKit.button("Перегенерировать (код)", false, 44)
-	regen_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	regen_code.add_theme_font_size_override("font_size", 13)
-	regen_code.pressed.connect(_on_regenerate_pressed.bind(EnemySpriteGenerator.MODE_CODE_FAST))
-	_content.add_child(regen_code)
-	var regen_kit: Button = UiKit.button("Перегенерировать (заготовки)", false, 44)
-	regen_kit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	regen_kit.add_theme_font_size_override("font_size", 13)
-	regen_kit.pressed.connect(_on_regenerate_pressed.bind(EnemySpriteGenerator.MODE_KIT_COMPOSITE))
-	_content.add_child(regen_kit)
+	_content.add_child(UiKit.label("Генерация врага по запросу", 13, GamePalette.TEXT_MUTED, true))
+	var prompt_row: HBoxContainer = HBoxContainer.new()
+	prompt_row.add_theme_constant_override("separation", 6)
+	_content.add_child(prompt_row)
+	var prompt_edit: LineEdit = LineEdit.new()
+	prompt_edit.placeholder_text = "Например: сгенерируй летучую мышь"
+	prompt_edit.max_length = 96
+	prompt_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiKit.input_height(prompt_edit, 44)
+	prompt_row.add_child(prompt_edit)
+	var generate_button: Button = UiKit.button("Сгенерировать", true, 44, 130)
+	generate_button.add_theme_font_size_override("font_size", 13)
+	generate_button.pressed.connect(_on_generate_prompt_pressed.bind(prompt_edit))
+	prompt_row.add_child(generate_button)
+	prompt_edit.text_submitted.connect(func(_text: String) -> void: _on_generate_prompt_pressed(prompt_edit))
+	_generate_message = UiKit.label("", 12, GamePalette.DANGER, true)
+	_generate_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_generate_message.visible = false
+	_content.add_child(_generate_message)
 	var kit_manager: Button = UiKit.button("Менеджер заготовок", false, 44)
 	kit_manager.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	kit_manager.add_theme_font_size_override("font_size", 13)
@@ -330,14 +340,27 @@ func _build_walker_sprite_row() -> void:
 	_update_sprite_preview()
 
 
-func _on_regenerate_pressed(mode: String) -> void:
-	if controller == null:
+func _on_generate_prompt_pressed(edit: LineEdit) -> void:
+	if controller == null or edit == null:
 		return
-	var result: Dictionary = controller.regenerate_enemy_sprite(mode)
+	var text: String = edit.text.strip_edges()
+	if text == "":
+		_set_generate_message("Введите запрос, например: сгенерируй летучую мышь.")
+		return
+	var result: Dictionary = controller.generate_enemy_from_prompt(text, "")
 	if not bool(result.get("ok", false)):
-		controller.status_message.emit(str(result.get("error", "Не удалось перегенерировать спрайт.")))
+		_set_generate_message(str(result.get("error", "Не удалось сгенерировать врага.")))
 		return
+	_set_generate_message("")
 	_update_sprite_preview()
+
+
+func _set_generate_message(text: String) -> void:
+	if _generate_message != null and is_instance_valid(_generate_message):
+		_generate_message.text = text
+		_generate_message.visible = text != ""
+	if text != "":
+		controller.status_message.emit(text)
 
 
 # ---------------------------------------------------------------------------

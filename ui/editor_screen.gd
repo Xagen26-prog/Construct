@@ -766,10 +766,10 @@ func _open_generate_dialog(mode: String) -> void:
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 	box.add_child(UiKit.label("Генерация спрайта врага", 18, GamePalette.TEXT, true))
-	box.add_child(UiKit.label("Слово или название", 13, GamePalette.TEXT_MUTED, true))
+	box.add_child(UiKit.label("Запрос: кого сгенерировать", 13, GamePalette.TEXT_MUTED, true))
 	_gen_prompt_edit = LineEdit.new()
-	_gen_prompt_edit.placeholder_text = "Огненный щитоносец"
-	_gen_prompt_edit.max_length = 64
+	_gen_prompt_edit.placeholder_text = "Например: сгенерируй летучую мышь"
+	_gen_prompt_edit.max_length = 96
 	UiKit.input_height(_gen_prompt_edit, 48)
 	UiKit.fill_width(_gen_prompt_edit)
 	box.add_child(_gen_prompt_edit)
@@ -812,7 +812,7 @@ func _confirm_generate_dialog() -> void:
 		return
 	var word: String = _gen_prompt_edit.text.strip_edges()
 	if word == "":
-		_show_generate_error("Введите слово или название врага.")
+		_show_generate_error("Введите запрос, например: сгенерируй летучую мышь.")
 		if _gen_prompt_edit.is_inside_tree():
 			_gen_prompt_edit.grab_focus()
 		return

@@ -75,6 +75,51 @@ static func seed_from_text(text: String) -> int:
 	return hash_value & 0x7FFFFFFF
 
 
+static func extract_prompt_subject(text: String) -> String:
+	## Достаёт из запроса название врага: «сгенерируй летучую мышь» → «летучую мышь».
+	var clean: String = text.strip_edges()
+	if clean == "":
+		return ""
+	var words: PackedStringArray = clean.split(" ", false)
+	var tokens: Array = []
+	for part in words:
+		var token: String = str(part).strip_edges()
+		if token != "":
+			tokens.append(token)
+	if tokens.is_empty():
+		return ""
+	var start_words: Array = ["сгенерируй", "сгенерируйте", "сгенерировать", "сгенери", "создай", "создайте", "создать", "сделай", "сделайте", "нарисуй", "нарисуйте", "покажи", "generate", "create", "make", "draw", "спавн", "заспавни"]
+	var filler_words: Array = ["мне", "пожалуйста", "нового", "новый", "новую", "новое", "please"]
+	var end_words: Array = ["врага", "враг", "врагов", "монстра", "монстр", "патрульного", "патрульный", "спрайт", "спрайта", "персонажа", "персонаж", "существо", "существа", "юнита", "юнит", "enemy", "monster", "sprite", "character"]
+	var changed: bool = true
+	while changed and tokens.size() > 0:
+		changed = false
+		var first: String = str(tokens[0]).to_lower()
+		if start_words.has(first) or filler_words.has(first):
+			tokens.remove_at(0)
+			changed = true
+	var keep: bool = true
+	while keep and tokens.size() > 0:
+		keep = false
+		var last: String = str(tokens[tokens.size() - 1]).to_lower()
+		if end_words.has(last) or filler_words.has(last):
+			tokens.remove_at(tokens.size() - 1)
+			keep = true
+	if tokens.is_empty():
+		return clean
+	return " ".join(tokens)
+
+
+static func has_kits() -> bool:
+	## Есть ли хоть одна заготовка в user:// или res://.
+	var all_parts: Dictionary = list_kit_parts()
+	for slot in KIT_SLOTS:
+		var parts: Array = all_parts.get(slot, [])
+		if not parts.is_empty():
+			return true
+	return false
+
+
 static func parse_keywords(text: String) -> Dictionary:
 	var lower: String = text.to_lower()
 	var element: String = "default"
@@ -114,7 +159,7 @@ static func parse_keywords(text: String) -> Dictionary:
 		"shield": role == "shield" or lower.contains("щит") or lower.contains("shield"),
 		"spear": role == "spear" or lower.contains("копь") or lower.contains("пик") or lower.contains("spear") or lower.contains("lance"),
 		"horns": lower.contains("рог") or lower.contains("демон") or lower.contains("horn") or lower.contains("demon") or role == "brute",
-		"floating": role == "ghost" or lower.contains("пар") or lower.contains("лет") or lower.contains("крыл") or lower.contains("float") or lower.contains("fly") or lower.contains("wing"),
+		"floating": role == "ghost" or lower.contains("пар") or lower.contains("лет") or lower.contains("крыл") or lower.contains("мыш") or lower.contains("float") or lower.contains("fly") or lower.contains("wing") or lower.contains("bat") and not lower.contains("battle") and not lower.contains("combat"),
 		"cape": lower.contains("плащ") or lower.contains("мантия") or lower.contains("cape") or lower.contains("cloak") or role == "mage" or role == "ghost",
 		"crown": lower.contains("король") or lower.contains("вожд") or lower.contains("корол") or lower.contains("king") or lower.contains("lord"),
 	}
@@ -127,7 +172,7 @@ static func parse_keywords(text: String) -> Dictionary:
 static func generate(prompt_word: String, slug_override: String = "", requested_mode: String = MODE_CODE_FAST) -> Dictionary:
 	## Возвращает {"ok", "path", "mode", "requested_mode", "prompt_word", "seed",
 	## "kit_version", "fallback", "error"}.
-	var word: String = prompt_word.strip_edges()
+	var word: String = extract_prompt_subject(prompt_word)
 	if word == "":
 		return _fail("Введите слово или название врага.")
 	var slug: String = slug_override.strip_edges() if slug_override.strip_edges() != "" else EnemyPresets.slugify(word)

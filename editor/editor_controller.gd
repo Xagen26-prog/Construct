@@ -261,12 +261,15 @@ func save_enemy_preset_as(display_name: String, overwrite: bool = false, as_copy
 	return result
 
 
-func generate_enemy_from_prompt(prompt_word: String, mode: String = EnemySpriteGenerator.MODE_CODE_FAST) -> Dictionary:
-	## Генерирует спрайт по слову, создаёт/обновляет пользовательский пресет
-	## в user://enemy_presets/ и сразу делает его активным для спавна.
-	var word: String = prompt_word.strip_edges()
+func generate_enemy_from_prompt(prompt_word: String, mode: String = "") -> Dictionary:
+	## Генерирует спрайт по запросу («сгенерируй летучую мышь»), создаёт/обновляет
+	## пользовательский пресет в user://enemy_presets/ и сразу делает его активным.
+	## Пустой mode = авто: из заготовок, если они есть, иначе быстрый код.
+	var word: String = EnemySpriteGenerator.extract_prompt_subject(prompt_word)
 	if word == "":
-		return {"ok": false, "error": "Введите слово или название врага."}
+		return {"ok": false, "error": "Введите запрос, например: сгенерируй летучую мышь."}
+	if mode != EnemySpriteGenerator.MODE_CODE_FAST and mode != EnemySpriteGenerator.MODE_KIT_COMPOSITE:
+		mode = EnemySpriteGenerator.MODE_KIT_COMPOSITE if EnemySpriteGenerator.has_kits() else EnemySpriteGenerator.MODE_CODE_FAST
 	var slug: String = EnemyPresets.slugify(word)
 	if slug == EnemyPresets.BUILTIN_ID:
 		return {"ok": false, "error": "Встроенный пресет patrol_default перезаписать нельзя. Укажите другое название."}
