@@ -160,6 +160,9 @@ func _rebuild() -> void:
 		return
 	if _build_floor_section():
 		_content.add_child(UiKit.separator())
+	if controller.tool == "terrain_polygon" or controller.tool == "terrain_cut":
+		_build_terrain_polygon_controls()
+		return
 	var entry: Variant = controller.get_selected_entry()
 	if entry == null or controller.selected_cell == null:
 		var hint: Label = UiKit.label("Выберите деталь инструментом «Выделение» в верхней панели, чтобы изменить её свойства.", 14, GamePalette.TEXT_MUTED, true)
@@ -285,8 +288,6 @@ func _build_floor_section() -> bool:
 		_build_floor_piece_controls(floor)
 	if controller.tool == "floor_carve":
 		_build_floor_carve_controls()
-	if controller.tool == "terrain_polygon" or controller.tool == "terrain_cut":
-		_build_terrain_polygon_controls()
 	# Свои спрайты пола и кромки -> тема пола.
 	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
 	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)

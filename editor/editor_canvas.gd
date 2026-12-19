@@ -719,13 +719,17 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_pan_last = local_pos
 			_drag_kind = ""
 		return
-	if controller.is_floor_tool():
-		var floor_cell: Vector2i = local_to_floor_cell(local_pos)
-		if controller.room.floor_layer == null or not controller.room.floor_layer.in_grid(floor_cell):
-			_pointer_down = false
-			return
-		var tile_size: float = float(controller.room.floor_layer.tile_size)
-		var point_cells: Vector2 = screen_to_world(local_pos) / tile_size
+	if controller.is_floor_tool() or controller.tool == "terrain_polygon" or controller.tool == "terrain_cut":
+		var floor_cell: Vector2i = INVALID_CELL
+		var tile_size: float = 48.0
+		var point_cells: Vector2 = Vector2.ZERO
+		if controller.is_floor_tool():
+			floor_cell = local_to_floor_cell(local_pos)
+			if controller.room.floor_layer == null or not controller.room.floor_layer.in_grid(floor_cell):
+				_pointer_down = false
+				return
+			tile_size = float(controller.room.floor_layer.tile_size)
+			point_cells = screen_to_world(local_pos) / tile_size
 		if controller.tool == "floor_carve":
 			if not _carve_active:
 				if not controller.begin_floor_stroke("floor_carve"):
