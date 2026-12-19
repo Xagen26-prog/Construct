@@ -194,9 +194,9 @@ static func draw_texture_stamps(canvas: CanvasItem, room: RoomData) -> void:
 		if not (stamp is Dictionary):
 			continue
 		var tex_path: String = str(stamp.get("texture_path", ""))
-		if tex_path.strip_edges() == "":
-			continue
-		var tex: Texture2D = _terrain_texture(tex_path)
+		var tex: Texture2D = null
+		if tex_path.strip_edges() != "":
+			tex = _terrain_texture(tex_path)
 		if tex == null:
 			tex = SpriteLoader.fallback_checker()
 		var pos: Vector2 = Vector2(float(stamp.get("pos", [0.0, 0.0])[0]), float(stamp.get("pos", [0.0, 0.0])[1]))

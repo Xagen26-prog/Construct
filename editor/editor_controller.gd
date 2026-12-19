@@ -51,6 +51,7 @@ var texture_brush_size: float = 32.0
 var texture_brush_step: float = 16.0
 var texture_brush_random_rotate: bool = false
 var texture_brush_random_flip: bool = false
+var texture_brush_angle: float = 0.0
 var _texture_brush_seed: int = 1
 var _texture_brush_stroke_active: bool = false
 var _texture_brush_before: Array = []
@@ -1447,9 +1448,9 @@ func texture_brush_paint_segment(from: Vector2, to: Vector2) -> void:
 			t = dist
 		var pos: Vector2 = from + dir * t
 		rng.seed = _texture_brush_seed + room.texture_stamps.size()
-		var angle: float = 0.0
+		var angle: float = texture_brush_angle
 		if texture_brush_random_rotate:
-			angle = rng.randf() * TAU
+			angle += rng.randf() * TAU
 		var flip_x: bool = texture_brush_random_flip and rng.randf() > 0.5
 		var flip_y: bool = texture_brush_random_flip and rng.randf() > 0.5
 		room.texture_stamps.append({
@@ -1462,8 +1463,7 @@ func texture_brush_paint_segment(from: Vector2, to: Vector2) -> void:
 			"flip_y": flip_y,
 		})
 		_texture_brush_seed += 1
-	if dist > 0.001:
-		data_changed.emit()
+	data_changed.emit()
 
 
 func texture_brush_erase_at(world: Vector2) -> bool:

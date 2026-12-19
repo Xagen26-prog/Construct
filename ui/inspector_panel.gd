@@ -1542,6 +1542,20 @@ func _build_texture_brush_controls() -> void:
 	)
 	_content.add_child(step_slider)
 
+	var angle_label: Label = UiKit.label("Угол: %.1f" % controller.texture_brush_angle, 12, GamePalette.TEXT_MUTED, true)
+	_content.add_child(angle_label)
+	var angle_slider: HSlider = HSlider.new()
+	angle_slider.min_value = 0.0
+	angle_slider.max_value = 360.0
+	angle_slider.step = 1.0
+	angle_slider.value = rad_to_deg(controller.texture_brush_angle)
+	angle_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	angle_slider.value_changed.connect(func(v: float) -> void:
+		angle_label.text = "Угол: %.1f" % v
+		controller.texture_brush_angle = deg_to_rad(v)
+	)
+	_content.add_child(angle_slider)
+
 	var rot_check: CheckButton = CheckButton.new()
 	rot_check.text = "Случайный поворот"
 	rot_check.button_pressed = controller.texture_brush_random_rotate
