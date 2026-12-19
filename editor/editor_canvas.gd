@@ -369,13 +369,28 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 			# Кромка: рёбра, где внешняя нормаль.y < threshold.
 			var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
 			var edge_color: Color = Color(0.12, 0.08, 0.05, 1.0)
+			var edge_tex_path: String = str(poly.get("edge_texture_path", ""))
+			var edge_tex: Texture2D = null
+			if edge_tex_path.strip_edges() != "":
+				edge_tex = _terrain_texture(edge_tex_path)
 			for i in range(pts.size()):
 				var a: Vector2 = pts[i]
 				var b: Vector2 = pts[(i + 1) % pts.size()]
 				var edge: Vector2 = b - a
 				var normal: Vector2 = Vector2(edge.y, -edge.x).normalized()
 				if normal.y < threshold:
-					canvas.draw_line(a, b, edge_color, maxf(1.0, float(poly.get("edge_thickness", 4.0)) * px))
+					var edge_thickness_px: float = maxf(1.0, float(poly.get("edge_thickness", 4.0)) * px)
+					canvas.draw_line(a, b, edge_color, edge_thickness_px)
+					if edge_tex != null:
+						var center: Vector2 = (a + b) * 0.5
+						var length: float = edge.length()
+						var angle: float = edge.angle()
+						canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+						canvas.draw_set_transform(center, angle, Vector2.ONE)
+						var rect: Rect2 = Rect2(Vector2(-length * 0.5, -edge_thickness_px * 0.5), Vector2(length, edge_thickness_px))
+						canvas.draw_texture_rect(edge_tex, rect, true, Color.WHITE)
+						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+						canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
 	# Вершины выбранного полигона (правка).
 	if controller != null and controller.tool == "terrain_polygon" and not controller.terrain_polygon_drawing and controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():

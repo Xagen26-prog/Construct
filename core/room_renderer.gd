@@ -105,29 +105,6 @@ static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> 
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0.65, 0.78, 0.96, 0.35), false, maxf(2.0 / maxf(zoom, 0.05), 1.0))
 
 
-static func apply_polygon_fill(poly: Polygon2D, tex: Texture2D, world_scale: float, use_world_uv: bool, tint: Color) -> void:
-	if poly == null:
-		return
-	poly.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	if tex == null:
-		poly.texture = null
-		poly.uv = PackedVector2Array()
-		return
-	poly.texture = tex
-	poly.modulate = tint
-	var pts: PackedVector2Array = poly.polygon
-	var uvs: PackedVector2Array = PackedVector2Array()
-	for i in pts.size():
-		var p: Vector2 = pts[i]
-		if use_world_uv:
-			uvs.append((poly.global_position + p) / maxf(1.0, world_scale))
-		else:
-			uvs.append(p / maxf(1.0, world_scale))
-	poly.uv = uvs
-	if DEBUG_POLYGON_FILL:
-		print("apply_polygon_fill: polygon=%d uv=%d tex=%s repeat=%s" % [poly.polygon.size(), poly.uv.size(), str(tex != null), str(poly.texture_repeat)])
-
-
 static func _terrain_texture(path: String) -> Texture2D:
 	var clean: String = path.strip_edges()
 	if clean == "":
@@ -173,6 +150,10 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 		var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
 		var edge_color: Color = Color(0.12, 0.08, 0.05, 1.0)
 		var edge_thickness: float = float(poly.get("edge_thickness", 4.0))
+		var edge_tex_path: String = str(poly.get("edge_texture_path", ""))
+		var edge_tex: Texture2D = null
+		if edge_tex_path.strip_edges() != "":
+			edge_tex = _terrain_texture(edge_tex_path)
 		for i in range(pts.size()):
 			var a: Vector2 = pts[i]
 			var b: Vector2 = pts[(i + 1) % pts.size()]
@@ -180,6 +161,16 @@ static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
 			var normal: Vector2 = Vector2(edge.y, -edge.x).normalized()
 			if normal.y < threshold:
 				canvas.draw_line(a, b, edge_color, edge_thickness)
+				if edge_tex != null:
+					var center: Vector2 = (a + b) * 0.5
+					var length: float = edge.length()
+					var angle: float = edge.angle()
+					canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+					canvas.draw_set_transform(center, angle, Vector2.ONE)
+					var rect: Rect2 = Rect2(Vector2(-length * 0.5, -edge_thickness * 0.5), Vector2(length, edge_thickness))
+					canvas.draw_texture_rect(edge_tex, rect, true, Color.WHITE)
+					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
 
 static func draw_floor(canvas: CanvasItem, floor: FloorLayer) -> void:
