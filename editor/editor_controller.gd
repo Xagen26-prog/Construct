@@ -26,7 +26,7 @@ signal enemy_presets_changed
 ## Переключение показа сетки в редакторе (верхняя панель и инспектор).
 signal grid_changed(enabled: bool)
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece", "terrain_polygon", "terrain_cut"]
 const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
@@ -43,7 +43,15 @@ var show_grid: bool = true
 var floor_bridge_style: String = "wood"
 ## Делать ли кромку на месте выреза инструментом «Обрезать пол».
 var floor_carve_make_edge: bool = true
-## Радиус свободной кисти обрезки пола (в клетках).
+## Инструмент «Полигон»: точки текущего полигона (мировые пиксели).
+var terrain_polygon_points: Array = []
+var terrain_polygon_drawing: bool = false
+## Инструмент «Ластик-резак»: точки ломаной реза.
+var terrain_cut_points: Array = []
+var terrain_cut_drawing: bool = false
+var terrain_cut_width: float = 8.0
+## Выбранный полигон для правки.
+var terrain_polygon_selected: int = -1
 var floor_carve_radius: float = 0.6
 ## Пол для рисования кистью: "" — как общий пол комнаты, иначе отдельный пол.
 var floor_paint_id: String = ""
@@ -771,6 +779,151 @@ func carve_floor_polyline(points: Array) -> bool:
 		else:
 			data_changed.emit()
 	return changed
+
+
+func finish_terrain_polygon() -> bool:
+	## Завершает создание полигона: нормализует, проверяет, добавляет.
+	if room == null or terrain_polygon_points.size() < 3:
+		cancel_terrain_polygon()
+		return false
+	# Конвертируем мировые пиксели в массив Vector2 (уже Vector2).
+	var pts: PackedVector2Array = PackedVector2Array()
+	for p in terrain_polygon_points:
+		pts.append(p)
+	# Удаляем дубли (близкие точки).
+	var cleaned: PackedVector2Array = PackedVector2Array()
+	for p in pts:
+		var dup: bool = false
+		for q in cleaned:
+			if p.distance_to(q) < 2.0:
+				dup = true
+				break
+		if not dup:
+			cleaned.append(p)
+	if cleaned.size() < 3:
+		cancel_terrain_polygon()
+		return false
+	# Нормализация порядка: против часовой (clockwise? Geometry2D ожидает CCW для положительной площади).
+	# Вычисляем знак площади.
+	var area: float = 0.0
+	for i in range(cleaned.size()):
+		var a: Vector2 = cleaned[i]
+		var b: Vector2 = cleaned[(i + 1) % cleaned.size()]
+		area += a.x * b.y - b.x * a.y
+	if area < 0.0:
+		# Переворачиваем.
+		var rev: PackedVector2Array = PackedVector2Array()
+		for i in range(cleaned.size() - 1, -1, -1):
+			rev.append(cleaned[i])
+		cleaned = rev
+	# Проверка триангуляции.
+	var tris: Array = Geometry2D.triangulate_polygon(cleaned)
+	if tris.is_empty():
+		cancel_terrain_polygon()
+		return false
+	# Проверка площади.
+	var abs_area: float = abs(area) * 0.5
+	if abs_area < 10.0:
+		cancel_terrain_polygon()
+		return false
+	# Создаём полигон.
+	var before_polys: Array = room.terrain_polygons.duplicate(true)
+	var poly: Dictionary = {
+		"id": "tp_%d" % (room.terrain_polygons.size() + 1),
+		"points": [],
+		"is_one_way": false,
+		"collision_enabled": true,
+		"fill_texture_path": "",
+		"fill_scale": 1.0,
+		"fill_tint": "#ffffff",
+		"use_world_uv": true,
+		"edge_texture_path": "",
+		"edge_thickness": 4.0,
+		"edge_normal_threshold": -0.35,
+	}
+	for p in cleaned:
+		poly["points"].append([p.x, p.y])
+	var after_polys: Array = before_polys.duplicate(true)
+	after_polys.append(poly)
+	terrain_polygon_points.clear()
+	terrain_polygon_drawing = false
+	_execute(TerrainPolygonCommand.new(room, before_polys, after_polys, "Создать полигон"))
+	terrain_polygon_selected = room.terrain_polygons.size() - 1
+	return true
+
+
+func cancel_terrain_polygon() -> void:
+	terrain_polygon_points.clear()
+	terrain_polygon_drawing = false
+
+
+func finish_terrain_cut() -> bool:
+	## Режет все задетые полигоны ломаной линией.
+	if room == null or terrain_cut_points.size() < 2:
+		cancel_terrain_cut()
+		return false
+	# Строим режущую полосу через offset_polyline.
+	var polyline: PackedVector2Array = PackedVector2Array()
+	for p in terrain_cut_points:
+		polyline.append(p)
+	var cutter: PackedVector2Array = Geometry2D.offset_polyline(polyline, terrain_cut_width, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND)
+	if cutter.size() < 3:
+		cancel_terrain_cut()
+		return false
+	# Применяем clip_polygons ко всем полигонам.
+	var new_polys: Array = []
+	var changed: bool = false
+	for poly in room.terrain_polygons:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for pt in poly.get("points", []):
+			pts.append(Vector2(float(pt[0]), float(pt[1])))
+		# Проверяем пересечение bounding box.
+		var poly_rect: Rect2 = Rect2(pts[0], Vector2.ZERO)
+		for p in pts:
+			poly_rect = poly_rect.expand(p)
+		var cutter_rect: Rect2 = Rect2(cutter[0], Vector2.ZERO)
+		for p in cutter:
+			cutter_rect = cutter_rect.expand(p)
+		if not poly_rect.intersects(cutter_rect):
+			# Не затронут — оставляем как есть.
+			new_polys.append(poly.duplicate(true))
+			continue
+		# Вычитаем режущую полосу.
+		var result: Array = Geometry2D.exclude_polygons(pts, cutter)
+		if result.is_empty():
+			# Полигон полностью вырезан — удаляем.
+			changed = true
+			continue
+		# Наследуем параметры для каждого результата.
+		for r in result:
+			if r.size() < 3:
+				continue
+			# Проверка площади.
+			var area: float = 0.0
+			for i in range(r.size()):
+				var a: Vector2 = r[i]
+				var b: Vector2 = r[(i + 1) % r.size()]
+				area += a.x * b.y - b.x * a.y
+			if abs(area) * 0.5 < 10.0:
+				continue
+			var new_poly: Dictionary = poly.duplicate(true)
+			var new_points: Array = []
+			for p in r:
+				new_points.append([p.x, p.y])
+			new_poly["points"] = new_points
+			new_polys.append(new_poly)
+			changed = true
+	if changed:
+		var before_polys: Array = room.terrain_polygons.duplicate(true)
+		_execute(TerrainPolygonCommand.new(room, before_polys, new_polys, "Резка полигона"))
+	terrain_cut_points.clear()
+	terrain_cut_drawing = false
+	return true
+
+
+func cancel_terrain_cut() -> void:
+	terrain_cut_points.clear()
+	terrain_cut_drawing = false
 
 
 func carve_floor_at(world_pos: Vector2) -> bool:

@@ -54,6 +54,9 @@ var _last_piece_center: Vector2 = Vector2.ZERO
 var _carve_points: Array = []
 var _carve_active: bool = false
 var _carve_last_click_msec: int = 0
+## Правка вершины полигона.
+var _drag_poly_index: int = -1
+var _drag_vertex_index: int = -1
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -273,6 +276,14 @@ func draw_layer(layer: Control, kind: int) -> void:
 	layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func _point_to_segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab: Vector2 = b - a
+	var t: float = (p - a).dot(ab) / maxf(ab.length_squared(), 0.0001)
+	t = clampf(t, 0.0, 1.0)
+	var closest: Vector2 = a + ab * t
+	return p.distance_to(closest)
+
+
 func is_carve_active() -> bool:
 	return _carve_active
 
@@ -327,6 +338,60 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 	_draw_fx_accents(canvas, room, px)
 
 	if tool == "hand":
+		return
+
+	# Рендер полигонов наклонного пола (всегда).
+	if room != null and room.terrain_polygons.size() > 0:
+		for poly in room.terrain_polygons:
+			var pts: PackedVector2Array = PackedVector2Array()
+			for pt in poly.get("points", []):
+				pts.append(Vector2(float(pt[0]), float(pt[1])))
+			if pts.size() < 3:
+				continue
+			var fill_color: Color = Color(0.55, 0.4, 0.25, 0.85)
+			var tint_str: String = str(poly.get("fill_tint", "#ffffff"))
+			var tint: Color = Color(tint_str) if tint_str.begins_with("#") else Color.WHITE
+			fill_color = fill_color * tint
+			canvas.draw_colored_polygon(pts, fill_color)
+			# Кромка: рёбра, где внешняя нормаль.y < threshold.
+			var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
+			var edge_color: Color = Color(0.9, 0.85, 0.7, 0.95)
+			for i in range(pts.size()):
+				var a: Vector2 = pts[i]
+				var b: Vector2 = pts[(i + 1) % pts.size()]
+				var edge: Vector2 = b - a
+				var normal: Vector2 = Vector2(edge.y, -edge.x).normalized()
+				if normal.y < threshold:
+					canvas.draw_line(a, b, edge_color, 3.0 * px)
+
+	# Вершины выбранного полигона (правка).
+	if controller != null and controller.tool == "terrain_polygon" and not controller.terrain_polygon_drawing and controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():
+		var sel_poly: Dictionary = controller.room.terrain_polygons[controller.terrain_polygon_selected]
+		for pt in sel_poly.get("points", []):
+			canvas.draw_circle(Vector2(float(pt[0]), float(pt[1])), 5.0 * px, Color(1.0, 0.85, 0.3, 1.0))
+
+	# Превью создаваемого полигона.
+	if controller != null and controller.tool == "terrain_polygon" and controller.terrain_polygon_drawing:
+		if controller.terrain_polygon_points.size() >= 1:
+			var preview_color: Color = Color(0.3, 0.8, 1.0, 0.8)
+			for i in range(controller.terrain_polygon_points.size() - 1):
+				canvas.draw_line(controller.terrain_polygon_points[i], controller.terrain_polygon_points[i + 1], preview_color, 2.0 * px)
+			if controller.terrain_polygon_points.size() >= 2:
+				canvas.draw_line(controller.terrain_polygon_points.back(), controller.terrain_polygon_points[0], Color(0.3, 0.8, 1.0, 0.4), 1.5 * px)
+			for pt in controller.terrain_polygon_points:
+				canvas.draw_circle(pt, 4.0 * px, Color(0.3, 0.8, 1.0, 1.0))
+		return
+
+	# Превью реза.
+	if controller != null and controller.tool == "terrain_cut" and controller.terrain_cut_drawing:
+		if controller.terrain_cut_points.size() >= 1:
+			var cut_color: Color = Color(1.0, 0.3, 0.3, 0.9)
+			for i in range(controller.terrain_cut_points.size() - 1):
+				canvas.draw_line(controller.terrain_cut_points[i], controller.terrain_cut_points[i + 1], cut_color, 2.0 * px)
+			for pt in controller.terrain_cut_points:
+				canvas.draw_circle(pt, 4.0 * px, Color(1.0, 0.3, 0.3, 1.0))
+			if controller.terrain_cut_points.size() >= 1 and _hover_world != Vector2.ZERO:
+				canvas.draw_line(controller.terrain_cut_points.back(), _hover_world, Color(1.0, 0.3, 0.3, 0.5), 1.5 * px)
 		return
 
 	if tool == "floor_carve" and _carve_active:
@@ -681,6 +746,71 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_pointer_down = false
 			_queue_redraw_all()
 			return
+		if controller.tool == "terrain_polygon":
+			# Правка вершины выбранного полигона (если не рисуем новый).
+			if not controller.terrain_polygon_drawing and controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():
+				var poly: Dictionary = controller.room.terrain_polygons[controller.terrain_polygon_selected]
+				var pts: Array = poly.get("points", [])
+				var world: Vector2 = screen_to_world(local_pos)
+				for i in range(pts.size()):
+					var pt: Vector2 = Vector2(float(pts[i][0]), float(pts[i][1]))
+					if pt.distance_to(world) < 12.0:
+						_drag_poly_index = controller.terrain_polygon_selected
+						_drag_vertex_index = i
+						_pointer_down = true
+						_drag_kind = "terrain_vertex"
+						return
+			# Правка выбранного полигона (правый клик / ребро).
+			if not controller.terrain_polygon_drawing and controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():
+				var poly2: Dictionary = controller.room.terrain_polygons[controller.terrain_polygon_selected]
+				var pts2: Array = poly2.get("points", [])
+				var world2: Vector2 = screen_to_world(local_pos)
+				# Правый клик по вершине — удалить вершину.
+				if button_index == MOUSE_BUTTON_RIGHT:
+					for i in range(pts2.size()):
+						var pt: Vector2 = Vector2(float(pts2[i][0]), float(pts2[i][1]))
+						if pt.distance_to(world2) < 12.0:
+							if pts2.size() > 3:
+								pts2.remove_at(i)
+								controller.room.terrain_polygons[controller.terrain_polygon_selected]["points"] = pts2
+								controller.data_changed.emit()
+								_queue_redraw_all()
+							return
+				# Клик по ребру — вставить вершину.
+				for i in range(pts2.size()):
+					var a: Vector2 = Vector2(float(pts2[i][0]), float(pts2[i][1]))
+					var b: Vector2 = Vector2(float(pts2[(i + 1) % pts2.size()][0]), float(pts2[(i + 1) % pts2.size()][1]))
+					var seg_dist: float = _point_to_segment_distance(world2, a, b)
+					if seg_dist < 8.0:
+						pts2.insert(i + 1, [world2.x, world2.y])
+						controller.room.terrain_polygons[controller.terrain_polygon_selected]["points"] = pts2
+						controller.data_changed.emit()
+						_queue_redraw_all()
+						return
+			if not controller.terrain_polygon_drawing:
+				controller.terrain_polygon_drawing = true
+				controller.terrain_polygon_points = [screen_to_world(local_pos)]
+			else:
+				var now: int = Time.get_ticks_msec()
+				var first_pt: Vector2 = controller.terrain_polygon_points[0] if not controller.terrain_polygon_points.is_empty() else screen_to_world(local_pos)
+				var cur: Vector2 = screen_to_world(local_pos)
+				if controller.terrain_polygon_points.size() >= 3 and first_pt.distance_to(cur) < 12.0:
+					controller.finish_terrain_polygon()
+					_pointer_down = false
+					return
+				controller.terrain_polygon_points.append(cur)
+			_pointer_down = false
+			_queue_redraw_all()
+			return
+		if controller.tool == "terrain_cut":
+			if not controller.terrain_cut_drawing:
+				controller.terrain_cut_drawing = true
+				controller.terrain_cut_points = [screen_to_world(local_pos)]
+			else:
+				controller.terrain_cut_points.append(screen_to_world(local_pos))
+			_pointer_down = false
+			_queue_redraw_all()
+			return
 		if controller.tool == "floor_piece":
 			# Клик по плите — выбрать и тащить; клик по пустому месту — поставить новую.
 			if not controller.begin_floor_stroke("floor_piece"):
@@ -768,6 +898,17 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
+	if _drag_kind == "terrain_vertex":
+		if _drag_poly_index >= 0 and _drag_vertex_index >= 0 and controller != null and controller.room != null and _drag_poly_index < controller.room.terrain_polygons.size():
+			var poly: Dictionary = controller.room.terrain_polygons[_drag_poly_index]
+			var pts: Array = poly.get("points", [])
+			if _drag_vertex_index < pts.size():
+				var world: Vector2 = screen_to_world(local_pos)
+				pts[_drag_vertex_index] = [world.x, world.y]
+				controller.room.terrain_polygons[_drag_poly_index]["points"] = pts
+				controller.data_changed.emit()
+				_queue_redraw_all()
+		return
 	if _drag_kind == "floor_carve_freehand":
 		controller.carve_floor_at(screen_to_world(local_pos))
 		_queue_redraw_all()
@@ -847,6 +988,13 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 		_set_hover_from_local(local_pos)
 		_queue_redraw_all()
 		return
+	if _drag_kind == "terrain_vertex":
+		_drag_kind = ""
+		_drag_poly_index = -1
+		_drag_vertex_index = -1
+		_set_hover_from_local(local_pos)
+		_queue_redraw_all()
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	var inside: bool = controller.room.in_bounds(cell)
 	if _drag_kind == "rect" and _drag_start_cell.x >= 0:
@@ -881,6 +1029,10 @@ func _on_selection_changed() -> void:
 func _on_tool_changed(_tool_id: String) -> void:
 	if _carve_active:
 		cancel_carve_line()
+	if controller != null and controller.terrain_polygon_drawing:
+		controller.cancel_terrain_polygon()
+	if controller != null and controller.terrain_cut_drawing:
+		controller.cancel_terrain_cut()
 	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint" or _drag_kind == "floor_carve_freehand":
 		controller.end_floor_stroke()
 	_drag_kind = ""

@@ -35,6 +35,7 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 		return
 	_build_static(_room)
 	_build_floor(_room)
+	_build_terrain_polygons(_room)
 	_build_entities(_room)
 	if _transitions_enabled:
 		_build_connector_areas(_room)
@@ -180,6 +181,32 @@ func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way
 # ---------------------------------------------------------------------------
 # Сущности из реестра
 # ---------------------------------------------------------------------------
+
+func _build_terrain_polygons(room: RoomData) -> void:
+	if room == null or room.terrain_polygons.is_empty():
+		return
+	for poly in room.terrain_polygons:
+		if not (poly is Dictionary):
+			continue
+		if not bool(poly.get("collision_enabled", true)):
+			continue
+		var pts: PackedVector2Array = PackedVector2Array()
+		for pt in poly.get("points", []):
+			pts.append(Vector2(float(pt[0]), float(pt[1])))
+		if pts.size() < 3:
+			continue
+		var body: StaticBody2D = StaticBody2D.new()
+		body.name = "TerrainPoly"
+		body.collision_layer = GameConfig.PhysicsLayer.WORLD
+		body.collision_mask = 0
+		add_child(body)
+		var shape_node: CollisionPolygon2D = CollisionPolygon2D.new()
+		shape_node.polygon = pts
+		if bool(poly.get("is_one_way", false)):
+			shape_node.one_way_collision = true
+			shape_node.one_way_collision_margin = 4.0
+		body.add_child(shape_node)
+
 
 func _build_entities(room: RoomData) -> void:
 	for layer_name in [GameConfig.LAYER_BACK, GameConfig.LAYER_OBJECTS]:

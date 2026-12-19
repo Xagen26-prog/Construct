@@ -285,6 +285,8 @@ func _build_floor_section() -> bool:
 		_build_floor_piece_controls(floor)
 	if controller.tool == "floor_carve":
 		_build_floor_carve_controls()
+	if controller.tool == "terrain_polygon" or controller.tool == "terrain_cut":
+		_build_terrain_polygon_controls()
 	# Свои спрайты пола и кромки -> тема пола.
 	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
 	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)
@@ -527,6 +529,117 @@ func _build_floor_carve_controls() -> void:
 	radius_slider.drag_ended.connect(_on_floor_carve_radius_drag_ended)
 	_content.add_child(radius_slider)
 
+
+func _build_terrain_polygon_controls() -> void:
+	_content.add_child(UiKit.label("Полигон наклонного пола", 13, GamePalette.TEXT_MUTED, true))
+	var hint: Label = UiKit.label("Кликайте точки — замкните полигон (клик по первой точке или Enter). Резак: кликайте точки линии реза, Enter — разрезать.", 12, GamePalette.TEXT_MUTED, true)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(hint)
+	# Выбор полигона
+	var poly_count: int = 0
+	if controller.room != null:
+		poly_count = controller.room.terrain_polygons.size()
+	var sel_label: Label = UiKit.label("Полигонов: %d" % poly_count, 12, GamePalette.TEXT_MUTED, true)
+	_content.add_child(sel_label)
+	# Свойства выбранного полигона
+	if controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():
+		var poly: Dictionary = controller.room.terrain_polygons[controller.terrain_polygon_selected]
+		# fill_tint
+		var tint_row: HBoxContainer = HBoxContainer.new()
+		tint_row.add_theme_constant_override("separation", 6)
+		_content.add_child(tint_row)
+		tint_row.add_child(UiKit.label("Оттенок:", 12, GamePalette.TEXT_MUTED, false))
+		var tint_edit: LineEdit = LineEdit.new()
+		tint_edit.text = str(poly.get("fill_tint", "#ffffff"))
+		tint_edit.custom_minimum_size = Vector2(120.0, 36.0)
+		tint_edit.text_changed.connect(_on_terrain_poly_tint_changed.bind(controller.terrain_polygon_selected))
+		tint_row.add_child(tint_edit)
+		# fill_scale
+		var scale_label: Label = UiKit.label("Масштаб текстуры: %.2f" % float(poly.get("fill_scale", 1.0)), 12, GamePalette.TEXT_MUTED, true)
+		_content.add_child(scale_label)
+		var scale_slider: HSlider = HSlider.new()
+		scale_slider.min_value = 0.1
+		scale_slider.max_value = 4.0
+		scale_slider.step = 0.1
+		scale_slider.value = float(poly.get("fill_scale", 1.0))
+		scale_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scale_slider.value_changed.connect(_on_terrain_poly_scale_changed.bind(scale_label, controller.terrain_polygon_selected))
+		_content.add_child(scale_slider)
+		# edge_thickness
+		var edge_label: Label = UiKit.label("Толщина кромки: %.1f" % float(poly.get("edge_thickness", 4.0)), 12, GamePalette.TEXT_MUTED, true)
+		_content.add_child(edge_label)
+		var edge_slider: HSlider = HSlider.new()
+		edge_slider.min_value = 1.0
+		edge_slider.max_value = 16.0
+		edge_slider.step = 1.0
+		edge_slider.value = float(poly.get("edge_thickness", 4.0))
+		edge_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		edge_slider.value_changed.connect(_on_terrain_poly_edge_changed.bind(edge_label, controller.terrain_polygon_selected))
+		_content.add_child(edge_slider)
+		# collision_enabled
+		var coll_check: CheckButton = CheckButton.new()
+		coll_check.text = "Коллизия"
+		coll_check.button_pressed = bool(poly.get("collision_enabled", true))
+		coll_check.toggled.connect(_on_terrain_poly_collision_toggled.bind(controller.terrain_polygon_selected))
+		_content.add_child(coll_check)
+		# is_one_way
+		var one_way_check: CheckButton = CheckButton.new()
+		one_way_check.text = "Односторонний"
+		one_way_check.button_pressed = bool(poly.get("is_one_way", false))
+		one_way_check.toggled.connect(_on_terrain_poly_oneway_toggled.bind(controller.terrain_polygon_selected))
+		_content.add_child(one_way_check)
+	# Толщина реза (для terrain_cut)
+	if controller.tool == "terrain_cut":
+		var cut_label: Label = UiKit.label("Толщина реза: %.1f" % controller.terrain_cut_width, 12, GamePalette.TEXT_MUTED, true)
+		_content.add_child(cut_label)
+		var cut_slider: HSlider = HSlider.new()
+		cut_slider.min_value = 2.0
+		cut_slider.max_value = 32.0
+		cut_slider.step = 1.0
+		cut_slider.value = controller.terrain_cut_width
+		cut_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cut_slider.value_changed.connect(_on_terrain_cut_width_changed.bind(cut_label))
+		_content.add_child(cut_slider)
+
+func _on_terrain_poly_tint_changed(value: String, idx: int) -> void:
+	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
+		return
+	controller.room.terrain_polygons[idx]["fill_tint"] = value
+	controller.data_changed.emit()
+
+func _on_terrain_poly_scale_changed(value: float, label: Label, idx: int) -> void:
+	if label != null and is_instance_valid(label):
+		label.text = "Масштаб текстуры: %.2f" % value
+	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
+		return
+	controller.room.terrain_polygons[idx]["fill_scale"] = value
+	controller.data_changed.emit()
+
+func _on_terrain_poly_edge_changed(value: float, label: Label, idx: int) -> void:
+	if label != null and is_instance_valid(label):
+		label.text = "Толщина кромки: %.1f" % value
+	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
+		return
+	controller.room.terrain_polygons[idx]["edge_thickness"] = value
+	controller.data_changed.emit()
+
+func _on_terrain_poly_collision_toggled(enabled: bool, idx: int) -> void:
+	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
+		return
+	controller.room.terrain_polygons[idx]["collision_enabled"] = enabled
+	controller.data_changed.emit()
+
+func _on_terrain_poly_oneway_toggled(enabled: bool, idx: int) -> void:
+	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
+		return
+	controller.room.terrain_polygons[idx]["is_one_way"] = enabled
+	controller.data_changed.emit()
+
+func _on_terrain_cut_width_changed(value: float, label: Label) -> void:
+	if label != null and is_instance_valid(label):
+		label.text = "Толщина реза: %.1f" % value
+	if controller != null:
+		controller.terrain_cut_width = value
 
 func _on_floor_carve_radius_drag_ended(_changed: bool) -> void:
 	pass

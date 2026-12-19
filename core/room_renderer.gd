@@ -102,6 +102,35 @@ static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> 
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0.65, 0.78, 0.96, 0.35), false, maxf(2.0 / maxf(zoom, 0.05), 1.0))
 
 
+static func draw_terrain_polygons(canvas: CanvasItem, room: RoomData) -> void:
+	if room == null or room.terrain_polygons.is_empty():
+		return
+	for poly in room.terrain_polygons:
+		if not (poly is Dictionary):
+			continue
+		var pts: PackedVector2Array = PackedVector2Array()
+		for pt in poly.get("points", []):
+			pts.append(Vector2(float(pt[0]), float(pt[1])))
+		if pts.size() < 3:
+			continue
+		var fill_color: Color = Color(0.55, 0.4, 0.25, 0.9)
+		var tint_str: String = str(poly.get("fill_tint", "#ffffff"))
+		if tint_str.begins_with("#"):
+			fill_color = fill_color * Color(tint_str)
+		canvas.draw_colored_polygon(pts, fill_color)
+		# Кромка.
+		var threshold: float = float(poly.get("edge_normal_threshold", -0.35))
+		var edge_color: Color = Color(0.9, 0.85, 0.7, 0.95)
+		var edge_thickness: float = float(poly.get("edge_thickness", 4.0))
+		for i in range(pts.size()):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % pts.size()]
+			var edge: Vector2 = b - a
+			var normal: Vector2 = Vector2(edge.y, -edge.x).normalized()
+			if normal.y < threshold:
+				canvas.draw_line(a, b, edge_color, edge_thickness)
+
+
 static func draw_floor(canvas: CanvasItem, floor: FloorLayer) -> void:
 	## Пол в стиле Mario Maker с автотайлингом кромок и односторонними настилами.
 	FloorRenderer.draw(canvas, floor)

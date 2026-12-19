@@ -19,6 +19,8 @@ const TOOL_TITLES: Dictionary = {
 	"floor_carve": "Обрезать пол",
 	"bridge": "Мост",
 	"floor_piece": "Плита пола",
+	"terrain_polygon": "Полигон",
+	"terrain_cut": "Резак",
 }
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
@@ -32,6 +34,8 @@ const TOOL_BUTTONS: Array = [
 	{"id": "floor_carve", "width": 112},
 	{"id": "bridge", "width": 86},
 	{"id": "floor_piece", "width": 104},
+	{"id": "terrain_polygon", "width": 92},
+	{"id": "terrain_cut", "width": 80},
 ]
 
 var controller: EditorController
@@ -1175,6 +1179,24 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if ctrl:
 		return
+	if controller != null and controller.tool == "terrain_polygon" and canvas != null:
+		if (key == KEY_ENTER or key == KEY_KP_ENTER) and controller.terrain_polygon_drawing:
+			controller.finish_terrain_polygon()
+			get_viewport().set_input_as_handled()
+			return
+		if key == KEY_ESCAPE and controller.terrain_polygon_drawing:
+			controller.cancel_terrain_polygon()
+			get_viewport().set_input_as_handled()
+			return
+	if controller != null and controller.tool == "terrain_cut" and canvas != null:
+		if (key == KEY_ENTER or key == KEY_KP_ENTER) and controller.terrain_cut_drawing:
+			controller.finish_terrain_cut()
+			get_viewport().set_input_as_handled()
+			return
+		if key == KEY_ESCAPE and controller.terrain_cut_drawing:
+			controller.cancel_terrain_cut()
+			get_viewport().set_input_as_handled()
+			return
 	if controller != null and controller.tool == "floor_carve" and canvas != null and canvas.is_carve_active():
 		if key == KEY_ENTER or key == KEY_KP_ENTER:
 			canvas.finish_carve_line()
