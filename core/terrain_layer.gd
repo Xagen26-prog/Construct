@@ -7,6 +7,8 @@ extends Node2D
 ## с платформами.
 
 var _room: RoomData = null
+## В редакторе штампы рисует верхний слой (оверлей), чтобы не было дубля.
+var editor_mode: bool = false
 
 
 func set_room(room: RoomData) -> void:
@@ -19,4 +21,5 @@ func _draw() -> void:
 	if _room != null:
 		RoomRenderer.draw_terrain(self, _room)
 		RoomRenderer.draw_terrain_polygons(self, _room)
-		RoomRenderer.draw_texture_stamps(self, _room)
+		if not editor_mode:
+			RoomRenderer.draw_texture_stamps(self, _room)

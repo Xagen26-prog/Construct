@@ -88,6 +88,7 @@ func _ensure_layers() -> void:
 	add_child(_base_layer)
 	_terrain_layer = TerrainLayer.new()
 	_terrain_layer.name = "TerrainLayer"
+	_terrain_layer.editor_mode = true
 	add_child(_terrain_layer)
 	_floor_layer = FloorLayerNode.new()
 	_floor_layer.name = "FloorLayer"
