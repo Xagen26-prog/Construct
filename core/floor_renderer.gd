@@ -60,6 +60,23 @@ static func draw(canvas: CanvasItem, floor: FloorLayer) -> void:
 				}
 			var look_data: Dictionary = looks[look_id]
 			_draw_solid(canvas, floor, cell, neighbor_mask(floor, cell), look_data.colors, look_data.floor_tex, look_data.edge_tex)
+	# Свободные плиты пола: размер, угол и положение задаются вручную.
+	for raw_piece in floor.pieces:
+		if not (raw_piece is Dictionary):
+			continue
+		var piece: Dictionary = raw_piece
+		var piece_look: String = str(piece.get("floor_id", ""))
+		if piece_look == "":
+			piece_look = floor.floor_id
+		if not looks.has(piece_look):
+			var piece_resolved: Dictionary = FloorThemes.resolve_look(piece_look, floor.theme_id)
+			looks[piece_look] = {
+				"colors": FloorThemes.look_colors(piece_resolved),
+				"floor_tex": SpriteLoader.load_texture(str(piece_resolved.get("floor_sprite", ""))),
+				"edge_tex": SpriteLoader.load_texture(str(piece_resolved.get("edge_sprite", ""))),
+			}
+		var piece_data: Dictionary = looks[piece_look]
+		_draw_piece(canvas, floor, piece, piece_data.colors, piece_data.floor_tex, piece_data.edge_tex)
 	for platform in floor.one_way_platforms:
 		if platform is Dictionary:
 			_draw_one_way(canvas, floor, platform)
@@ -138,6 +155,46 @@ static func _draw_solid(canvas: CanvasItem, floor: FloorLayer, cell: Vector2i, m
 		canvas.draw_rect(Rect2(origin + Vector2(0.0, s - 9.0), Vector2(9.0, 9.0)), shade)
 	if (mask & MASK_S) != 0 and (mask & MASK_E) != 0 and (mask & MASK_SE) == 0:
 		canvas.draw_rect(Rect2(origin + Vector2(s - 9.0, s - 9.0), Vector2(9.0, 9.0)), shade)
+
+
+static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary, colors: Dictionary, floor_tex: Texture2D = null, edge_tex: Texture2D = null) -> void:
+	var s: float = float(floor.tile_size)
+	var w: float = maxf(float(piece.get("w", 1.0)), 0.05) * s
+	var h: float = maxf(float(piece.get("h", 1.0)), 0.05) * s
+	var cx: float = (float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5) * s
+	var cy: float = (float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5) * s
+	var rect: Rect2 = Rect2(-Vector2(w, h) * 0.5, Vector2(w, h))
+	var fill: Color = colors.fill
+	var top: Color = colors.top
+	var top_light: Color = colors.top_light
+	var side: Color = colors.side
+	var side_dark: Color = colors.side_dark
+	var outline: Color = colors.outline
+	canvas.draw_set_transform(Vector2(cx, cy), deg_to_rad(float(piece.get("angle", 0.0))), Vector2.ONE)
+	# Тонкая тёмная обводка и тень, чтобы плита читалась под любым углом.
+	canvas.draw_rect(rect.grow(1.5), Color(outline.r, outline.g, outline.b, 0.85))
+	canvas.draw_rect(Rect2(rect.position + Vector2(1.5, 2.5), rect.size), Color(0.0, 0.0, 0.0, 0.22))
+	if floor_tex != null:
+		canvas.draw_texture_rect(floor_tex, rect, false)
+	else:
+		canvas.draw_rect(rect, fill)
+	# Верхняя кромка.
+	var top_band: float = minf(minf(TOP_BAND, h * 0.35), s * 0.3)
+	if edge_tex != null:
+		var edge_w: float = maxf(float(edge_tex.get_width()), 1.0)
+		var edge_h: float = clampf(w * float(edge_tex.get_height()) / edge_w, 1.0, h)
+		canvas.draw_texture_rect(edge_tex, Rect2(rect.position, Vector2(w, edge_h)), false)
+	else:
+		canvas.draw_rect(Rect2(rect.position, Vector2(w, top_band)), top)
+		canvas.draw_rect(Rect2(rect.position, Vector2(w, minf(3.0, top_band))), top_light)
+	# Боковые и нижняя тени.
+	var side_band: float = minf(SIDE_BAND, w * 0.15)
+	var bottom_band: float = minf(BOTTOM_BAND, h * 0.25)
+	canvas.draw_rect(Rect2(rect.position, Vector2(side_band, h)), Color(side.r, side.g, side.b, 0.75))
+	canvas.draw_rect(Rect2(rect.position + Vector2(w - side_band, 0.0), Vector2(side_band, h)), Color(side_dark.r, side_dark.g, side_dark.b, 0.75))
+	canvas.draw_rect(Rect2(rect.position + Vector2(0.0, h - bottom_band), Vector2(w, bottom_band)), Color(side_dark.r, side_dark.g, side_dark.b, 0.8))
+	canvas.draw_rect(rect, Color(outline.r, outline.g, outline.b, 0.55), false, 1.5)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 static func _draw_procedural_fill(canvas: CanvasItem, cell: Vector2i, colors: Dictionary, origin: Vector2, s: float, rect: Rect2, fill: Color, outline: Color, speck: Color) -> void:

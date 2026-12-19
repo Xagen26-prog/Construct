@@ -8,6 +8,8 @@ extends RefCounted
 const DEFAULT_TILE_SIZE: int = 48
 const MIN_TILE_SIZE: int = 16
 const MAX_TILE_SIZE: int = 96
+const PIECE_MIN_SIZE: float = 0.08
+const PIECE_MAX_SIZE: float = 4.0
 const ONE_WAY_STYLES: Array = ["wood", "metal"]
 const ONE_WAY_STYLE_TITLES: Dictionary = {"wood": "Дерево", "metal": "Металл"}
 const THEME_ORDER: Array = ["earth", "dungeon", "castle"]
@@ -30,6 +32,10 @@ var cell_floors: Dictionary = {}
 var holes: Dictionary = {}
 ## Односторонние настилы: [{"x": int, "y": int, "length_cells": int, "style": String}].
 var one_way_platforms: Array = []
+## Свободные плиты пола: [{"x", "y", "w", "h", "angle", "floor_id"}].
+## x, y — левый верхний угол без поворота в клетках сетки пола (float),
+## w, h — размер в клетках, angle — поворот вокруг центра в градусах.
+var pieces: Array = []
 
 var _initialized: bool = false
 
@@ -92,6 +98,13 @@ func _prune_out_of_bounds() -> void:
 	for cell in cell_floors.keys():
 		if not in_grid(cell) or not is_known_floor_id(str(cell_floors[cell])):
 			cell_floors.erase(cell)
+	var kept_pieces: Array = []
+	for raw_piece in pieces:
+		if raw_piece is Dictionary:
+			var clean_piece: Dictionary = _sanitize_piece(raw_piece)
+			if not clean_piece.is_empty():
+				kept_pieces.append(clean_piece)
+	pieces = kept_pieces
 	var kept: Array = []
 	for raw in one_way_platforms:
 		if not (raw is Dictionary):
@@ -244,17 +257,129 @@ func set_base_floor_enabled(enabled: bool) -> bool:
 
 
 func reset_flat() -> bool:
-	## Сбрасывает нарисованные клетки и ямы, оставляя ровный базовый пол.
-	var changed: bool = not cells.is_empty() or not holes.is_empty() or not cell_floors.is_empty() or not enabled_base_floor
+	## Сбрасывает нарисованные клетки, ямы и плиты, оставляя ровный базовый пол.
+	var changed: bool = not cells.is_empty() or not holes.is_empty() or not cell_floors.is_empty() or not pieces.is_empty() or not enabled_base_floor
 	cells.clear()
 	holes.clear()
 	cell_floors.clear()
+	pieces.clear()
 	enabled_base_floor = true
 	return changed
 
 
 func is_empty_state() -> bool:
-	return cells.is_empty() and cell_floors.is_empty() and one_way_platforms.is_empty() and not (enabled_base_floor and not holes.is_empty())
+	return cells.is_empty() and cell_floors.is_empty() and one_way_platforms.is_empty() and pieces.is_empty() and not (enabled_base_floor and not holes.is_empty())
+
+
+# --- Свободные плиты пола: размер, угол, положение ---
+
+func _sanitize_piece(raw: Dictionary) -> Dictionary:
+	for key in ["x", "y", "w", "h"]:
+		var value: Variant = raw.get(key, null)
+		if not (typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT):
+			return {}
+	var angle_raw: Variant = raw.get("angle", 0.0)
+	var angle: float = 0.0
+	if typeof(angle_raw) == TYPE_INT or typeof(angle_raw) == TYPE_FLOAT:
+		angle = float(angle_raw)
+	var max_w: float = maxf(float(grid_width), PIECE_MIN_SIZE)
+	var max_h: float = maxf(float(grid_height), PIECE_MIN_SIZE)
+	var w: float = clampf(float(raw.get("w", 1.0)), PIECE_MIN_SIZE, minf(PIECE_MAX_SIZE, max_w))
+	var h: float = clampf(float(raw.get("h", 1.0)), PIECE_MIN_SIZE, minf(PIECE_MAX_SIZE, max_h))
+	var x: float = clampf(float(raw.get("x", 0.0)), 0.0, maxf(0.0, float(grid_width) - w))
+	var y: float = clampf(float(raw.get("y", 0.0)), 0.0, maxf(0.0, float(grid_height) - h))
+	angle = wrapf(angle, -180.0, 180.0)
+	var look_id: String = str(raw.get("floor_id", "")).strip_edges()
+	if look_id != "" and not is_known_floor_id(look_id):
+		look_id = ""
+	return {"x": x, "y": y, "w": w, "h": h, "angle": angle, "floor_id": look_id}
+
+
+func piece_center(index: int) -> Vector2:
+	if index < 0 or index >= pieces.size():
+		return Vector2.ZERO
+	var piece: Dictionary = pieces[index]
+	return Vector2(float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5, float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5)
+
+
+func point_in_piece(piece: Dictionary, point: Vector2) -> bool:
+	var w: float = float(piece.get("w", 1.0))
+	var h: float = float(piece.get("h", 1.0))
+	var center: Vector2 = Vector2(float(piece.get("x", 0.0)) + w * 0.5, float(piece.get("y", 0.0)) + h * 0.5)
+	var local: Vector2 = (point - center).rotated(-deg_to_rad(float(piece.get("angle", 0.0))))
+	return absf(local.x) <= w * 0.5 and absf(local.y) <= h * 0.5
+
+
+func piece_at(point: Vector2) -> int:
+	## Верхняя плита под точкой (в клетках сетки пола), -1 — нет.
+	for index in range(pieces.size() - 1, -1, -1):
+		if pieces[index] is Dictionary and point_in_piece(pieces[index], point):
+			return index
+	return -1
+
+
+func add_piece(center: Vector2, size: Vector2, angle: float, look_id: String = "") -> int:
+	var piece: Dictionary = _sanitize_piece({
+		"x": center.x - size.x * 0.5,
+		"y": center.y - size.y * 0.5,
+		"w": size.x,
+		"h": size.y,
+		"angle": angle,
+		"floor_id": look_id,
+	})
+	if piece.is_empty():
+		return -1
+	pieces.append(piece)
+	return pieces.size() - 1
+
+
+func remove_piece(index: int) -> bool:
+	if index < 0 or index >= pieces.size():
+		return false
+	pieces.remove_at(index)
+	return true
+
+
+func move_piece(index: int, center: Vector2) -> bool:
+	if index < 0 or index >= pieces.size():
+		return false
+	var piece: Dictionary = pieces[index]
+	var w: float = float(piece.get("w", 1.0))
+	var h: float = float(piece.get("h", 1.0))
+	var new_x: float = clampf(center.x - w * 0.5, 0.0, maxf(0.0, float(grid_width) - w))
+	var new_y: float = clampf(center.y - h * 0.5, 0.0, maxf(0.0, float(grid_height) - h))
+	if is_equal_approx(new_x, float(piece.get("x", 0.0))) and is_equal_approx(new_y, float(piece.get("y", 0.0))):
+		return false
+	piece["x"] = new_x
+	piece["y"] = new_y
+	return true
+
+
+func set_piece_size(index: int, size: Vector2) -> bool:
+	if index < 0 or index >= pieces.size():
+		return false
+	var piece: Dictionary = pieces[index]
+	var center: Vector2 = piece_center(index)
+	var clean: Dictionary = _sanitize_piece({
+		"x": center.x - size.x * 0.5, "y": center.y - size.y * 0.5,
+		"w": size.x, "h": size.y,
+		"angle": float(piece.get("angle", 0.0)), "floor_id": str(piece.get("floor_id", "")),
+	})
+	if clean.is_empty() or clean == piece:
+		return false
+	pieces[index] = clean
+	return true
+
+
+func set_piece_angle(index: int, angle: float) -> bool:
+	if index < 0 or index >= pieces.size():
+		return false
+	var piece: Dictionary = pieces[index]
+	var clean_angle: float = wrapf(angle, -180.0, 180.0)
+	if is_equal_approx(clean_angle, float(piece.get("angle", 0.0))):
+		return false
+	piece["angle"] = clean_angle
+	return true
 
 
 func _platform_at(cell: Vector2i) -> int:
@@ -353,6 +478,19 @@ func to_dict() -> Dictionary:
 	sorted_cell_floors.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
 	for cell in sorted_cell_floors:
 		cell_floors_out.append([cell.x, cell.y, str(cell_floors[cell])])
+	var pieces_out: Array = []
+	for raw_piece in pieces:
+		if not (raw_piece is Dictionary):
+			continue
+		var piece: Dictionary = raw_piece
+		pieces_out.append({
+			"x": float(snappedf(float(piece.get("x", 0.0)), 0.001)),
+			"y": float(snappedf(float(piece.get("y", 0.0)), 0.001)),
+			"w": float(snappedf(float(piece.get("w", 1.0)), 0.001)),
+			"h": float(snappedf(float(piece.get("h", 1.0)), 0.001)),
+			"angle": float(snappedf(float(piece.get("angle", 0.0)), 0.1)),
+			"floor_id": str(piece.get("floor_id", "")),
+		})
 	var platforms_out: Array = []
 	for platform in one_way_platforms:
 		platforms_out.append({
@@ -371,6 +509,7 @@ func to_dict() -> Dictionary:
 		"holes": holes_out,
 		"cell_floors": cell_floors_out,
 		"one_way_platforms": platforms_out,
+		"pieces": pieces_out,
 	}
 
 
@@ -456,6 +595,19 @@ static func parse_dict(raw: Variant, pixel_width: int, pixel_height: int) -> Dic
 			floor.one_way_platforms.append({"x": x, "y": y, "length_cells": length, "style": style})
 	elif raw_platforms != null:
 		warnings.append("floor_layer.one_way_platforms должен быть массивом — пропущен.")
+	var raw_pieces: Variant = data.get("pieces", [])
+	if raw_pieces is Array:
+		for raw_piece in raw_pieces:
+			if not (raw_piece is Dictionary):
+				warnings.append("floor_layer.pieces: запись не объект — пропущена.")
+				continue
+			var piece: Dictionary = floor._sanitize_piece(raw_piece)
+			if piece.is_empty():
+				warnings.append("floor_layer.pieces: неверные поля плиты — запись пропущена.")
+				continue
+			floor.pieces.append(piece)
+	elif raw_pieces != null:
+		warnings.append("floor_layer.pieces должен быть массивом — пропущен.")
 	return {"floor": floor, "warnings": warnings}
 
 
@@ -498,4 +650,7 @@ func clone() -> FloorLayer:
 		copy.cell_floors[cell] = str(cell_floors[cell])
 	for platform in one_way_platforms:
 		copy.one_way_platforms.append((platform as Dictionary).duplicate(true))
+	for raw_piece in pieces:
+		if raw_piece is Dictionary:
+			copy.pieces.append((raw_piece as Dictionary).duplicate(true))
 	return copy

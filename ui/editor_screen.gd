@@ -17,6 +17,7 @@ const TOOL_TITLES: Dictionary = {
 	"floor": "Пол",
 	"floor_eraser": "Ластик пола",
 	"bridge": "Мост",
+	"floor_piece": "Плита пола",
 }
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
@@ -28,6 +29,7 @@ const TOOL_BUTTONS: Array = [
 	{"id": "floor", "width": 74},
 	{"id": "floor_eraser", "width": 124},
 	{"id": "bridge", "width": 86},
+	{"id": "floor_piece", "width": 104},
 ]
 
 var controller: EditorController
@@ -1201,6 +1203,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			controller.set_tool("floor_eraser")
 		KEY_8:
 			controller.set_tool("bridge")
+		KEY_9:
+			controller.set_tool("floor_piece")
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 			canvas.zoom_by(1.2)
 		KEY_MINUS, KEY_KP_SUBTRACT:

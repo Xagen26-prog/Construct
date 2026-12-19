@@ -134,29 +134,43 @@ func _build_floor(room: RoomData) -> void:
 					visited[Vector2i(x + dx, y + dy)] = true
 			var center: Vector2 = Vector2((float(x) + float(width_cells) * 0.5) * tile, (float(y) + float(height_cells) * 0.5) * tile)
 			_add_rect_shape(solid_body, center, Vector2(float(width_cells) * tile, float(height_cells) * tile), false)
-	if floor.one_way_platforms.is_empty():
-		return
-	var one_way_body: StaticBody2D = StaticBody2D.new()
-	one_way_body.name = "FloorOneWay"
-	one_way_body.collision_layer = GameConfig.PhysicsLayer.WORLD
-	one_way_body.collision_mask = 0
-	add_child(one_way_body)
-	for raw in floor.one_way_platforms:
-		if not (raw is Dictionary):
-			continue
-		var px: int = int(raw.get("x", 0))
-		var py: int = int(raw.get("y", 0))
-		var length: int = maxi(1, int(raw.get("length_cells", 1)))
-		var center: Vector2 = Vector2((float(px) + float(length) * 0.5) * tile, float(py) * tile + ONE_WAY_THICKNESS * 0.5)
-		_add_rect_shape(one_way_body, center, Vector2(float(length) * tile, ONE_WAY_THICKNESS), true)
+	if not floor.one_way_platforms.is_empty():
+		var one_way_body: StaticBody2D = StaticBody2D.new()
+		one_way_body.name = "FloorOneWay"
+		one_way_body.collision_layer = GameConfig.PhysicsLayer.WORLD
+		one_way_body.collision_mask = 0
+		add_child(one_way_body)
+		for raw in floor.one_way_platforms:
+			if not (raw is Dictionary):
+				continue
+			var px: int = int(raw.get("x", 0))
+			var py: int = int(raw.get("y", 0))
+			var length: int = maxi(1, int(raw.get("length_cells", 1)))
+			var center: Vector2 = Vector2((float(px) + float(length) * 0.5) * tile, float(py) * tile + ONE_WAY_THICKNESS * 0.5)
+			_add_rect_shape(one_way_body, center, Vector2(float(length) * tile, ONE_WAY_THICKNESS), true)
+	if not floor.pieces.is_empty():
+		var pieces_body: StaticBody2D = StaticBody2D.new()
+		pieces_body.name = "FloorPieces"
+		pieces_body.collision_layer = GameConfig.PhysicsLayer.WORLD
+		pieces_body.collision_mask = 0
+		add_child(pieces_body)
+		for raw_piece in floor.pieces:
+			if not (raw_piece is Dictionary):
+				continue
+			var piece: Dictionary = raw_piece
+			var w: float = maxf(float(piece.get("w", 1.0)), 0.05) * tile
+			var h: float = maxf(float(piece.get("h", 1.0)), 0.05) * tile
+			var center: Vector2 = Vector2((float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5) * tile, (float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5) * tile)
+			_add_rect_shape(pieces_body, center, Vector2(w, h), false, deg_to_rad(float(piece.get("angle", 0.0))))
 
 
-func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way: bool) -> void:
+func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way: bool, angle: float = 0.0) -> void:
 	var shape_node: CollisionShape2D = CollisionShape2D.new()
 	var rectangle: RectangleShape2D = RectangleShape2D.new()
 	rectangle.size = size
 	shape_node.shape = rectangle
 	shape_node.position = center
+	shape_node.rotation = angle
 	if one_way:
 		shape_node.one_way_collision = true
 		shape_node.one_way_collision_margin = 4.0

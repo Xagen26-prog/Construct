@@ -26,8 +26,8 @@ signal enemy_presets_changed
 ## Переключение показа сетки в редакторе (верхняя панель и инспектор).
 signal grid_changed(enabled: bool)
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "bridge"]
-const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "bridge"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "bridge", "floor_piece"]
+const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "bridge", "floor_piece"]
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
 
@@ -43,6 +43,12 @@ var show_grid: bool = true
 var floor_bridge_style: String = "wood"
 ## Пол для рисования кистью: "" — как общий пол комнаты, иначе отдельный пол.
 var floor_paint_id: String = ""
+## Плита пола: размер (в клетках) и угол для новой плиты.
+var floor_piece_size: Vector2 = Vector2(1.0, 1.0)
+var floor_piece_angle: float = 0.0
+## Выбранная плита пола (индекс в floor.pieces), -1 — нет.
+var selected_piece: int = -1
+var _piece_preview_before: FloorLayer = null
 ## Активный пресет врага для спавна и его редактируемый черновик.
 var active_enemy_preset_id: String = EnemyPresets.BUILTIN_ID
 var enemy_preset_draft: Dictionary = {}
@@ -101,6 +107,8 @@ func replace_room(new_room: RoomData, clear_history: bool = true) -> void:
 	_floor_stroke_dirty = false
 	room = new_room
 	floor_paint_id = ""
+	selected_piece = -1
+	_piece_preview_before = null
 	selected_cell = null
 	selected_layer = ""
 	if clear_history:
@@ -115,6 +123,7 @@ func replace_room(new_room: RoomData, clear_history: bool = true) -> void:
 
 func undo() -> bool:
 	_flush_preview()
+	_piece_preview_before = null
 	if _undo_stack.is_empty():
 		return false
 	var command: EditorCommand = _undo_stack.pop_back()
@@ -130,6 +139,7 @@ func undo() -> bool:
 
 func redo() -> bool:
 	_flush_preview()
+	_piece_preview_before = null
 	if _redo_stack.is_empty():
 		return false
 	var command: EditorCommand = _redo_stack.pop_back()
@@ -493,6 +503,8 @@ func begin_floor_stroke(tool_id: String = "") -> bool:
 			_floor_stroke_label = "Ластик пола"
 		"bridge":
 			_floor_stroke_label = "Мост"
+		"floor_piece":
+			_floor_stroke_label = "Плита пола"
 		_:
 			_floor_stroke_label = "Пол"
 	return true
@@ -503,7 +515,7 @@ func stroke_floor_line(from_cell: Vector2i, to_cell: Vector2i, tool_id: String =
 	if room == null or room.floor_layer == null:
 		return false
 	var mode: String = tool_id if tool_id != "" else tool
-	if not FLOOR_TOOLS.has(mode):
+	if not FLOOR_TOOLS.has(mode) or mode == "floor_piece":
 		return false
 	if not _floor_stroke_active:
 		if not begin_floor_stroke(mode):
@@ -538,7 +550,11 @@ func stroke_floor_line(from_cell: Vector2i, to_cell: Vector2i, tool_id: String =
 
 func stroke_floor_cells(cells: Array, tool_id: String = "") -> bool:
 	## Штрих по готовому списку клеток (используется тестами и заливкой).
-	if room == null or room.floor_layer == null or not begin_floor_stroke(tool_id):
+	if room == null or room.floor_layer == null:
+		return false
+	if (tool_id if tool_id != "" else tool) == "floor_piece":
+		return false
+	if not begin_floor_stroke(tool_id):
 		return false
 	var changed: bool = false
 	for raw_cell in cells:
@@ -562,6 +578,8 @@ func _apply_floor_cell(cell: Vector2i, mode: String) -> bool:
 			return floor.remove_one_way_cell(cell)
 		"bridge":
 			return floor.add_one_way_cell(cell, floor_bridge_style)
+		"floor_piece":
+			return false
 		_:
 			var changed: bool = floor.set_solid(cell, true)
 			if floor.set_cell_floor(cell, floor_paint_id):
@@ -590,6 +608,7 @@ func end_floor_stroke() -> bool:
 
 func cancel_floor_stroke() -> void:
 	## Отмена незавершённого штриха (например, при пинч-зуме) без записи в историю.
+	_piece_preview_before = null
 	if not _floor_stroke_active:
 		return
 	if _floor_stroke_before != null and room != null:
@@ -675,6 +694,171 @@ func set_floor_paint_id(floor_id: String) -> bool:
 
 func active_floor_paint_title() -> String:
 	return FloorThemes.look_title(floor_paint_id)
+
+
+# --- Плиты пола: свободное положение, размер, угол ---
+
+func selected_piece_valid() -> bool:
+	return room != null and room.floor_layer != null and selected_piece >= 0 and selected_piece < room.floor_layer.pieces.size()
+
+
+func get_selected_piece() -> Dictionary:
+	if not selected_piece_valid():
+		return {}
+	return (room.floor_layer.pieces[selected_piece] as Dictionary).duplicate(true)
+
+
+func active_floor_piece_size() -> Vector2:
+	if selected_piece_valid():
+		var piece: Dictionary = room.floor_layer.pieces[selected_piece]
+		return Vector2(float(piece.get("w", 1.0)), float(piece.get("h", 1.0)))
+	return floor_piece_size
+
+
+func active_floor_piece_angle() -> float:
+	if selected_piece_valid():
+		return float((room.floor_layer.pieces[selected_piece] as Dictionary).get("angle", 0.0))
+	return floor_piece_angle
+
+
+func select_floor_piece(index: int) -> bool:
+	if room == null or room.floor_layer == null:
+		return false
+	if index < -1 or index >= room.floor_layer.pieces.size():
+		return false
+	if selected_piece == index:
+		return false
+	_piece_preview_before = null
+	selected_piece = index
+	if index >= 0:
+		var piece: Dictionary = room.floor_layer.pieces[index]
+		floor_piece_size = Vector2(float(piece.get("w", 1.0)), float(piece.get("h", 1.0)))
+		floor_piece_angle = float(piece.get("angle", 0.0))
+	selection_changed.emit()
+	return true
+
+
+func place_floor_piece(center: Vector2) -> int:
+	## Ставит плиту в текущем штрихе (без отдельной команды — её создаст end_floor_stroke).
+	if room == null or room.floor_layer == null:
+		return -1
+	var floor: FloorLayer = room.floor_layer
+	var index: int = floor.add_piece(center, floor_piece_size, floor_piece_angle, floor_paint_id)
+	if index < 0:
+		return -1
+	selected_piece = index
+	if _floor_stroke_active:
+		_floor_stroke_dirty = true
+	data_changed.emit()
+	selection_changed.emit()
+	return index
+
+
+func move_floor_piece(index: int, center: Vector2) -> bool:
+	if room == null or room.floor_layer == null:
+		return false
+	if not room.floor_layer.move_piece(index, center):
+		return false
+	if _floor_stroke_active:
+		_floor_stroke_dirty = true
+	data_changed.emit()
+	return true
+
+
+func remove_floor_piece_at(point: Vector2) -> bool:
+	## Убирает плиту под точкой (в координатах клеток пола) в текущем штрихе.
+	if room == null or room.floor_layer == null:
+		return false
+	var index: int = room.floor_layer.piece_at(point)
+	if index < 0:
+		return false
+	return _remove_floor_piece_index(index)
+
+
+func _remove_floor_piece_index(index: int) -> bool:
+	if room == null or room.floor_layer == null:
+		return false
+	if not room.floor_layer.remove_piece(index):
+		return false
+	if selected_piece == index:
+		selected_piece = -1
+	elif selected_piece > index:
+		selected_piece -= 1
+	if _floor_stroke_active:
+		_floor_stroke_dirty = true
+	data_changed.emit()
+	selection_changed.emit()
+	return true
+
+
+func delete_selected_floor_piece() -> bool:
+	if not selected_piece_valid():
+		return false
+	_commit_floor_piece_preview()
+	var before: FloorLayer = room.floor_layer.clone()
+	var index: int = selected_piece
+	if not _remove_floor_piece_index(index):
+		return false
+	return _commit_floor_change(before, "Удалить плиту")
+
+
+func set_floor_piece_size(size: Vector2) -> bool:
+	## Размер новой плиты; если плита выбрана — меняет и её.
+	var clean: Vector2 = Vector2(clampf(size.x, FloorLayer.PIECE_MIN_SIZE, FloorLayer.PIECE_MAX_SIZE), clampf(size.y, FloorLayer.PIECE_MIN_SIZE, FloorLayer.PIECE_MAX_SIZE))
+	floor_piece_size = clean
+	if selected_piece_valid():
+		_commit_floor_piece_preview()
+		var before: FloorLayer = room.floor_layer.clone()
+		if room.floor_layer.set_piece_size(selected_piece, clean):
+			_commit_floor_change(before, "Размер плиты")
+	selection_changed.emit()
+	return true
+
+
+func set_floor_piece_angle(angle: float) -> bool:
+	## Угол новой плиты; если плита выбрана — поворачивает и её одной командой.
+	var clean_angle: float = wrapf(angle, -180.0, 180.0)
+	floor_piece_angle = clean_angle
+	if selected_piece_valid():
+		_commit_floor_piece_preview()
+		var before: FloorLayer = room.floor_layer.clone()
+		if room.floor_layer.set_piece_angle(selected_piece, clean_angle):
+			_commit_floor_change(before, "Поворот плиты")
+	selection_changed.emit()
+	return true
+
+
+func rotate_floor_piece(delta: float) -> bool:
+	return set_floor_piece_angle(active_floor_piece_angle() + delta)
+
+
+func preview_floor_piece_angle(angle: float) -> void:
+	## Живой поворот при перетаскивании слайдера (без команды до commit).
+	var clean_angle: float = wrapf(angle, -180.0, 180.0)
+	floor_piece_angle = clean_angle
+	if not selected_piece_valid():
+		return
+	if _piece_preview_before == null:
+		_piece_preview_before = room.floor_layer.clone()
+	if room.floor_layer.set_piece_angle(selected_piece, clean_angle):
+		data_changed.emit()
+
+
+func commit_floor_piece_preview() -> void:
+	_commit_floor_piece_preview()
+
+
+func _commit_floor_piece_preview() -> void:
+	if _piece_preview_before == null:
+		return
+	var before: FloorLayer = _piece_preview_before
+	_piece_preview_before = null
+	if room == null or room.floor_layer == null:
+		return
+	if before.to_dict() != room.floor_layer.to_dict():
+		_commit_floor_change(before, "Поворот плиты")
+	else:
+		selection_changed.emit()
 
 
 func save_floor_theme(title: String, floor_source: String, edge_source: String) -> Dictionary:
@@ -1072,6 +1256,8 @@ func _trim_history() -> void:
 
 
 func _ensure_selection_valid() -> void:
+	if room == null or room.floor_layer == null or selected_piece < 0 or selected_piece >= room.floor_layer.pieces.size():
+		selected_piece = -1
 	if selected_cell == null:
 		return
 	if not room.in_bounds(selected_cell) or selected_layer == "":

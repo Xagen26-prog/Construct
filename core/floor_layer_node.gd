@@ -2,14 +2,15 @@ class_name FloorLayerNode
 extends Node2D
 ## Слой пола в дереве отрисовки: локальные координаты — пиксели комнаты.
 ## Родитель ставит position/scale (pan/zoom в редакторе, камера в игре).
-## Шейдер скругляет внешние углы клеток пола по карте занятости.
+## Углы пола прямые: скругление краёв убрано, шейдер не применяется.
 
 var _floor: FloorLayer = null
 
 
 func set_floor(floor: FloorLayer) -> void:
 	_floor = floor
-	TerrainMask.apply_floor_material(self, _floor)
+	if material is ShaderMaterial and material.resource_name == TerrainMask.MATERIAL_TAG:
+		material = null
 	queue_redraw()
 
 

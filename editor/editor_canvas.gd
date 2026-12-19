@@ -47,6 +47,8 @@ var _drag_end_cell: Vector2i = INVALID_CELL
 var _last_paint_cell: Vector2i = INVALID_CELL
 var _hover_floor_cell: Vector2i = INVALID_CELL
 var _last_floor_cell: Vector2i = INVALID_CELL
+var _hover_world: Vector2 = Vector2.ZERO
+var _drag_piece_index: int = -1
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -289,6 +291,26 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 
 	if controller.is_floor_tool():
 		var floor: FloorLayer = room.floor_layer
+		if floor != null and tool == "floor_piece":
+			# Призрак будущей плиты: размер и угол как у активной плиты.
+			var tile: float = float(floor.tile_size)
+			var size: Vector2 = controller.active_floor_piece_size() * tile
+			var angle: float = deg_to_rad(controller.active_floor_piece_angle())
+			var in_room: bool = _hover_world.x >= 0.0 and _hover_world.y >= 0.0 and _hover_world.x <= floor.pixel_size().x and _hover_world.y <= floor.pixel_size().y
+			if in_room:
+				canvas.draw_set_transform(_hover_world, angle, Vector2.ONE)
+				canvas.draw_rect(Rect2(-size * 0.5, size), Color(0.27, 0.86, 0.76, 0.22))
+				canvas.draw_rect(Rect2(-size * 0.5, size), Color(0.27, 0.86, 0.76, 0.95), false, maxf(1.5, 2.0 * px))
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if controller.selected_piece_valid():
+				var piece: Dictionary = floor.pieces[controller.selected_piece]
+				var pw: float = float(piece.get("w", 1.0)) * tile
+				var ph: float = float(piece.get("h", 1.0)) * tile
+				var pc: Vector2 = Vector2((float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5) * tile, (float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5) * tile)
+				canvas.draw_set_transform(pc, deg_to_rad(float(piece.get("angle", 0.0))), Vector2.ONE)
+				canvas.draw_rect(Rect2(-Vector2(pw, ph) * 0.5, Vector2(pw, ph)), Color(1.0, 0.82, 0.3, 0.95), false, maxf(1.5, 2.5 * px))
+				canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
 		if floor != null and floor.in_grid(_hover_floor_cell):
 			var floor_rect: Rect2 = floor.cell_rect(_hover_floor_cell)
 			match tool:
@@ -557,6 +579,7 @@ func _update_pinch() -> void:
 # ---------------------------------------------------------------------------
 
 func _set_hover_from_local(local_pos: Vector2) -> void:
+	_hover_world = screen_to_world(local_pos)
 	var cell: Vector2i = local_to_cell(local_pos)
 	if controller == null or controller.room == null or not controller.room.in_bounds(cell):
 		cell = INVALID_CELL
@@ -584,6 +607,38 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 		var floor_cell: Vector2i = local_to_floor_cell(local_pos)
 		if controller.room.floor_layer == null or not controller.room.floor_layer.in_grid(floor_cell):
 			_pointer_down = false
+			return
+		var tile_size: float = float(controller.room.floor_layer.tile_size)
+		var point_cells: Vector2 = screen_to_world(local_pos) / tile_size
+		if controller.tool == "floor_piece":
+			# Клик по плите — выбрать и тащить; клик по пустому месту — поставить новую.
+			if not controller.begin_floor_stroke("floor_piece"):
+				_pointer_down = false
+				return
+			var hit: int = controller.room.floor_layer.piece_at(point_cells)
+			if hit >= 0:
+				controller.select_floor_piece(hit)
+				_drag_piece_index = hit
+			else:
+				_drag_piece_index = controller.place_floor_piece(point_cells)
+			if _drag_piece_index < 0:
+				controller.cancel_floor_stroke()
+				_pointer_down = false
+				return
+			_pointer_down = true
+			_drag_kind = "floor_piece"
+			_last_floor_cell = floor_cell
+			_queue_redraw_all()
+			return
+		if controller.tool == "floor_eraser" and controller.room.floor_layer.piece_at(point_cells) >= 0:
+			if not controller.begin_floor_stroke("floor_eraser"):
+				_pointer_down = false
+				return
+			controller.remove_floor_piece_at(point_cells)
+			_pointer_down = true
+			_drag_kind = "floor_piece_erase"
+			_last_floor_cell = floor_cell
+			_queue_redraw_all()
 			return
 		if not controller.begin_floor_stroke(controller.tool):
 			_pointer_down = false
@@ -637,6 +692,18 @@ func _pointer_drag(local_pos: Vector2) -> void:
 			controller.stroke_floor_line(_last_floor_cell, floor_cell, controller.tool)
 			_last_floor_cell = floor_cell
 		return
+	if _drag_kind == "floor_piece":
+		if controller.room.floor_layer != null and _drag_piece_index >= 0:
+			var tile_size: float = float(controller.room.floor_layer.tile_size)
+			controller.move_floor_piece(_drag_piece_index, screen_to_world(local_pos) / tile_size)
+			_queue_redraw_all()
+		return
+	if _drag_kind == "floor_piece_erase":
+		if controller.room.floor_layer != null:
+			var tile_size_e: float = float(controller.room.floor_layer.tile_size)
+			controller.remove_floor_piece_at(screen_to_world(local_pos) / tile_size_e)
+			_queue_redraw_all()
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
 		return
@@ -667,9 +734,10 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
-	if _drag_kind == "floor":
+	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase":
 		_drag_kind = ""
 		_last_floor_cell = INVALID_CELL
+		_drag_piece_index = -1
 		controller.end_floor_stroke()
 		_set_hover_from_local(local_pos)
 		_queue_redraw_all()
@@ -706,12 +774,13 @@ func _on_selection_changed() -> void:
 
 
 func _on_tool_changed(_tool_id: String) -> void:
-	if _drag_kind == "floor":
+	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase":
 		controller.end_floor_stroke()
 	_drag_kind = ""
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
 	_last_floor_cell = INVALID_CELL
+	_drag_piece_index = -1
 	_pointer_down = false
 	_queue_redraw_all()
 
@@ -728,6 +797,7 @@ func _on_room_replaced() -> void:
 	_drag_end_cell = INVALID_CELL
 	_last_paint_cell = INVALID_CELL
 	_last_floor_cell = INVALID_CELL
+	_drag_piece_index = -1
 	_hover_floor_cell = INVALID_CELL
 	_sync_terrain_layer()
 	_queue_redraw_all()

@@ -281,6 +281,8 @@ func _build_floor_section() -> bool:
 	var paint_hint: Label = UiKit.label("Выберите пол и рисуйте инструментом «Пол»: изменится только эта клетка, тема комнаты останется прежней.", 12, GamePalette.TEXT_MUTED, true)
 	paint_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(paint_hint)
+	if controller.tool == "floor_piece":
+		_build_floor_piece_controls(floor)
 	# Свои спрайты пола и кромки -> тема пола.
 	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
 	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)
@@ -379,6 +381,158 @@ func _build_floor_section() -> bool:
 	grid_check.toggled.connect(_on_show_grid_toggled)
 	_content.add_child(grid_check)
 	return true
+
+
+func _build_floor_piece_controls(floor: FloorLayer) -> void:
+	## Плита пола: размер (доля клетки), угол поворота, выбор и удаление.
+	_content.add_child(UiKit.label("Плита пола: размер и поворот", 13, GamePalette.TEXT_MUTED, true))
+	var piece_hint: Label = UiKit.label("Клик по пустому месту ставит плиту, клик по плите выбирает её, перетаскивание двигает. Пол берётся из «Пол для рисования кистью».", 12, GamePalette.TEXT_MUTED, true)
+	piece_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(piece_hint)
+	var current_size: Vector2 = controller.active_floor_piece_size()
+	var size_row1: HBoxContainer = HBoxContainer.new()
+	size_row1.add_theme_constant_override("separation", 4)
+	_content.add_child(size_row1)
+	var size_presets1: Array = [
+		{"title": "1×1", "size": Vector2(1.0, 1.0)},
+		{"title": "½×1", "size": Vector2(0.5, 1.0)},
+		{"title": "1×½", "size": Vector2(1.0, 0.5)},
+		{"title": "½×½", "size": Vector2(0.5, 0.5)},
+	]
+	for preset in size_presets1:
+		var preset_size: Vector2 = preset.get("size", Vector2.ONE)
+		var active: bool = absf(current_size.x - preset_size.x) < 0.01 and absf(current_size.y - preset_size.y) < 0.01
+		var size_button: Button = UiKit.button(str(preset.get("title", "?")), active, 40)
+		size_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_button.add_theme_font_size_override("font_size", 12)
+		size_button.focus_mode = Control.FOCUS_NONE
+		size_button.pressed.connect(_on_floor_piece_size_pressed.bind(preset_size))
+		size_row1.add_child(size_button)
+	var size_row2: HBoxContainer = HBoxContainer.new()
+	size_row2.add_theme_constant_override("separation", 4)
+	_content.add_child(size_row2)
+	var size_presets2: Array = [
+		{"title": "¼×¼", "size": Vector2(0.25, 0.25)},
+		{"title": "¼×1", "size": Vector2(0.25, 1.0)},
+		{"title": "1×¼", "size": Vector2(1.0, 0.25)},
+		{"title": "2×½", "size": Vector2(2.0, 0.5)},
+	]
+	for preset in size_presets2:
+		var preset_size2: Vector2 = preset.get("size", Vector2.ONE)
+		var active2: bool = absf(current_size.x - preset_size2.x) < 0.01 and absf(current_size.y - preset_size2.y) < 0.01
+		var size_button2: Button = UiKit.button(str(preset.get("title", "?")), active2, 40)
+		size_button2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_button2.add_theme_font_size_override("font_size", 12)
+		size_button2.focus_mode = Control.FOCUS_NONE
+		size_button2.pressed.connect(_on_floor_piece_size_pressed.bind(preset_size2))
+		size_row2.add_child(size_button2)
+	var current_angle: float = controller.active_floor_piece_angle()
+	var angle_label: Label = UiKit.label("Угол поворота: %d°" % int(round(current_angle)), 13, GamePalette.TEXT_MUTED, true)
+	_content.add_child(angle_label)
+	var angle_row: HBoxContainer = HBoxContainer.new()
+	angle_row.add_theme_constant_override("separation", 4)
+	_content.add_child(angle_row)
+	var minus15: Button = UiKit.button("−15°", false, 40)
+	minus15.add_theme_font_size_override("font_size", 12)
+	minus15.focus_mode = Control.FOCUS_NONE
+	minus15.pressed.connect(_on_floor_piece_rotate_pressed.bind(-15.0))
+	angle_row.add_child(minus15)
+	var angle_slider: HSlider = HSlider.new()
+	angle_slider.min_value = -180.0
+	angle_slider.max_value = 180.0
+	angle_slider.step = 1.0
+	angle_slider.value = current_angle
+	angle_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	angle_slider.custom_minimum_size = Vector2(60.0, 40.0)
+	angle_slider.focus_mode = Control.FOCUS_NONE
+	angle_row.add_child(angle_slider)
+	var plus15: Button = UiKit.button("+15°", false, 40)
+	plus15.add_theme_font_size_override("font_size", 12)
+	plus15.focus_mode = Control.FOCUS_NONE
+	plus15.pressed.connect(_on_floor_piece_rotate_pressed.bind(15.0))
+	angle_row.add_child(plus15)
+	angle_slider.value_changed.connect(_on_floor_piece_angle_changed.bind(angle_label))
+	angle_slider.drag_ended.connect(_on_floor_piece_angle_drag_ended)
+	var fine_row: HBoxContainer = HBoxContainer.new()
+	fine_row.add_theme_constant_override("separation", 4)
+	_content.add_child(fine_row)
+	var fine_steps: Array = [
+		{"title": "−45°", "delta": -45.0},
+		{"title": "−5°", "delta": -5.0},
+		{"title": "0°", "delta": -current_angle},
+		{"title": "+5°", "delta": 5.0},
+		{"title": "+45°", "delta": 45.0},
+	]
+	for step in fine_steps:
+		var delta: float = float(step.get("delta", 0.0))
+		var fine_button: Button = UiKit.button(str(step.get("title", "?")), false, 36)
+		fine_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fine_button.add_theme_font_size_override("font_size", 11)
+		fine_button.focus_mode = Control.FOCUS_NONE
+		fine_button.pressed.connect(_on_floor_piece_set_angle_delta.bind(delta))
+		fine_row.add_child(fine_button)
+	var preset_row: HBoxContainer = HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", 4)
+	_content.add_child(preset_row)
+	var diagonal_button: Button = UiKit.button("Диагональ 45°", false, 38)
+	diagonal_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	diagonal_button.add_theme_font_size_override("font_size", 12)
+	diagonal_button.focus_mode = Control.FOCUS_NONE
+	diagonal_button.pressed.connect(_on_floor_piece_set_angle.bind(45.0))
+	preset_row.add_child(diagonal_button)
+	var flip_button: Button = UiKit.button("Развернуть на 90°", false, 38)
+	flip_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flip_button.add_theme_font_size_override("font_size", 12)
+	flip_button.focus_mode = Control.FOCUS_NONE
+	flip_button.pressed.connect(_on_floor_piece_rotate_pressed.bind(90.0))
+	preset_row.add_child(flip_button)
+	if controller.selected_piece_valid():
+		var piece: Dictionary = floor.pieces[controller.selected_piece]
+		var selected_info: Label = UiKit.label("Выбрана плита: %.2f×%.2f клетки, %d°" % [float(piece.get("w", 1.0)), float(piece.get("h", 1.0)), int(round(float(piece.get("angle", 0.0))))], 12, GamePalette.ACCENT, true)
+		selected_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_content.add_child(selected_info)
+		var delete_piece_button: Button = UiKit.button("Удалить выбранную плиту", false, 42)
+		delete_piece_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		delete_piece_button.add_theme_font_size_override("font_size", 13)
+		delete_piece_button.pressed.connect(_on_floor_piece_delete_pressed)
+		_content.add_child(delete_piece_button)
+
+
+func _on_floor_piece_size_pressed(size: Vector2) -> void:
+	if controller != null:
+		controller.set_floor_piece_size(size)
+
+
+func _on_floor_piece_rotate_pressed(delta: float) -> void:
+	if controller != null:
+		controller.rotate_floor_piece(delta)
+
+
+func _on_floor_piece_set_angle(angle: float) -> void:
+	if controller != null:
+		controller.set_floor_piece_angle(angle)
+
+
+func _on_floor_piece_set_angle_delta(delta: float) -> void:
+	if controller != null:
+		controller.set_floor_piece_angle(controller.active_floor_piece_angle() + delta)
+
+
+func _on_floor_piece_angle_changed(value: float, label: Label) -> void:
+	if label != null and is_instance_valid(label):
+		label.text = "Угол поворота: %d°" % int(round(value))
+	if controller != null:
+		controller.preview_floor_piece_angle(value)
+
+
+func _on_floor_piece_angle_drag_ended(_changed: bool) -> void:
+	if controller != null:
+		controller.commit_floor_piece_preview()
+
+
+func _on_floor_piece_delete_pressed() -> void:
+	if controller != null:
+		controller.delete_selected_floor_piece()
 
 
 func _on_floor_theme_selected(index: int) -> void:
