@@ -1439,28 +1439,42 @@ func texture_brush_paint_segment(from: Vector2, to: Vector2) -> void:
 		return
 	var step: float = maxf(1.0, texture_brush_step)
 	var dist: float = from.distance_to(to)
-	var dir: Vector2 = (to - from).normalized() if dist > 0.001 else Vector2.RIGHT
-	var count: int = int(ceil(dist / step)) if dist > 0.001 else 0
+	if dist <= 0.001:
+		var rng0: RandomNumberGenerator = RandomNumberGenerator.new()
+		rng0.seed = _texture_brush_seed + room.texture_stamps.size()
+		var angle0: float = texture_brush_angle
+		if texture_brush_random_rotate:
+			angle0 += rng0.randf() * TAU
+		room.texture_stamps.append({
+			"layer": texture_brush_layer,
+			"texture_path": texture_brush_path,
+			"pos": [from.x, from.y],
+			"size": texture_brush_size,
+			"angle": angle0,
+			"flip_x": texture_brush_random_flip and rng0.randf() > 0.5,
+			"flip_y": texture_brush_random_flip and rng0.randf() > 0.5,
+		})
+		_texture_brush_seed += 1
+		data_changed.emit()
+		return
+	var dir: Vector2 = (to - from).normalized()
+	var count: int = int(ceil(dist / step))
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	for i in range(count + 1):
-		var t: float = float(i) * step
-		if t > dist and i > 0:
-			t = dist
+	for i in range(1, count + 1):
+		var t: float = minf(float(i) * step, dist)
 		var pos: Vector2 = from + dir * t
 		rng.seed = _texture_brush_seed + room.texture_stamps.size()
 		var angle: float = texture_brush_angle
 		if texture_brush_random_rotate:
 			angle += rng.randf() * TAU
-		var flip_x: bool = texture_brush_random_flip and rng.randf() > 0.5
-		var flip_y: bool = texture_brush_random_flip and rng.randf() > 0.5
 		room.texture_stamps.append({
 			"layer": texture_brush_layer,
 			"texture_path": texture_brush_path,
 			"pos": [pos.x, pos.y],
 			"size": texture_brush_size,
 			"angle": angle,
-			"flip_x": flip_x,
-			"flip_y": flip_y,
+			"flip_x": texture_brush_random_flip and rng.randf() > 0.5,
+			"flip_y": texture_brush_random_flip and rng.randf() > 0.5,
 		})
 		_texture_brush_seed += 1
 	data_changed.emit()
