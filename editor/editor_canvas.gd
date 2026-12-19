@@ -611,6 +611,17 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			return
 		var tile_size: float = float(controller.room.floor_layer.tile_size)
 		var point_cells: Vector2 = screen_to_world(local_pos) / tile_size
+		if controller.tool == "floor_carve":
+			if not controller.begin_floor_stroke("floor_carve"):
+				_pointer_down = false
+				return
+			_pointer_down = true
+			_drag_kind = "floor_carve_freehand"
+			_last_floor_cell = floor_cell
+			var tile_size_c: float = float(controller.room.floor_layer.tile_size)
+			controller.carve_floor_at(screen_to_world(local_pos))
+			_queue_redraw_all()
+			return
 		if controller.tool == "floor_piece":
 			# Клик по плите — выбрать и тащить; клик по пустому месту — поставить новую.
 			if not controller.begin_floor_stroke("floor_piece"):
@@ -698,6 +709,10 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
+	if _drag_kind == "floor_carve_freehand":
+		controller.carve_floor_at(screen_to_world(local_pos))
+		_queue_redraw_all()
+		return
 	if _drag_kind == "floor":
 		var floor_cell: Vector2i = local_to_floor_cell(local_pos)
 		if floor_cell != _last_floor_cell:
@@ -765,7 +780,7 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
-	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint":
+	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint" or _drag_kind == "floor_carve_freehand":
 		_drag_kind = ""
 		_last_floor_cell = INVALID_CELL
 		_drag_piece_index = -1
@@ -805,7 +820,7 @@ func _on_selection_changed() -> void:
 
 
 func _on_tool_changed(_tool_id: String) -> void:
-	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint":
+	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint" or _drag_kind == "floor_carve_freehand":
 		controller.end_floor_stroke()
 	_drag_kind = ""
 	_drag_start_cell = INVALID_CELL

@@ -43,6 +43,8 @@ var show_grid: bool = true
 var floor_bridge_style: String = "wood"
 ## Делать ли кромку на месте выреза инструментом «Обрезать пол».
 var floor_carve_make_edge: bool = true
+## Радиус свободной кисти обрезки пола (в клетках).
+var floor_carve_radius: float = 0.6
 ## Пол для рисования кистью: "" — как общий пол комнаты, иначе отдельный пол.
 var floor_paint_id: String = ""
 ## Плита пола: размер (в клетках) и угол для новой плиты.
@@ -722,6 +724,53 @@ func set_floor_carve_make_edge(enabled: bool) -> bool:
 
 func floor_carve_make_edge_enabled() -> bool:
 	return floor_carve_make_edge
+
+
+func set_floor_carve_radius(radius: float) -> bool:
+	var clean: float = clampf(radius, 0.2, 3.0)
+	if is_equal_approx(floor_carve_radius, clean):
+		return false
+	floor_carve_radius = clean
+	data_changed.emit()
+	return true
+
+
+func floor_carve_radius_value() -> float:
+	return floor_carve_radius
+
+
+func carve_floor_at(world_pos: Vector2) -> bool:
+	## Свободная кисть: стирает пол в клетках, попадающих в радиус вокруг точки.
+	if room == null or room.floor_layer == null:
+		return false
+	var floor: FloorLayer = room.floor_layer
+	var tile: float = float(floor.tile_size)
+	var radius_px: float = floor_carve_radius * tile
+	var center_cell: Vector2i = floor.pixel_to_cell(world_pos)
+	var r_cells: int = int(ceil(floor_carve_radius)) + 1
+	var changed: bool = false
+	for dy in range(-r_cells, r_cells + 1):
+		for dx in range(-r_cells, r_cells + 1):
+			var cell: Vector2i = center_cell + Vector2i(dx, dy)
+			if not floor.in_grid(cell):
+				continue
+			var cell_center: Vector2 = floor.cell_origin(cell) + Vector2(tile * 0.5, tile * 0.5)
+			if cell_center.distance_to(world_pos) > radius_px:
+				continue
+			if floor_carve_make_edge:
+				floor.edgeless_holes.erase(cell)
+			else:
+				floor.edgeless_holes[cell] = true
+			if floor.set_solid(cell, false):
+				changed = true
+			if floor.remove_one_way_cell(cell):
+				changed = true
+	if changed:
+		if _floor_stroke_active:
+			_floor_stroke_dirty = true
+		else:
+			data_changed.emit()
+	return changed
 
 
 # --- Плиты пола: свободное положение, размер, угол ---

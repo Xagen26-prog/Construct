@@ -512,11 +512,36 @@ func _build_floor_carve_controls() -> void:
 	carve_check.focus_mode = Control.FOCUS_NONE
 	carve_check.toggled.connect(_on_floor_carve_edge_toggled)
 	_content.add_child(carve_check)
+	# Радиус свободной кисти.
+	var radius_label: Label = UiKit.label("Радиус кисти: %.1f клетки" % controller.floor_carve_radius_value(), 13, GamePalette.TEXT_MUTED, true)
+	_content.add_child(radius_label)
+	var radius_slider: HSlider = HSlider.new()
+	radius_slider.min_value = 0.2
+	radius_slider.max_value = 3.0
+	radius_slider.step = 0.1
+	radius_slider.value = controller.floor_carve_radius_value()
+	radius_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	radius_slider.custom_minimum_size = Vector2(60.0, 40.0)
+	radius_slider.focus_mode = Control.FOCUS_NONE
+	radius_slider.value_changed.connect(_on_floor_carve_radius_changed.bind(radius_label))
+	radius_slider.drag_ended.connect(_on_floor_carve_radius_drag_ended)
+	_content.add_child(radius_slider)
+
+
+func _on_floor_carve_radius_drag_ended(_changed: bool) -> void:
+	pass
 
 
 func _on_floor_carve_edge_toggled(enabled: bool) -> void:
 	if controller != null:
 		controller.set_floor_carve_make_edge(enabled)
+
+
+func _on_floor_carve_radius_changed(value: float, label: Label) -> void:
+	if label != null and is_instance_valid(label):
+		label.text = "Радиус кисти: %.1f клетки" % value
+	if controller != null:
+		controller.set_floor_carve_radius(value)
 
 
 func _on_floor_piece_size_pressed(size: Vector2) -> void:
