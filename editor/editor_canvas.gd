@@ -710,9 +710,17 @@ func _pointer_drag(local_pos: Vector2) -> void:
 			var center: Vector2 = screen_to_world(local_pos) / tile_size_p
 			var size: Vector2 = controller.active_floor_piece_size()
 			var step: float = maxf(0.25, minf(size.x, size.y) * 0.7)
-			if center.distance_to(_last_piece_center) >= step:
-				controller.place_floor_piece(center, false)
-				_last_piece_center = center
+			var remaining: Vector2 = center - _last_piece_center
+			var dist: float = remaining.length()
+			if dist >= step:
+				var dir: Vector2 = remaining / dist
+				var steps: int = int(dist / step)
+				if steps > 30:
+					steps = 30
+				for i in range(1, steps + 1):
+					var pos: Vector2 = _last_piece_center + dir * (step * float(i))
+					controller.place_floor_piece(pos, false)
+				_last_piece_center = _last_piece_center + dir * (step * float(steps))
 				_queue_redraw_all()
 		return
 	if _drag_kind == "floor_piece":

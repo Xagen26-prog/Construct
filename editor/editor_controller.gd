@@ -745,6 +745,13 @@ func place_floor_piece(center: Vector2, select_piece: bool = true) -> int:
 	if room == null or room.floor_layer == null:
 		return -1
 	var floor: FloorLayer = room.floor_layer
+	# Не ставим дубликат, если рядом уже есть плита — иначе при ведении
+	# на одной клетке скапливается множество перекрывающихся плит.
+	var threshold: float = maxf(0.05, minf(floor_piece_size.x, floor_piece_size.y) * 0.4)
+	for i in range(floor.pieces.size()):
+		if floor.pieces[i] is Dictionary:
+			if floor.piece_center(i).distance_to(center) < threshold:
+				return -1
 	var index: int = floor.add_piece(center, floor_piece_size, floor_piece_angle, floor_paint_id)
 	if index < 0:
 		return -1
@@ -752,8 +759,8 @@ func place_floor_piece(center: Vector2, select_piece: bool = true) -> int:
 		selected_piece = index
 	if _floor_stroke_active:
 		_floor_stroke_dirty = true
-	data_changed.emit()
 	if select_piece:
+		data_changed.emit()
 		selection_changed.emit()
 	return index
 
@@ -765,7 +772,8 @@ func move_floor_piece(index: int, center: Vector2) -> bool:
 		return false
 	if _floor_stroke_active:
 		_floor_stroke_dirty = true
-	data_changed.emit()
+	if not _floor_stroke_active:
+		data_changed.emit()
 	return true
 
 
@@ -790,8 +798,9 @@ func _remove_floor_piece_index(index: int) -> bool:
 		selected_piece -= 1
 	if _floor_stroke_active:
 		_floor_stroke_dirty = true
-	data_changed.emit()
-	selection_changed.emit()
+	if not _floor_stroke_active:
+		data_changed.emit()
+		selection_changed.emit()
 	return true
 
 
