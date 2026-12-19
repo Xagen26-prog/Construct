@@ -41,6 +41,8 @@ var selected_layer: String = ""
 var show_grid: bool = true
 ## Стиль односторонних настилов инструмента «Мост».
 var floor_bridge_style: String = "wood"
+## Пол для рисования кистью: "" — как общий пол комнаты, иначе отдельный пол.
+var floor_paint_id: String = ""
 ## Активный пресет врага для спавна и его редактируемый черновик.
 var active_enemy_preset_id: String = EnemyPresets.BUILTIN_ID
 var enemy_preset_draft: Dictionary = {}
@@ -98,6 +100,7 @@ func replace_room(new_room: RoomData, clear_history: bool = true) -> void:
 	_floor_stroke_before = null
 	_floor_stroke_dirty = false
 	room = new_room
+	floor_paint_id = ""
 	selected_cell = null
 	selected_layer = ""
 	if clear_history:
@@ -560,7 +563,10 @@ func _apply_floor_cell(cell: Vector2i, mode: String) -> bool:
 		"bridge":
 			return floor.add_one_way_cell(cell, floor_bridge_style)
 		_:
-			return floor.set_solid(cell, true)
+			var changed: bool = floor.set_solid(cell, true)
+			if floor.set_cell_floor(cell, floor_paint_id):
+				changed = true
+			return changed
 
 
 func end_floor_stroke() -> bool:
@@ -647,7 +653,7 @@ func list_floor_looks() -> Array:
 
 
 func set_floor_look(floor_id: String) -> bool:
-	## Выбирает пол отдельно от темы ("" — как у темы).
+	## Выбирает общий пол комнаты отдельно от темы ("" — как у темы).
 	if room == null or room.floor_layer == null:
 		return false
 	var before: FloorLayer = room.floor_layer.clone()
@@ -656,18 +662,30 @@ func set_floor_look(floor_id: String) -> bool:
 	return _commit_floor_change(before, "Стиль пола")
 
 
+func set_floor_paint_id(floor_id: String) -> bool:
+	## Выбирает отдельный пол для рисования кистью. Тема и общий пол не меняются.
+	var clean: String = floor_id.strip_edges()
+	if clean == floor_paint_id:
+		return false
+	if clean != "" and not FloorLayer.is_known_floor_id(clean):
+		return false
+	floor_paint_id = clean
+	return true
+
+
+func active_floor_paint_title() -> String:
+	return FloorThemes.look_title(floor_paint_id)
+
+
 func save_floor_theme(title: String, floor_source: String, edge_source: String) -> Dictionary:
-	## Сохраняет загруженные спрайт пола и кромку в тему и выбирает её для пола.
+	## Сохраняет спрайт пола и кромку в тему и делает её полом для рисования.
 	if room == null or room.floor_layer == null:
 		return {"ok": false, "id": "", "look": {}, "error": "Нет комнаты."}
 	var result: Dictionary = FloorThemes.save_theme(title, room.floor_layer.theme_id, floor_source, edge_source)
 	if not bool(result.get("ok", false)):
 		return result
-	var new_id: String = str(result.get("id", ""))
-	var before: FloorLayer = room.floor_layer.clone()
-	room.floor_layer.set_floor_id(new_id)
-	_commit_floor_change(before, "Тема пола: %s" % title.strip_edges())
-	status_message.emit("Тема пола сохранена: %s" % title.strip_edges())
+	floor_paint_id = str(result.get("id", ""))
+	status_message.emit("Тема пола сохранена: %s (выбрана для рисования)" % title.strip_edges())
 	data_changed.emit()
 	selection_changed.emit()
 	return result
@@ -680,9 +698,19 @@ func delete_floor_theme(floor_id: String) -> Dictionary:
 	var result: Dictionary = FloorThemes.delete_user(floor_id)
 	if not bool(result.get("ok", false)):
 		return result
-	if room.floor_layer.floor_id == floor_id:
-		var before: FloorLayer = room.floor_layer.clone()
-		room.floor_layer.floor_id = ""
+	if floor_paint_id == floor_id:
+		floor_paint_id = ""
+	var floor: FloorLayer = room.floor_layer
+	var touched: bool = false
+	var before: FloorLayer = floor.clone()
+	if floor.floor_id == floor_id:
+		floor.floor_id = ""
+		touched = true
+	for cell in floor.cell_floors.keys():
+		if str(floor.cell_floors[cell]) == floor_id:
+			floor.cell_floors.erase(cell)
+			touched = true
+	if touched:
 		_commit_floor_change(before, "Удаление темы пола")
 	status_message.emit("Тема пола удалена: %s" % floor_id)
 	data_changed.emit()

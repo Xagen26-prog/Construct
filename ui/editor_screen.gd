@@ -885,6 +885,8 @@ func _refresh_info() -> void:
 		if room.floor_layer.floor_id != "":
 			floor_look_title = FloorThemes.look_title(room.floor_layer.floor_id)
 		parts.append("пол: %s" % floor_look_title)
+		if controller.floor_paint_id != "":
+			parts.append("кисть пола: %s" % FloorThemes.look_title(controller.floor_paint_id))
 	if controller.active_item_id == "walker":
 		parts.append("пресет: %s" % controller.active_enemy_preset_name())
 	parts.append(Registry.title_of(controller.active_item_id))

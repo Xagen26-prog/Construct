@@ -41,15 +41,25 @@ static func neighbor_mask(floor: FloorLayer, cell: Vector2i) -> int:
 static func draw(canvas: CanvasItem, floor: FloorLayer) -> void:
 	if floor == null:
 		return
-	var look: Dictionary = FloorThemes.resolve_look(floor.floor_id, floor.theme_id)
-	var colors: Dictionary = FloorThemes.look_colors(look)
-	var floor_tex: Texture2D = SpriteLoader.load_texture(str(look.get("floor_sprite", "")))
-	var edge_tex: Texture2D = SpriteLoader.load_texture(str(look.get("edge_sprite", "")))
+	# Кэш вида по id пола: общий пол комнаты и отдельные полы клеток.
+	var looks: Dictionary = {}
 	for y in range(floor.grid_height):
 		for x in range(floor.grid_width):
 			var cell: Vector2i = Vector2i(x, y)
-			if floor.is_solid(cell):
-				_draw_solid(canvas, floor, cell, neighbor_mask(floor, cell), colors, floor_tex, edge_tex)
+			if not floor.is_solid(cell):
+				continue
+			var look_id: String = floor.get_cell_floor(cell)
+			if look_id == "":
+				look_id = floor.floor_id
+			if not looks.has(look_id):
+				var resolved: Dictionary = FloorThemes.resolve_look(look_id, floor.theme_id)
+				looks[look_id] = {
+					"colors": FloorThemes.look_colors(resolved),
+					"floor_tex": SpriteLoader.load_texture(str(resolved.get("floor_sprite", ""))),
+					"edge_tex": SpriteLoader.load_texture(str(resolved.get("edge_sprite", ""))),
+				}
+			var look_data: Dictionary = looks[look_id]
+			_draw_solid(canvas, floor, cell, neighbor_mask(floor, cell), look_data.colors, look_data.floor_tex, look_data.edge_tex)
 	for platform in floor.one_way_platforms:
 		if platform is Dictionary:
 			_draw_one_way(canvas, floor, platform)

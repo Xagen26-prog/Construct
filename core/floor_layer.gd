@@ -24,6 +24,8 @@ var grid_width: int = 1
 var grid_height: int = 1
 ## Явно нарисованные твёрдые клетки: Vector2i -> true.
 var cells: Dictionary = {}
+## Отдельный пол клетки: Vector2i -> id темы пола. Пусто — общий пол комнаты.
+var cell_floors: Dictionary = {}
 ## Вырезанные клетки базового пола (ямы и пропасти): Vector2i -> true.
 var holes: Dictionary = {}
 ## Односторонние настилы: [{"x": int, "y": int, "length_cells": int, "style": String}].
@@ -87,6 +89,9 @@ func _prune_out_of_bounds() -> void:
 	for cell in holes.keys():
 		if not in_grid(cell):
 			holes.erase(cell)
+	for cell in cell_floors.keys():
+		if not in_grid(cell) or not is_known_floor_id(str(cell_floors[cell])):
+			cell_floors.erase(cell)
 	var kept: Array = []
 	for raw in one_way_platforms:
 		if not (raw is Dictionary):
@@ -152,8 +157,32 @@ func set_solid(cell: Vector2i, solid: bool) -> bool:
 			cells[cell] = true
 	else:
 		cells.erase(cell)
+		cell_floors.erase(cell)
 		if _is_base_row(cell.y):
 			holes[cell] = true
+	return true
+
+
+func get_cell_floor(cell: Vector2i) -> String:
+	## Отдельный пол клетки ("" — используется общий пол комнаты).
+	return str(cell_floors.get(cell, ""))
+
+
+func set_cell_floor(cell: Vector2i, floor_look_id: String) -> bool:
+	## Красит клетку отдельным полом, не меняя общий пол и тему комнаты.
+	if not in_grid(cell) or not is_solid(cell):
+		return false
+	var clean: String = floor_look_id.strip_edges()
+	if clean != "" and not is_known_floor_id(clean):
+		return false
+	if clean == "":
+		if not cell_floors.has(cell):
+			return false
+		cell_floors.erase(cell)
+		return true
+	if str(cell_floors.get(cell, "")) == clean:
+		return false
+	cell_floors[cell] = clean
 	return true
 
 
@@ -216,15 +245,16 @@ func set_base_floor_enabled(enabled: bool) -> bool:
 
 func reset_flat() -> bool:
 	## Сбрасывает нарисованные клетки и ямы, оставляя ровный базовый пол.
-	var changed: bool = not cells.is_empty() or not holes.is_empty() or not enabled_base_floor
+	var changed: bool = not cells.is_empty() or not holes.is_empty() or not cell_floors.is_empty() or not enabled_base_floor
 	cells.clear()
 	holes.clear()
+	cell_floors.clear()
 	enabled_base_floor = true
 	return changed
 
 
 func is_empty_state() -> bool:
-	return cells.is_empty() and one_way_platforms.is_empty() and not (enabled_base_floor and not holes.is_empty())
+	return cells.is_empty() and cell_floors.is_empty() and one_way_platforms.is_empty() and not (enabled_base_floor and not holes.is_empty())
 
 
 func _platform_at(cell: Vector2i) -> int:
@@ -318,6 +348,11 @@ func to_dict() -> Dictionary:
 	sorted_holes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
 	for cell in sorted_holes:
 		holes_out.append([cell.x, cell.y])
+	var cell_floors_out: Array = []
+	var sorted_cell_floors: Array = cell_floors.keys()
+	sorted_cell_floors.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	for cell in sorted_cell_floors:
+		cell_floors_out.append([cell.x, cell.y, str(cell_floors[cell])])
 	var platforms_out: Array = []
 	for platform in one_way_platforms:
 		platforms_out.append({
@@ -334,6 +369,7 @@ func to_dict() -> Dictionary:
 		"enabled_base_floor": enabled_base_floor,
 		"cells": cells_out,
 		"holes": holes_out,
+		"cell_floors": cell_floors_out,
 		"one_way_platforms": platforms_out,
 	}
 
@@ -374,6 +410,28 @@ static func parse_dict(raw: Variant, pixel_width: int, pixel_height: int) -> Dic
 	for cell in floor.holes.keys():
 		if floor.cells.has(cell):
 			floor.holes.erase(cell)
+	var raw_cell_floors: Variant = data.get("cell_floors", [])
+	if raw_cell_floors is Array:
+		for entry in raw_cell_floors:
+			if not (entry is Array) or (entry as Array).size() < 3:
+				warnings.append("floor_layer.cell_floors: запись не [gx, gy, floor_id] — пропущена.")
+				continue
+			var cf_x: Variant = entry[0]
+			var cf_y: Variant = entry[1]
+			if not (typeof(cf_x) == TYPE_INT or typeof(cf_x) == TYPE_FLOAT) or not (typeof(cf_y) == TYPE_INT or typeof(cf_y) == TYPE_FLOAT):
+				warnings.append("floor_layer.cell_floors: неверные координаты — запись пропущена.")
+				continue
+			var cf_cell: Vector2i = Vector2i(int(round(float(cf_x))), int(round(float(cf_y))))
+			if not floor.in_grid(cf_cell) or not floor.is_solid(cf_cell):
+				warnings.append("floor_layer.cell_floors: клетка (%d, %d) вне пола — пропущена." % [cf_cell.x, cf_cell.y])
+				continue
+			var cf_id: String = str(entry[2]).strip_edges()
+			if cf_id == "" or not is_known_floor_id(cf_id):
+				warnings.append("floor_layer.cell_floors: неизвестный пол «%s» — клетка использует общий пол." % cf_id)
+				continue
+			floor.cell_floors[cf_cell] = cf_id
+	elif raw_cell_floors != null:
+		warnings.append("floor_layer.cell_floors должен быть массивом — пропущен.")
 	var raw_platforms: Variant = data.get("one_way_platforms", [])
 	if raw_platforms is Array:
 		for raw_platform in raw_platforms:
@@ -436,6 +494,8 @@ func clone() -> FloorLayer:
 		copy.cells[cell] = true
 	for cell in holes.keys():
 		copy.holes[cell] = true
+	for cell in cell_floors.keys():
+		copy.cell_floors[cell] = str(cell_floors[cell])
 	for platform in one_way_platforms:
 		copy.one_way_platforms.append((platform as Dictionary).duplicate(true))
 	return copy

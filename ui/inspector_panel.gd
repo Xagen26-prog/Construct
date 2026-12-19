@@ -187,8 +187,8 @@ func _build_floor_section() -> void:
 		theme_option.select(selected_theme)
 	theme_option.item_selected.connect(_on_floor_theme_selected)
 	_content.add_child(theme_option)
-	# Выбор пола отдельно от темы: можно добавить разные полы.
-	_content.add_child(UiKit.label("Пол (отдельно от темы)", 13, GamePalette.TEXT_MUTED, true))
+	# Выбор общего пола комнаты отдельно от темы.
+	_content.add_child(UiKit.label("Общий пол комнаты (отдельно от темы)", 13, GamePalette.TEXT_MUTED, true))
 	var look_option: OptionButton = OptionButton.new()
 	look_option.custom_minimum_size = Vector2(0.0, 48.0)
 	look_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -216,6 +216,32 @@ func _build_floor_section() -> void:
 		delete_theme_button.add_theme_font_size_override("font_size", 13)
 		delete_theme_button.pressed.connect(_on_floor_delete_theme_pressed)
 		_content.add_child(delete_theme_button)
+	# Отдельный пол для рисования кистью: меняет только нарисованные клетки.
+	_content.add_child(UiKit.label("Пол для рисования кистью", 13, GamePalette.TEXT_MUTED, true))
+	var paint_option: OptionButton = OptionButton.new()
+	paint_option.custom_minimum_size = Vector2(0.0, 48.0)
+	paint_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	paint_option.focus_mode = Control.FOCUS_NONE
+	var paint_ids: Array = [""]
+	paint_option.add_item("Как общий пол (основной)")
+	for entry in controller.list_floor_looks():
+		if not (entry is Dictionary):
+			continue
+		var entry_id: String = str(entry.get("id", ""))
+		if entry_id == "":
+			continue
+		paint_option.add_item(str(entry.get("title", entry_id)))
+		paint_ids.append(entry_id)
+	var selected_paint: int = paint_ids.find(controller.floor_paint_id)
+	if selected_paint < 0:
+		selected_paint = 0
+	if paint_option.item_count > 0:
+		paint_option.select(selected_paint)
+	paint_option.item_selected.connect(_on_floor_paint_selected.bind(paint_ids))
+	_content.add_child(paint_option)
+	var paint_hint: Label = UiKit.label("Выберите пол и рисуйте инструментом «Пол»: изменится только эта клетка, тема комнаты останется прежней.", 12, GamePalette.TEXT_MUTED, true)
+	paint_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(paint_hint)
 	# Свои спрайты пола и кромки -> тема пола.
 	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
 	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)
@@ -325,6 +351,12 @@ func _on_floor_look_selected(index: int, look_ids: Array) -> void:
 	if controller == null or index < 0 or index >= look_ids.size():
 		return
 	controller.set_floor_look(str(look_ids[index]))
+
+
+func _on_floor_paint_selected(index: int, paint_ids: Array) -> void:
+	if controller == null or index < 0 or index >= paint_ids.size():
+		return
+	controller.set_floor_paint_id(str(paint_ids[index]))
 
 
 func _open_floor_file_dialog(kind: String) -> void:
