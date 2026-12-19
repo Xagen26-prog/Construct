@@ -26,7 +26,7 @@ signal enemy_presets_changed
 ## Переключение показа сетки в редакторе (верхняя панель и инспектор).
 signal grid_changed(enabled: bool)
 
-const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
+const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "floor", "floor_eraser", "floor_carve", "bridge", "floor_piece", "texture_brush"]
 const FLOOR_TOOLS: Array = ["floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
 const HISTORY_LIMIT: int = 100
 const OBJECT_LAYER: String = "objects"
