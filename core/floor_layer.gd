@@ -302,6 +302,29 @@ func piece_center(index: int) -> Vector2:
 	return Vector2(float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5, float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5)
 
 
+func point_in_any_piece(point: Vector2) -> bool:
+	## Точка в клетках сетки пола (float) попадает хотя бы в одну плиту.
+	for raw_piece in pieces:
+		if raw_piece is Dictionary and point_in_piece(raw_piece, point):
+			return true
+	return false
+
+
+func is_floor_present_cell(cell: Vector2i) -> bool:
+	## Клетка содержит пол: твёрдая клетка ИЛИ покрыта плитой.
+	if in_grid(cell) and is_solid(cell):
+		return true
+	return point_in_any_piece(Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5))
+
+
+func is_floor_present_at(world_pos: Vector2) -> bool:
+	## В точке комнаты (пиксели) есть пол: твёрдая клетка ИЛИ плита.
+	var cell: Vector2i = pixel_to_cell(world_pos)
+	if in_grid(cell) and is_solid(cell):
+		return true
+	return point_in_any_piece(world_pos / float(tile_size))
+
+
 func point_in_piece(piece: Dictionary, point: Vector2) -> bool:
 	var w: float = float(piece.get("w", 1.0))
 	var h: float = float(piece.get("h", 1.0))

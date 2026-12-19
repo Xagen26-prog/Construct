@@ -19,21 +19,21 @@ const BOTTOM_BAND: float = 8.0
 
 static func neighbor_mask(floor: FloorLayer, cell: Vector2i) -> int:
 	var mask: int = 0
-	if floor.is_solid(cell + Vector2i(0, -1)):
+	if floor.is_floor_present_cell(cell + Vector2i(0, -1)):
 		mask |= MASK_N
-	if floor.is_solid(cell + Vector2i(1, 0)):
+	if floor.is_floor_present_cell(cell + Vector2i(1, 0)):
 		mask |= MASK_E
-	if floor.is_solid(cell + Vector2i(0, 1)):
+	if floor.is_floor_present_cell(cell + Vector2i(0, 1)):
 		mask |= MASK_S
-	if floor.is_solid(cell + Vector2i(-1, 0)):
+	if floor.is_floor_present_cell(cell + Vector2i(-1, 0)):
 		mask |= MASK_W
-	if floor.is_solid(cell + Vector2i(1, -1)):
+	if floor.is_floor_present_cell(cell + Vector2i(1, -1)):
 		mask |= MASK_NE
-	if floor.is_solid(cell + Vector2i(1, 1)):
+	if floor.is_floor_present_cell(cell + Vector2i(1, 1)):
 		mask |= MASK_SE
-	if floor.is_solid(cell + Vector2i(-1, 1)):
+	if floor.is_floor_present_cell(cell + Vector2i(-1, 1)):
 		mask |= MASK_SW
-	if floor.is_solid(cell + Vector2i(-1, -1)):
+	if floor.is_floor_present_cell(cell + Vector2i(-1, -1)):
 		mask |= MASK_NW
 	return mask
 
@@ -170,7 +170,13 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 	var side: Color = colors.side
 	var side_dark: Color = colors.side_dark
 	var outline: Color = colors.outline
-	canvas.draw_set_transform(Vector2(cx, cy), deg_to_rad(float(piece.get("angle", 0.0))), Vector2.ONE)
+	var piece_angle_rad: float = deg_to_rad(float(piece.get("angle", 0.0)))
+	# Соседи по сторонам плиты (в мировых координатах), чтобы края сливались с общим полом.
+	var solid_left: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(-w * 0.5 - 2.0, 0.0).rotated(piece_angle_rad))
+	var solid_right: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(w * 0.5 + 2.0, 0.0).rotated(piece_angle_rad))
+	var solid_top: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - 2.0).rotated(piece_angle_rad))
+	var solid_bottom: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, h * 0.5 + 2.0).rotated(piece_angle_rad))
+	canvas.draw_set_transform(Vector2(cx, cy), piece_angle_rad, Vector2.ONE)
 	# Тонкая тёмная обводка и тень, чтобы плита читалась под любым углом.
 	canvas.draw_rect(rect.grow(1.5), Color(outline.r, outline.g, outline.b, 0.85))
 	canvas.draw_rect(Rect2(rect.position + Vector2(1.5, 2.5), rect.size), Color(0.0, 0.0, 0.0, 0.22))
@@ -178,21 +184,25 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 		canvas.draw_texture_rect(floor_tex, rect, false)
 	else:
 		canvas.draw_rect(rect, fill)
-	# Верхняя кромка.
-	var top_band: float = minf(minf(TOP_BAND, h * 0.35), s * 0.3)
-	if edge_tex != null:
-		var edge_w: float = maxf(float(edge_tex.get_width()), 1.0)
-		var edge_h: float = clampf(w * float(edge_tex.get_height()) / edge_w, 1.0, h)
-		canvas.draw_texture_rect(edge_tex, Rect2(rect.position, Vector2(w, edge_h)), false)
-	else:
-		canvas.draw_rect(Rect2(rect.position, Vector2(w, top_band)), top)
-		canvas.draw_rect(Rect2(rect.position, Vector2(w, minf(3.0, top_band))), top_light)
-	# Боковые и нижняя тени.
+	# Верхняя кромка — только если сверху нет пола.
+	if not solid_top:
+		var top_band: float = minf(minf(TOP_BAND, h * 0.35), s * 0.3)
+		if edge_tex != null:
+			var edge_w: float = maxf(float(edge_tex.get_width()), 1.0)
+			var edge_h: float = clampf(w * float(edge_tex.get_height()) / edge_w, 1.0, h)
+			canvas.draw_texture_rect(edge_tex, Rect2(rect.position, Vector2(w, edge_h)), false)
+		else:
+			canvas.draw_rect(Rect2(rect.position, Vector2(w, top_band)), top)
+			canvas.draw_rect(Rect2(rect.position, Vector2(w, minf(3.0, top_band))), top_light)
+	# Боковые и нижняя тени — только где нет примыкающего пола.
 	var side_band: float = minf(SIDE_BAND, w * 0.15)
 	var bottom_band: float = minf(BOTTOM_BAND, h * 0.25)
-	canvas.draw_rect(Rect2(rect.position, Vector2(side_band, h)), Color(side.r, side.g, side.b, 0.75))
-	canvas.draw_rect(Rect2(rect.position + Vector2(w - side_band, 0.0), Vector2(side_band, h)), Color(side_dark.r, side_dark.g, side_dark.b, 0.75))
-	canvas.draw_rect(Rect2(rect.position + Vector2(0.0, h - bottom_band), Vector2(w, bottom_band)), Color(side_dark.r, side_dark.g, side_dark.b, 0.8))
+	if not solid_left:
+		canvas.draw_rect(Rect2(rect.position, Vector2(side_band, h)), Color(side.r, side.g, side.b, 0.75))
+	if not solid_right:
+		canvas.draw_rect(Rect2(rect.position + Vector2(w - side_band, 0.0), Vector2(side_band, h)), Color(side_dark.r, side_dark.g, side_dark.b, 0.75))
+	if not solid_bottom:
+		canvas.draw_rect(Rect2(rect.position + Vector2(0.0, h - bottom_band), Vector2(w, bottom_band)), Color(side_dark.r, side_dark.g, side_dark.b, 0.8))
 	canvas.draw_rect(rect, Color(outline.r, outline.g, outline.b, 0.55), false, 1.5)
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
