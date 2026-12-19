@@ -23,9 +23,10 @@ var layers: Dictionary = {}
 ## Акцентные эффекты-эмиттеры: Vector2i -> fx_id из FxRegistry (не больше лимита).
 ## В JSON пишутся только если есть, старые комнаты без поля грузятся как обычно.
 var fx_markers: Dictionary = {}
-## Свободный рельеф (кисть-резец): {"version", "base": [[x,y],...], "ops": [...]}.
-## Хранится как есть, пересборку делает TerrainBrush. Пустой словарь — рельефа нет.
-var terrain: Dictionary = {}
+## Формы края: массив замкнутых полигонов (PackedVector2Array, пиксели комнаты).
+## Платформы внутри формы видны и твёрдые; снаружи — обрезаны шейдером и без коллизии.
+## Пустой массив — форма не задана, платформы работают как раньше.
+var edge_shapes: Array = []
 
 
 func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") -> void:
@@ -258,7 +259,9 @@ func clone() -> RoomData:
 	copy.name = name
 	copy.background = background
 	copy.background_config = background_config.duplicate(true)
-	copy.terrain = terrain.duplicate(true)
+	for shape in edge_shapes:
+		if shape is PackedVector2Array:
+			copy.edge_shapes.append((shape as PackedVector2Array).duplicate())
 	for cell in fx_markers.keys():
 		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
@@ -321,8 +324,12 @@ func to_dict() -> Dictionary:
 		"meta": meta_out,
 		"layers": layers_out,
 	}
-	if not terrain.is_empty():
-		root_out["terrain"] = terrain.duplicate(true)
+	if not edge_shapes.is_empty():
+		var shapes_out: Array = []
+		for shape in edge_shapes:
+			if shape is PackedVector2Array:
+				shapes_out.append(shape_to_array(shape))
+		root_out["edge_shapes"] = shapes_out
 	return root_out
 
 
@@ -465,13 +472,18 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		room.remove_entry(GameConfig.LAYER_OBJECTS, duplicate.cell)
 		errors.append("Слой objects: повторный маркер «%s» в клетке (%d, %d) удалён." % [str(duplicate.id), duplicate.cell.x, duplicate.cell.y])
 
-	# Свободный рельеф: опциональное поле, старые комнаты без него грузятся как обычно.
-	if root.has("terrain"):
-		var raw_terrain: Variant = root.get("terrain", null)
-		if raw_terrain is Dictionary and _is_valid_terrain(raw_terrain):
-			room.terrain = (raw_terrain as Dictionary).duplicate(true)
+	# Формы края: опциональное поле, старые комнаты без него грузятся как обычно.
+	if root.has("edge_shapes"):
+		var raw_shapes: Variant = root.get("edge_shapes", null)
+		if raw_shapes is Array:
+			for raw_poly in raw_shapes:
+				var parsed: PackedVector2Array = _parse_edge_shape(raw_poly)
+				if parsed.size() >= 3 and is_valid_edge_shape(parsed):
+					room.edge_shapes.append(parsed)
+				else:
+					warnings.append("edge_shapes: некорректная форма пропущена.")
 		else:
-			warnings.append("Поле terrain некорректно — рельеф пропущен.")
+			warnings.append("edge_shapes должен быть массивом — пропущен.")
 
 	_check_meta_consistency(room, meta, warnings)
 
@@ -484,18 +496,82 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 	}
 
 
-static func _is_valid_terrain(raw: Dictionary) -> bool:
-	var raw_base: Variant = raw.get("base", null)
-	if not (raw_base is Array) or (raw_base as Array).size() < 3:
-		return false
-	var raw_ops: Variant = raw.get("ops", [])
-	if not (raw_ops is Array):
-		return false
-	return true
-
-
 static func _from_dict_failure(errors: Array, warnings: Array, source: String) -> Dictionary:
 	return {"ok": false, "room": null, "errors": errors, "warnings": warnings, "source": source}
+
+
+# ---------------------------------------------------------------------------
+# Форма края
+# ---------------------------------------------------------------------------
+
+static func is_valid_edge_shape(poly: PackedVector2Array) -> bool:
+	## Замкнутый несамопересекающийся полигон с ненулевой площадью.
+	if poly.size() < 3:
+		return false
+	var area: float = 0.0
+	var n: int = poly.size()
+	for i in range(n):
+		var a: Vector2 = poly[i]
+		var b: Vector2 = poly[(i + 1) % n]
+		if not is_finite(a.x) or not is_finite(a.y):
+			return false
+		area += a.x * b.y - b.x * a.y
+	if absf(area * 0.5) < 16.0:
+		return false
+	return not Geometry2D.triangulate_polygon(poly).is_empty()
+
+
+static func shape_to_array(shape: PackedVector2Array) -> Array:
+	var out: Array = []
+	for point in shape:
+		out.append([snappedf(point.x, 0.1), snappedf(point.y, 0.1)])
+	return out
+
+
+static func _parse_edge_shape(raw_poly: Variant) -> PackedVector2Array:
+	var poly: PackedVector2Array = PackedVector2Array()
+	if not (raw_poly is Array):
+		return poly
+	for raw_point in raw_poly:
+		if not (raw_point is Array) or (raw_point as Array).size() < 2:
+			return PackedVector2Array()
+		var px: Variant = raw_point[0]
+		var py: Variant = raw_point[1]
+		if typeof(px) != TYPE_INT and typeof(px) != TYPE_FLOAT:
+			return PackedVector2Array()
+		if typeof(py) != TYPE_INT and typeof(py) != TYPE_FLOAT:
+			return PackedVector2Array()
+		poly.append(Vector2(float(px), float(py)))
+	return poly
+
+
+func has_edge_shape() -> bool:
+	return not edge_shapes.is_empty()
+
+
+func edge_shape_contains(point: Vector2) -> bool:
+	## Точка внутри хотя бы одной формы края.
+	for shape in edge_shapes:
+		if shape is PackedVector2Array and (shape as PackedVector2Array).size() >= 3:
+			if Geometry2D.is_point_in_polygon(point, shape):
+				return true
+	return false
+
+
+func edge_shape_covers_cell(cell: Vector2i) -> bool:
+	## true, если форма не задана или покрывает не меньше половины клетки.
+	if edge_shapes.is_empty():
+		return true
+	const SAMPLES: int = 4
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var inside: int = 0
+	for j in range(SAMPLES):
+		var py: float = (float(cell.y) + (float(j) + 0.5) / float(SAMPLES)) * cell_size
+		for i in range(SAMPLES):
+			var px: float = (float(cell.x) + (float(i) + 0.5) / float(SAMPLES)) * cell_size
+			if edge_shape_contains(Vector2(px, py)):
+				inside += 1
+	return inside * 2 >= SAMPLES * SAMPLES
 
 
 static func _coord_text(value: Variant) -> String:

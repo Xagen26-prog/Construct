@@ -34,7 +34,6 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 	if _room == null:
 		return
 	_build_static(_room)
-	_build_shape_terrain(_room)
 	_build_entities(_room)
 	if _transitions_enabled:
 		_build_connector_areas(_room)
@@ -66,13 +65,13 @@ func _build_static(room: RoomData) -> void:
 		var x: int = 0
 		while x < room.width:
 			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-			if entry == null or not Registry.is_solid_tile(str(entry.id)):
+			if entry == null or not Registry.is_solid_tile(str(entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
 				x += 1
 				continue
 			var start_x: int = x
 			while x < room.width:
 				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-				if next_entry == null or not Registry.is_solid_tile(str(next_entry.id)):
+				if next_entry == null or not Registry.is_solid_tile(str(next_entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
 					break
 				x += 1
 			_add_rect_shape(body, Vector2((float(start_x) + float(x - start_x) * 0.5) * cell_size, (float(y) + 0.5) * cell_size), Vector2(float(x - start_x) * cell_size, cell_size), false)
@@ -80,13 +79,13 @@ func _build_static(room: RoomData) -> void:
 		x = 0
 		while x < room.width:
 			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-			if entry == null or not Registry.is_one_way(str(entry.id)):
+			if entry == null or not Registry.is_one_way(str(entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
 				x += 1
 				continue
 			var start_x: int = x
 			while x < room.width:
 				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
-				if next_entry == null or not Registry.is_one_way(str(next_entry.id)):
+				if next_entry == null or not Registry.is_one_way(str(next_entry.id)) or not room.edge_shape_covers_cell(Vector2i(x, y)):
 					break
 				x += 1
 			var count: int = x - start_x
@@ -104,25 +103,6 @@ func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way
 		shape_node.one_way_collision = true
 		shape_node.one_way_collision_margin = 4.0
 	body.add_child(shape_node)
-
-
-# ---------------------------------------------------------------------------
-# Свободный рельеф (кисть-резец): визуал + коллизия из RoomData.terrain
-# ---------------------------------------------------------------------------
-
-func _build_shape_terrain(room: RoomData) -> void:
-	if room.terrain.is_empty():
-		return
-	var brush: TerrainBrush = TerrainBrush.new()
-	brush.name = "ShapeTerrain"
-	brush.brush_enabled = false
-	brush.input_enabled = false
-	brush.show_collision = false
-	brush.collision_layer = GameConfig.PhysicsLayer.WORLD
-	add_child(brush)
-	if not brush.from_dict(room.terrain):
-		remove_child(brush)
-		brush.queue_free()
 
 
 # ---------------------------------------------------------------------------
