@@ -26,11 +26,10 @@ var fx_markers: Dictionary = {}
 ## Слой пола в стиле Mario Maker (сетка, ямы, настилы). Отдельный от слоя terrain.
 var floor_layer: FloorLayer = FloorLayer.new()
 ## Полигоны наклонного пола/рамп/холмов/скал: отдельный слой, не затрагивает floor_layer.
-## Каждый элемент: {"id": String, "points": Array[[x,y]], "is_one_way": bool,
-## "collision_enabled": bool, "fill_texture_path": String, "fill_scale": float,
-## "fill_tint": String, "use_world_uv": bool, "edge_texture_path": String,
-## "edge_thickness": float, "edge_normal_threshold": float}.
 var terrain_polygons: Array = []
+## Штампы свободной текстурной кисти: {"layer": String, "texture_path": String,
+## "pos": [x,y], "size": float, "angle": float, "flip_x": bool, "flip_y": bool}.
+var texture_stamps: Array = []
 
 func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") -> void:
 	width = p_width if p_width > 0 else GameConfig.DEFAULT_ROOM_SIZE.x
@@ -274,6 +273,7 @@ func clone() -> RoomData:
 	copy.background_config = background_config.duplicate(true)
 	copy.floor_layer = floor_layer.clone()
 	copy.terrain_polygons = terrain_polygons.duplicate(true)
+	copy.texture_stamps = texture_stamps.duplicate(true)
 	for cell in fx_markers.keys():
 		copy.fx_markers[cell] = str(fx_markers[cell])
 	for layer_name in GameConfig.LAYERS:
@@ -337,6 +337,7 @@ func to_dict() -> Dictionary:
 		"layers": layers_out,
 		"floor_layer": floor_layer.to_dict(),
 		"terrain_polygons": terrain_polygons.duplicate(true),
+		"texture_stamps": texture_stamps.duplicate(true),
 	}
 	return root_out
 
@@ -498,6 +499,14 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 			room.terrain_polygons = tp_raw.duplicate(true)
 		else:
 			warnings.append("terrain_polygons должен быть массивом — пропущен.")
+
+	# Штампы текстурной кисти: опциональное поле. Старые комнаты без него получают пустой массив.
+	if root.has("texture_stamps"):
+		var ts_raw: Variant = root.get("texture_stamps", null)
+		if ts_raw is Array:
+			room.texture_stamps = ts_raw.duplicate(true)
+		else:
+			warnings.append("texture_stamps должен быть массивом — пропущен.")
 
 	_check_meta_consistency(room, meta, warnings)
 

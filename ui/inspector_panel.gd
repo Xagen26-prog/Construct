@@ -27,14 +27,10 @@ var _kit_file_dialog: FileDialog = null
 var _kit_selected_slot: String = "bodies"
 var _generate_message: Label = null
 var _floor_file_dialog: FileDialog = null
+var _texture_brush_file_dialog: FileDialog = null
 var _floor_file_kind: String = "floor"
 var _floor_floor_source: String = ""
 var _floor_edge_source: String = ""
-var _terrain_file_dialog: FileDialog = null
-var _terrain_file_kind: String = "fill"
-var _terrain_file_poly_index: int = -1
-var _terrain_fill_preview: TextureRect = null
-var _terrain_edge_preview: TextureRect = null
 var _floor_title_edit: LineEdit = null
 var _floor_sprites_message: Label = null
 var _floor_floor_preview: TextureRect = null
@@ -150,8 +146,6 @@ func _rebuild() -> void:
 	_floor_sprites_message = null
 	_floor_floor_preview = null
 	_floor_edge_preview = null
-	_terrain_fill_preview = null
-	_terrain_edge_preview = null
 	# Прокрутка сохраняется при обновлении свойств (базовый пол, Undo и т.п.)
 	# и сбрасывается вверх только при смене выделения, комнаты или инструмента.
 	var prev_scroll: int = _scroll.scroll_vertical if _scroll != null else 0
@@ -167,8 +161,8 @@ func _rebuild() -> void:
 		return
 	if _build_floor_section():
 		_content.add_child(UiKit.separator())
-	if controller.tool == "terrain_polygon" or controller.tool == "terrain_cut":
-		_build_terrain_polygon_controls()
+	if controller.tool == "texture_brush":
+		_build_texture_brush_controls()
 		return
 	var entry: Variant = controller.get_selected_entry()
 	if entry == null or controller.selected_cell == null:
@@ -536,267 +530,6 @@ func _build_floor_carve_controls() -> void:
 	radius_slider.value_changed.connect(_on_floor_carve_radius_changed.bind(radius_label))
 	radius_slider.drag_ended.connect(_on_floor_carve_radius_drag_ended)
 	_content.add_child(radius_slider)
-
-
-func _build_terrain_polygon_controls() -> void:
-	_content.add_child(UiKit.label("Полигон наклонного пола", 13, GamePalette.TEXT_MUTED, true))
-	var hint: Label = UiKit.label("Кликайте точки — замкните полигон (клик по первой точке или Enter). Резак: кликайте точки линии реза, Enter — разрезать.", 12, GamePalette.TEXT_MUTED, true)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_content.add_child(hint)
-	# Выбор полигона
-	var poly_count: int = 0
-	if controller.room != null:
-		poly_count = controller.room.terrain_polygons.size()
-	var sel_label: Label = UiKit.label("Полигонов: %d" % poly_count, 12, GamePalette.TEXT_MUTED, true)
-	_content.add_child(sel_label)
-	if poly_count > 0:
-		var poly_option: OptionButton = OptionButton.new()
-		poly_option.custom_minimum_size = Vector2(0.0, 40.0)
-		poly_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		poly_option.focus_mode = Control.FOCUS_NONE
-		for i in range(poly_count):
-			poly_option.add_item("Полигон %d" % (i + 1))
-		var sel_idx: int = controller.terrain_polygon_selected
-		if sel_idx < 0 or sel_idx >= poly_count:
-			sel_idx = 0
-		poly_option.select(sel_idx)
-		poly_option.item_selected.connect(_on_terrain_poly_selected_changed)
-		_content.add_child(poly_option)
-	# Свойства выбранного полигона
-	if controller.terrain_polygon_selected >= 0 and controller.room != null and controller.terrain_polygon_selected < controller.room.terrain_polygons.size():
-		var poly: Dictionary = controller.room.terrain_polygons[controller.terrain_polygon_selected]
-		var idx: int = controller.terrain_polygon_selected
-		# fill_tint
-		var tint_row: HBoxContainer = HBoxContainer.new()
-		tint_row.add_theme_constant_override("separation", 6)
-		_content.add_child(tint_row)
-		tint_row.add_child(UiKit.label("Оттенок:", 12, GamePalette.TEXT_MUTED, false))
-		var tint_edit: LineEdit = LineEdit.new()
-		tint_edit.text = str(poly.get("fill_tint", "#ffffff"))
-		tint_edit.custom_minimum_size = Vector2(120.0, 36.0)
-		tint_edit.text_changed.connect(_on_terrain_poly_tint_changed.bind(idx))
-		tint_row.add_child(tint_edit)
-		# fill_scale
-		var scale_label: Label = UiKit.label("Масштаб текстуры: %.2f" % float(poly.get("fill_scale", 1.0)), 12, GamePalette.TEXT_MUTED, true)
-		_content.add_child(scale_label)
-		var scale_slider: HSlider = HSlider.new()
-		scale_slider.min_value = 0.1
-		scale_slider.max_value = 4.0
-		scale_slider.step = 0.1
-		scale_slider.value = float(poly.get("fill_scale", 1.0))
-		scale_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		scale_slider.value_changed.connect(_on_terrain_poly_scale_changed.bind(scale_label, idx))
-		_content.add_child(scale_slider)
-		# Текстура заливки
-		var fill_row: HBoxContainer = HBoxContainer.new()
-		fill_row.add_theme_constant_override("separation", 6)
-		_content.add_child(fill_row)
-		_terrain_fill_preview = TextureRect.new()
-		_terrain_fill_preview.custom_minimum_size = Vector2(40.0, 40.0)
-		_terrain_fill_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_terrain_fill_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_terrain_fill_preview.texture = SpriteLoader.load_texture(str(poly.get("fill_texture_path", "")))
-		fill_row.add_child(_terrain_fill_preview)
-		var fill_path: LineEdit = LineEdit.new()
-		fill_path.text = str(poly.get("fill_texture_path", ""))
-		fill_path.placeholder_text = "Путь к текстуре заливки"
-		fill_path.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiKit.input_height(fill_path, 36)
-		fill_path.text_changed.connect(_on_terrain_poly_fill_path_changed.bind(idx))
-		fill_row.add_child(fill_path)
-		var fill_button: Button = UiKit.button("…", false, 36, 36)
-		fill_button.pressed.connect(_open_terrain_file_dialog.bind("fill", idx))
-		fill_row.add_child(fill_button)
-		# use_world_uv
-		var uv_check: CheckButton = CheckButton.new()
-		uv_check.text = "UV от мировых координат"
-		uv_check.button_pressed = bool(poly.get("use_world_uv", true))
-		uv_check.toggled.connect(_on_terrain_poly_uv_toggled.bind(idx))
-		_content.add_child(uv_check)
-		# edge_thickness
-		var edge_label: Label = UiKit.label("Толщина кромки: %.1f" % float(poly.get("edge_thickness", 4.0)), 12, GamePalette.TEXT_MUTED, true)
-		_content.add_child(edge_label)
-		var edge_slider: HSlider = HSlider.new()
-		edge_slider.min_value = 1.0
-		edge_slider.max_value = 16.0
-		edge_slider.step = 1.0
-		edge_slider.value = float(poly.get("edge_thickness", 4.0))
-		edge_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		edge_slider.value_changed.connect(_on_terrain_poly_edge_changed.bind(edge_label, idx))
-		_content.add_child(edge_slider)
-		# Текстура кромки
-		var edge_tex_row: HBoxContainer = HBoxContainer.new()
-		edge_tex_row.add_theme_constant_override("separation", 6)
-		_content.add_child(edge_tex_row)
-		_terrain_edge_preview = TextureRect.new()
-		_terrain_edge_preview.custom_minimum_size = Vector2(40.0, 40.0)
-		_terrain_edge_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_terrain_edge_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_terrain_edge_preview.texture = SpriteLoader.load_texture(str(poly.get("edge_texture_path", "")))
-		edge_tex_row.add_child(_terrain_edge_preview)
-		var edge_tex_path: LineEdit = LineEdit.new()
-		edge_tex_path.text = str(poly.get("edge_texture_path", ""))
-		edge_tex_path.placeholder_text = "Путь к текстуре кромки"
-		edge_tex_path.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiKit.input_height(edge_tex_path, 36)
-		edge_tex_path.text_changed.connect(_on_terrain_poly_edge_path_changed.bind(idx))
-		edge_tex_row.add_child(edge_tex_path)
-		var edge_tex_button: Button = UiKit.button("…", false, 36, 36)
-		edge_tex_button.pressed.connect(_open_terrain_file_dialog.bind("edge", idx))
-		edge_tex_row.add_child(edge_tex_button)
-		# Порог нормали кромки
-		var threshold_label: Label = UiKit.label("Порог кромки: %.2f" % float(poly.get("edge_normal_threshold", -0.35)), 12, GamePalette.TEXT_MUTED, true)
-		_content.add_child(threshold_label)
-		var threshold_slider: HSlider = HSlider.new()
-		threshold_slider.min_value = -1.0
-		threshold_slider.max_value = 1.0
-		threshold_slider.step = 0.05
-		threshold_slider.value = float(poly.get("edge_normal_threshold", -0.35))
-		threshold_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		threshold_slider.value_changed.connect(_on_terrain_poly_threshold_changed.bind(threshold_label, idx))
-		_content.add_child(threshold_slider)
-		# collision_enabled
-		var coll_check: CheckButton = CheckButton.new()
-		coll_check.text = "Коллизия"
-		coll_check.button_pressed = bool(poly.get("collision_enabled", true))
-		coll_check.toggled.connect(_on_terrain_poly_collision_toggled.bind(idx))
-		_content.add_child(coll_check)
-		# is_one_way
-		var one_way_check: CheckButton = CheckButton.new()
-		one_way_check.text = "Односторонний"
-		one_way_check.button_pressed = bool(poly.get("is_one_way", false))
-		one_way_check.toggled.connect(_on_terrain_poly_oneway_toggled.bind(idx))
-		_content.add_child(one_way_check)
-	# Толщина реза (для terrain_cut)
-	if controller.tool == "terrain_cut":
-		var cut_label: Label = UiKit.label("Толщина реза: %.1f" % controller.terrain_cut_width, 12, GamePalette.TEXT_MUTED, true)
-		_content.add_child(cut_label)
-		var cut_slider: HSlider = HSlider.new()
-		cut_slider.min_value = 2.0
-		cut_slider.max_value = 32.0
-		cut_slider.step = 1.0
-		cut_slider.value = controller.terrain_cut_width
-		cut_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cut_slider.value_changed.connect(_on_terrain_cut_width_changed.bind(cut_label))
-		_content.add_child(cut_slider)
-
-func _on_terrain_poly_tint_changed(value: String, idx: int) -> void:
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["fill_tint"] = value
-	controller.data_changed.emit()
-
-func _on_terrain_poly_scale_changed(value: float, label: Label, idx: int) -> void:
-	if label != null and is_instance_valid(label):
-		label.text = "Масштаб текстуры: %.2f" % value
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["fill_scale"] = value
-	controller.data_changed.emit()
-
-func _on_terrain_poly_edge_changed(value: float, label: Label, idx: int) -> void:
-	if label != null and is_instance_valid(label):
-		label.text = "Толщина кромки: %.1f" % value
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["edge_thickness"] = value
-	controller.data_changed.emit()
-
-func _on_terrain_poly_collision_toggled(enabled: bool, idx: int) -> void:
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["collision_enabled"] = enabled
-	controller.data_changed.emit()
-
-func _on_terrain_poly_oneway_toggled(enabled: bool, idx: int) -> void:
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["is_one_way"] = enabled
-	controller.data_changed.emit()
-
-
-func _on_terrain_poly_selected_changed(index: int) -> void:
-	if controller == null:
-		return
-	controller.terrain_polygon_selected = index
-	_rebuild()
-
-
-func _on_terrain_poly_fill_path_changed(value: String, idx: int) -> void:
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["fill_texture_path"] = value.strip_edges()
-	if _terrain_fill_preview != null and is_instance_valid(_terrain_fill_preview):
-		_terrain_fill_preview.texture = SpriteLoader.load_texture(value.strip_edges())
-	controller.data_changed.emit()
-	controller.selection_changed.emit()
-
-
-func _on_terrain_poly_edge_path_changed(value: String, idx: int) -> void:
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["edge_texture_path"] = value.strip_edges()
-	if _terrain_edge_preview != null and is_instance_valid(_terrain_edge_preview):
-		_terrain_edge_preview.texture = SpriteLoader.load_texture(value.strip_edges())
-	controller.data_changed.emit()
-	controller.selection_changed.emit()
-
-
-func _on_terrain_poly_uv_toggled(enabled: bool, idx: int) -> void:
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["use_world_uv"] = enabled
-	controller.data_changed.emit()
-
-
-func _on_terrain_poly_threshold_changed(value: float, label: Label, idx: int) -> void:
-	if label != null and is_instance_valid(label):
-		label.text = "Порог кромки: %.2f" % value
-	if controller == null or controller.room == null or idx < 0 or idx >= controller.room.terrain_polygons.size():
-		return
-	controller.room.terrain_polygons[idx]["edge_normal_threshold"] = value
-	controller.data_changed.emit()
-
-
-func _open_terrain_file_dialog(kind: String, poly_index: int) -> void:
-	if controller == null:
-		return
-	_terrain_file_kind = kind
-	_terrain_file_poly_index = poly_index
-	if _terrain_file_dialog == null:
-		_terrain_file_dialog = FileDialog.new()
-		_terrain_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		_terrain_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		_terrain_file_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
-		_terrain_file_dialog.use_native_dialog = false
-		_terrain_file_dialog.file_selected.connect(_on_terrain_file_selected)
-		add_child(_terrain_file_dialog)
-	if kind == "edge":
-		_terrain_file_dialog.title = "Текстура кромки полигона"
-	else:
-		_terrain_file_dialog.title = "Текстура заливки полигона"
-	_terrain_file_dialog.current_dir = "user://"
-	_terrain_file_dialog.popup_centered_ratio(0.7)
-
-
-func _on_terrain_file_selected(path: String) -> void:
-	var clean: String = path.strip_edges()
-	if clean == "":
-		return
-	if controller == null or controller.room == null or _terrain_file_poly_index < 0 or _terrain_file_poly_index >= controller.room.terrain_polygons.size():
-		return
-	if _terrain_file_kind == "edge":
-		controller.room.terrain_polygons[_terrain_file_poly_index]["edge_texture_path"] = clean
-	else:
-		controller.room.terrain_polygons[_terrain_file_poly_index]["fill_texture_path"] = clean
-	controller.data_changed.emit()
-	_rebuild()
-
-func _on_terrain_cut_width_changed(value: float, label: Label) -> void:
-	if label != null and is_instance_valid(label):
-		label.text = "Толщина реза: %.1f" % value
-	if controller != null:
-		controller.terrain_cut_width = value
 
 func _on_floor_carve_radius_drag_ended(_changed: bool) -> void:
 	pass
@@ -1763,3 +1496,100 @@ func _apply_json_text(text: String, key: String, type_name: String, edit: LineEd
 			edit.text = JSON.stringify(_current_json_value(key, type_name, is_preset))
 		return
 	_apply_value(key, parsed, is_preset)
+
+func _build_texture_brush_controls() -> void:
+	if controller == null or controller.room == null:
+		return
+	_content.add_child(UiKit.label("Свободная кисть текстурой", 14, GamePalette.TEXT, true))
+	var layer_row: HBoxContainer = HBoxContainer.new()
+	layer_row.add_theme_constant_override("separation", 6)
+	_content.add_child(layer_row)
+	layer_row.add_child(UiKit.label("Слой:", 12, GamePalette.TEXT_MUTED, true))
+	var layer_opt: OptionButton = OptionButton.new()
+	layer_opt.add_item("Тело", 0)
+	layer_opt.add_item("Кромка", 1)
+	layer_opt.selected = 0 if controller.texture_brush_layer == "fill" else 1
+	layer_opt.item_selected.connect(func(idx: int) -> void:
+		controller.texture_brush_layer = "fill" if idx == 0 else "edge"
+	)
+	layer_row.add_child(layer_opt)
+
+	var size_label: Label = UiKit.label("Размер: %.1f" % controller.texture_brush_size, 12, GamePalette.TEXT_MUTED, true)
+	_content.add_child(size_label)
+	var size_slider: HSlider = HSlider.new()
+	size_slider.min_value = 8.0
+	size_slider.max_value = 128.0
+	size_slider.step = 4.0
+	size_slider.value = controller.texture_brush_size
+	size_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_slider.value_changed.connect(func(v: float) -> void:
+		size_label.text = "Размер: %.1f" % v
+		controller.texture_brush_size = v
+	)
+	_content.add_child(size_slider)
+
+	var step_label: Label = UiKit.label("Шаг: %.1f" % controller.texture_brush_step, 12, GamePalette.TEXT_MUTED, true)
+	_content.add_child(step_label)
+	var step_slider: HSlider = HSlider.new()
+	step_slider.min_value = 4.0
+	step_slider.max_value = 64.0
+	step_slider.step = 2.0
+	step_slider.value = controller.texture_brush_step
+	step_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	step_slider.value_changed.connect(func(v: float) -> void:
+		step_label.text = "Шаг: %.1f" % v
+		controller.texture_brush_step = v
+	)
+	_content.add_child(step_slider)
+
+	var rot_check: CheckButton = CheckButton.new()
+	rot_check.text = "Случайный поворот"
+	rot_check.button_pressed = controller.texture_brush_random_rotate
+	rot_check.toggled.connect(func(v: bool) -> void: controller.texture_brush_random_rotate = v)
+	_content.add_child(rot_check)
+
+	var flip_check: CheckButton = CheckButton.new()
+	flip_check.text = "Случайный флип"
+	flip_check.button_pressed = controller.texture_brush_random_flip
+	flip_check.toggled.connect(func(v: bool) -> void: controller.texture_brush_random_flip = v)
+	_content.add_child(flip_check)
+
+	var tex_row: HBoxContainer = HBoxContainer.new()
+	tex_row.add_theme_constant_override("separation", 6)
+	_content.add_child(tex_row)
+	var preview: TextureRect = TextureRect.new()
+	preview.custom_minimum_size = Vector2(40.0, 40.0)
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview.texture = SpriteLoader.load_texture(controller.texture_brush_path)
+	tex_row.add_child(preview)
+	var path_edit: LineEdit = LineEdit.new()
+	path_edit.text = controller.texture_brush_path
+	path_edit.placeholder_text = "Путь к текстуре штампа"
+	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiKit.input_height(path_edit, 36)
+	path_edit.text_changed.connect(func(v: String) -> void:
+		controller.texture_brush_path = v.strip_edges()
+		preview.texture = SpriteLoader.load_texture(controller.texture_brush_path)
+	)
+	tex_row.add_child(path_edit)
+	var btn: Button = UiKit.button("…", false, 36, 36)
+	btn.pressed.connect(func() -> void:
+		if _texture_brush_file_dialog == null:
+			_texture_brush_file_dialog = FileDialog.new()
+			_texture_brush_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+			_texture_brush_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+			_texture_brush_file_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
+			_texture_brush_file_dialog.use_native_dialog = false
+			_texture_brush_file_dialog.file_selected.connect(func(p: String) -> void:
+				controller.texture_brush_path = p
+				path_edit.text = p
+				preview.texture = SpriteLoader.load_texture(p)
+			)
+			add_child(_texture_brush_file_dialog)
+		_texture_brush_file_dialog.current_dir = "user://"
+		_texture_brush_file_dialog.popup_centered_ratio(0.7)
+	)
+	tex_row.add_child(btn)
+
+	_content.add_child(UiKit.label("ЛКМ — рисовать, Shift+ЛКМ — стирать", 11, GamePalette.TEXT_MUTED, true))

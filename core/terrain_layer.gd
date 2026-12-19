@@ -19,3 +19,4 @@ func _draw() -> void:
 	if _room != null:
 		RoomRenderer.draw_terrain(self, _room)
 		RoomRenderer.draw_terrain_polygons(self, _room)
+		RoomRenderer.draw_texture_stamps(self, _room)
