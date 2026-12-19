@@ -361,7 +361,9 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 				var uvs: PackedVector2Array = PackedVector2Array()
 				for p in pts:
 					uvs.append(Vector2(p.x / maxf(tex_size.x * fill_scale, 1.0), p.y / maxf(tex_size.y * fill_scale, 1.0)))
+				canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 				canvas.draw_colored_polygon(pts, tint, uvs, fill_tex)
+				canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 			else:
 				canvas.draw_colored_polygon(pts, fill_color)
 			# Кромка: рёбра, где внешняя нормаль.y < threshold.
