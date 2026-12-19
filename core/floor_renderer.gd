@@ -172,16 +172,27 @@ static func _draw_piece(canvas: CanvasItem, floor: FloorLayer, piece: Dictionary
 	var outline: Color = colors.outline
 	var piece_angle_rad: float = deg_to_rad(float(piece.get("angle", 0.0)))
 	# Соседи по сторонам плиты (в мировых координатах), чтобы края сливались с общим полом.
-	var eps: float = 4.0
-	var solid_left: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(-w * 0.5 - eps, 0.0).rotated(piece_angle_rad))
-	var solid_right: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(w * 0.5 + eps, 0.0).rotated(piece_angle_rad))
-	var solid_top: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - eps).rotated(piece_angle_rad))
-	var solid_bottom: bool = floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, h * 0.5 + eps).rotated(piece_angle_rad))
+	var eps: float = 6.0
+	var steps: int = 7
+	var solid_left: bool = false
+	var solid_right: bool = false
+	var solid_top: bool = false
+	var solid_bottom: bool = false
+	for i in range(steps):
+		var t: float = (float(i) / float(steps - 1)) * 2.0 - 1.0 if steps > 1 else 0.0
+		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(-w * 0.5 - eps, 0.0).rotated(piece_angle_rad) + Vector2(0.0, 1.0).rotated(piece_angle_rad) * t * (h * 0.5)):
+			solid_left = true
+		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(w * 0.5 + eps, 0.0).rotated(piece_angle_rad) + Vector2(0.0, 1.0).rotated(piece_angle_rad) * t * (h * 0.5)):
+			solid_right = true
+		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, -h * 0.5 - eps).rotated(piece_angle_rad) + Vector2(1.0, 0.0).rotated(piece_angle_rad) * t * (w * 0.5)):
+			solid_top = true
+		if floor.is_floor_present_at(Vector2(cx, cy) + Vector2(0.0, h * 0.5 + eps).rotated(piece_angle_rad) + Vector2(1.0, 0.0).rotated(piece_angle_rad) * t * (w * 0.5)):
+			solid_bottom = true
 	canvas.draw_set_transform(Vector2(cx, cy), piece_angle_rad, Vector2.ONE)
 	# Тень под плитой.
 	canvas.draw_rect(Rect2(rect.position + Vector2(1.5, 2.5), rect.size), Color(0.0, 0.0, 0.0, 0.22))
 	if floor_tex != null:
-		canvas.draw_texture_rect(floor_tex, rect, false)
+		canvas.draw_texture_rect(floor_tex, rect, true)
 	else:
 		canvas.draw_rect(rect, fill)
 	# Верхняя кромка — только если сверху нет пола.

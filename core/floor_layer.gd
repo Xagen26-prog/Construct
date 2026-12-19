@@ -310,11 +310,41 @@ func point_in_any_piece(point: Vector2) -> bool:
 	return false
 
 
+func cell_intersects_piece(cell: Vector2i, piece: Dictionary) -> bool:
+	## Плита пересекается с клеткой (по углам и центру).
+	var s: float = float(tile_size)
+	var origin: Vector2 = Vector2(float(cell.x) * s, float(cell.y) * s)
+	# Центр клетки внутри плиты.
+	if point_in_piece(piece, (origin + Vector2(s * 0.5, s * 0.5)) / s):
+		return true
+	# Углы клетки внутри плиты.
+	var cell_corners: Array = [origin, origin + Vector2(s, 0.0), origin + Vector2(0.0, s), origin + Vector2(s, s)]
+	for cc in cell_corners:
+		if point_in_piece(piece, cc / s):
+			return true
+	# Углы плиты внутри клетки.
+	var w: float = float(piece.get("w", 1.0)) * s
+	var h: float = float(piece.get("h", 1.0)) * s
+	var cx: float = (float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5) * s
+	var cy: float = (float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5) * s
+	var angle: float = deg_to_rad(float(piece.get("angle", 0.0)))
+	var half_corners: Array = [Vector2(-w * 0.5, -h * 0.5), Vector2(w * 0.5, -h * 0.5), Vector2(w * 0.5, h * 0.5), Vector2(-w * 0.5, h * 0.5)]
+	for hc in half_corners:
+		var wc: Vector2 = Vector2(cx, cy) + (hc as Vector2).rotated(angle)
+		var pc: Vector2 = wc / s
+		if pc.x >= float(cell.x) and pc.x < float(cell.x) + 1.0 and pc.y >= float(cell.y) and pc.y < float(cell.y) + 1.0:
+			return true
+	return false
+
+
 func is_floor_present_cell(cell: Vector2i) -> bool:
-	## Клетка содержит пол: твёрдая клетка ИЛИ покрыта плитой.
+	## Клетка содержит пол: твёрдая клетка ИЛИ пересекается с плитой.
 	if in_grid(cell) and is_solid(cell):
 		return true
-	return point_in_any_piece(Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5))
+	for raw_piece in pieces:
+		if raw_piece is Dictionary and cell_intersects_piece(cell, raw_piece):
+			return true
+	return false
 
 
 func is_floor_present_at(world_pos: Vector2) -> bool:
