@@ -739,6 +739,40 @@ func floor_carve_radius_value() -> float:
 	return floor_carve_radius
 
 
+func carve_floor_polyline(points: Array) -> bool:
+	## Режет пол по ломаной линии из точек (мировые пиксели).
+	if room == null or room.floor_layer == null or points.size() < 2:
+		return false
+	var floor: FloorLayer = room.floor_layer
+	var tile: float = float(floor.tile_size)
+	var changed: bool = false
+	for i in range(points.size() - 1):
+		var a: Vector2 = points[i]
+		var b: Vector2 = points[i + 1]
+		var dist: float = a.distance_to(b)
+		var steps: int = maxi(1, int(dist / (tile * 0.25)))
+		for s in range(steps + 1):
+			var t: float = float(s) / float(steps)
+			var pt: Vector2 = a.lerp(b, t)
+			var cell: Vector2i = floor.pixel_to_cell(pt)
+			if not floor.in_grid(cell):
+				continue
+			if floor_carve_make_edge:
+				floor.edgeless_holes.erase(cell)
+			else:
+				floor.edgeless_holes[cell] = true
+			if floor.set_solid(cell, false):
+				changed = true
+			if floor.remove_one_way_cell(cell):
+				changed = true
+	if changed:
+		if _floor_stroke_active:
+			_floor_stroke_dirty = true
+		else:
+			data_changed.emit()
+	return changed
+
+
 func carve_floor_at(world_pos: Vector2) -> bool:
 	## Свободная кисть: стирает пол в клетках, попадающих в радиус вокруг точки.
 	if room == null or room.floor_layer == null:

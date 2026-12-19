@@ -1175,6 +1175,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if ctrl:
 		return
+	if controller != null and controller.tool == "floor_carve" and canvas != null and canvas.is_carve_active():
+		if key == KEY_ENTER or key == KEY_KP_ENTER:
+			canvas.finish_carve_line()
+			get_viewport().set_input_as_handled()
+			return
+		if key == KEY_BACKSPACE:
+			canvas.undo_carve_point()
+			get_viewport().set_input_as_handled()
+			return
+		if key == KEY_ESCAPE:
+			canvas.cancel_carve_line()
+			get_viewport().set_input_as_handled()
+			return
 	match key:
 		KEY_DELETE, KEY_BACKSPACE:
 			if controller.delete_selected():

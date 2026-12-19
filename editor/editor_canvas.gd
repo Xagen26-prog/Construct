@@ -50,6 +50,10 @@ var _last_floor_cell: Vector2i = INVALID_CELL
 var _hover_world: Vector2 = Vector2.ZERO
 var _drag_piece_index: int = -1
 var _last_piece_center: Vector2 = Vector2.ZERO
+## Точки ломаной для обрезки пола по линии (мировые пиксели).
+var _carve_points: Array = []
+var _carve_active: bool = false
+var _carve_last_click_msec: int = 0
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -269,6 +273,41 @@ func draw_layer(layer: Control, kind: int) -> void:
 	layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func is_carve_active() -> bool:
+	return _carve_active
+
+
+func finish_carve_line() -> void:
+	if not _carve_active:
+		return
+	if _carve_points.size() >= 2 and controller != null:
+		controller.carve_floor_polyline(_carve_points)
+	controller.end_floor_stroke()
+	_carve_points.clear()
+	_carve_active = false
+	_queue_redraw_all()
+
+
+func cancel_carve_line() -> void:
+	if not _carve_active:
+		return
+	if controller != null:
+		controller.cancel_floor_stroke()
+	_carve_points.clear()
+	_carve_active = false
+	_queue_redraw_all()
+
+
+func undo_carve_point() -> void:
+	if not _carve_active:
+		return
+	if _carve_points.size() > 1:
+		_carve_points.pop_back()
+	else:
+		cancel_carve_line()
+	_queue_redraw_all()
+
+
 func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 	var px: float = 1.0 / maxf(zoom, 0.05)
 	# Выделенная деталь.
@@ -288,6 +327,17 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 	_draw_fx_accents(canvas, room, px)
 
 	if tool == "hand":
+		return
+
+	if tool == "floor_carve" and _carve_active:
+		if _carve_points.size() >= 1:
+			var line_color: Color = Color(1.0, 0.32, 0.32, 0.9)
+			for i in range(_carve_points.size() - 1):
+				canvas.draw_line(_carve_points[i], _carve_points[i + 1], line_color, 2.5 * px)
+			for pt in _carve_points:
+				canvas.draw_circle(pt, 5.0 * px, Color(1.0, 0.45, 0.45, 1.0))
+			if _hover_world != Vector2.ZERO:
+				canvas.draw_line(_carve_points.back(), _hover_world, Color(1.0, 0.45, 0.45, 0.6), 1.5 * px)
 		return
 
 	if controller.is_floor_tool():
@@ -612,14 +662,23 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 		var tile_size: float = float(controller.room.floor_layer.tile_size)
 		var point_cells: Vector2 = screen_to_world(local_pos) / tile_size
 		if controller.tool == "floor_carve":
-			if not controller.begin_floor_stroke("floor_carve"):
-				_pointer_down = false
-				return
-			_pointer_down = true
-			_drag_kind = "floor_carve_freehand"
-			_last_floor_cell = floor_cell
-			var tile_size_c: float = float(controller.room.floor_layer.tile_size)
-			controller.carve_floor_at(screen_to_world(local_pos))
+			if not _carve_active:
+				if not controller.begin_floor_stroke("floor_carve"):
+					_pointer_down = false
+					return
+				_carve_active = true
+				_carve_points = [screen_to_world(local_pos)]
+			else:
+				var now: int = Time.get_ticks_msec()
+				var last_pt: Vector2 = _carve_points.back() if not _carve_points.is_empty() else screen_to_world(local_pos)
+				var cur: Vector2 = screen_to_world(local_pos)
+				if now - _carve_last_click_msec < 350 and last_pt.distance_to(cur) < 12.0:
+					finish_carve_line()
+					_pointer_down = false
+					return
+				_carve_points.append(cur)
+			_carve_last_click_msec = now
+			_pointer_down = false
 			_queue_redraw_all()
 			return
 		if controller.tool == "floor_piece":
@@ -820,6 +879,8 @@ func _on_selection_changed() -> void:
 
 
 func _on_tool_changed(_tool_id: String) -> void:
+	if _carve_active:
+		cancel_carve_line()
 	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint" or _drag_kind == "floor_carve_freehand":
 		controller.end_floor_stroke()
 	_drag_kind = ""
