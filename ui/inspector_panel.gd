@@ -386,7 +386,7 @@ func _build_floor_section() -> bool:
 func _build_floor_piece_controls(floor: FloorLayer) -> void:
 	## Плита пола: размер (доля клетки), угол поворота, выбор и удаление.
 	_content.add_child(UiKit.label("Плита пола: размер и поворот", 13, GamePalette.TEXT_MUTED, true))
-	var piece_hint: Label = UiKit.label("Клик по пустому месту ставит плиту, клик по плите выбирает её, перетаскивание двигает. Пол берётся из «Пол для рисования кистью».", 12, GamePalette.TEXT_MUTED, true)
+	var piece_hint: Label = UiKit.label("Клик по пустому месту ставит плиту, клик по плите выбирает её, перетаскивание двигает. Зажмите Shift и ведите мышью — плиты ставятся непрерывно под выбранным углом. Пол берётся из «Пол для рисования кистью».", 12, GamePalette.TEXT_MUTED, true)
 	piece_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(piece_hint)
 	var current_size: Vector2 = controller.active_floor_piece_size()

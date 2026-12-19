@@ -738,19 +738,23 @@ func select_floor_piece(index: int) -> bool:
 	return true
 
 
-func place_floor_piece(center: Vector2) -> int:
+func place_floor_piece(center: Vector2, select_piece: bool = true) -> int:
 	## Ставит плиту в текущем штрихе (без отдельной команды — её создаст end_floor_stroke).
+	## select_piece=false — для непрерывного ведения (Shift): плиту не выбираем,
+	## чтобы не прыгать инспектором.
 	if room == null or room.floor_layer == null:
 		return -1
 	var floor: FloorLayer = room.floor_layer
 	var index: int = floor.add_piece(center, floor_piece_size, floor_piece_angle, floor_paint_id)
 	if index < 0:
 		return -1
-	selected_piece = index
+	if select_piece:
+		selected_piece = index
 	if _floor_stroke_active:
 		_floor_stroke_dirty = true
 	data_changed.emit()
-	selection_changed.emit()
+	if select_piece:
+		selection_changed.emit()
 	return index
 
 

@@ -49,6 +49,7 @@ var _hover_floor_cell: Vector2i = INVALID_CELL
 var _last_floor_cell: Vector2i = INVALID_CELL
 var _hover_world: Vector2 = Vector2.ZERO
 var _drag_piece_index: int = -1
+var _last_piece_center: Vector2 = Vector2.ZERO
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -615,6 +616,17 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			if not controller.begin_floor_stroke("floor_piece"):
 				_pointer_down = false
 				return
+			var shift_held: bool = Input.is_key_pressed(KEY_SHIFT)
+			if shift_held:
+				# Непрерывное ведение: ставим плиты вдоль движения мыши.
+				_drag_piece_index = -1
+				_last_piece_center = point_cells
+				controller.place_floor_piece(point_cells, false)
+				_pointer_down = true
+				_drag_kind = "floor_piece_paint"
+				_last_floor_cell = floor_cell
+				_queue_redraw_all()
+				return
 			var hit: int = controller.room.floor_layer.piece_at(point_cells)
 			if hit >= 0:
 				controller.select_floor_piece(hit)
@@ -692,6 +704,17 @@ func _pointer_drag(local_pos: Vector2) -> void:
 			controller.stroke_floor_line(_last_floor_cell, floor_cell, controller.tool)
 			_last_floor_cell = floor_cell
 		return
+	if _drag_kind == "floor_piece_paint":
+		if controller.room.floor_layer != null:
+			var tile_size_p: float = float(controller.room.floor_layer.tile_size)
+			var center: Vector2 = screen_to_world(local_pos) / tile_size_p
+			var size: Vector2 = controller.active_floor_piece_size()
+			var step: float = maxf(0.25, minf(size.x, size.y) * 0.7)
+			if center.distance_to(_last_piece_center) >= step:
+				controller.place_floor_piece(center, false)
+				_last_piece_center = center
+				_queue_redraw_all()
+		return
 	if _drag_kind == "floor_piece":
 		if controller.room.floor_layer != null and _drag_piece_index >= 0:
 			var tile_size: float = float(controller.room.floor_layer.tile_size)
@@ -734,7 +757,7 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
-	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase":
+	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint":
 		_drag_kind = ""
 		_last_floor_cell = INVALID_CELL
 		_drag_piece_index = -1
@@ -774,7 +797,7 @@ func _on_selection_changed() -> void:
 
 
 func _on_tool_changed(_tool_id: String) -> void:
-	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase":
+	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint":
 		controller.end_floor_stroke()
 	_drag_kind = ""
 	_drag_start_cell = INVALID_CELL
