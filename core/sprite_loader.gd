@@ -8,6 +8,8 @@ static var _cache: Dictionary = {}
 static var _failed: Dictionary = {}
 static var _fallback_checked: bool = false
 static var _fallback: Texture2D = null
+static var _checker: Texture2D = null
+static var _checker_checked: bool = false
 
 const DEFAULT_ENEMY_SPRITE: String = "res://registry/icons/walker.svg"
 
@@ -61,6 +63,9 @@ static func _load_internal(path: String) -> Texture2D:
 				error = image.load_webp_from_buffer(bytes)
 	if error != OK or image.is_empty():
 		return null
+	# Normalize to RGBA8 and disable mipmaps for stable repeat under GL Compatibility.
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image.convert(Image.FORMAT_RGBA8)
 	var texture: ImageTexture = ImageTexture.create_from_image(image)
 	return texture
 
@@ -80,8 +85,24 @@ static func resolve_or_fallback(path: String) -> Texture2D:
 	return fallback_enemy_sprite()
 
 
+static func fallback_checker() -> Texture2D:
+	## Шахматная текстура-заглушка с повтором, для битых/удалённых файлов.
+	if _checker_checked:
+		return _checker
+	_checker_checked = true
+	var image: Image = Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	for y in 8:
+		for x in 8:
+			var c: Color = Color(0.7, 0.7, 0.7, 1.0) if ((x + y) % 2 == 0) else Color(0.3, 0.3, 0.3, 1.0)
+			image.set_pixel(x, y, c)
+	_checker = ImageTexture.create_from_image(image)
+	return _checker
+
+
 static func clear_cache() -> void:
 	_cache.clear()
 	_failed.clear()
 	_fallback_checked = false
 	_fallback = null
+	_checker_checked = false
+	_checker = null

@@ -1,5 +1,7 @@
 class_name RoomRenderer
 extends RefCounted
+
+const DEBUG_POLYGON_FILL: bool = false
 ## Статическая отрисовка комнаты: фон, сетка редактора, платформы и
 ## односторонние платформы. Вызывается из _draw() по queue_redraw(),
 ## поэтому в кадре ничего не перерисовывается без изменения данных.
@@ -103,6 +105,29 @@ static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> 
 	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0.65, 0.78, 0.96, 0.35), false, maxf(2.0 / maxf(zoom, 0.05), 1.0))
 
 
+static func apply_polygon_fill(poly: Polygon2D, tex: Texture2D, world_scale: float, use_world_uv: bool, tint: Color) -> void:
+	if poly == null:
+		return
+	poly.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	if tex == null:
+		poly.texture = null
+		poly.uv = PackedVector2Array()
+		return
+	poly.texture = tex
+	poly.modulate = tint
+	var pts: PackedVector2Array = poly.polygon
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for i in pts.size():
+		var p: Vector2 = pts[i]
+		if use_world_uv:
+			uvs.append((poly.global_position + p) / maxf(1.0, world_scale))
+		else:
+			uvs.append(p / maxf(1.0, world_scale))
+	poly.uv = uvs
+	if DEBUG_POLYGON_FILL:
+		print("apply_polygon_fill: polygon=%d uv=%d tex=%s repeat=%s" % [poly.polygon.size(), poly.uv.size(), str(tex != null), str(poly.texture_repeat)])
+
+
 static func _terrain_texture(path: String) -> Texture2D:
 	var clean: String = path.strip_edges()
 	if clean == "":
@@ -110,6 +135,8 @@ static func _terrain_texture(path: String) -> Texture2D:
 	if _terrain_texture_cache.has(clean):
 		return _terrain_texture_cache[clean]
 	var tex: Texture2D = SpriteLoader.load_texture(clean)
+	if tex == null:
+		tex = SpriteLoader.fallback_checker()
 	_terrain_texture_cache[clean] = tex
 	return tex
 

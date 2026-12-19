@@ -731,6 +731,8 @@ func _terrain_texture(path: String) -> Texture2D:
 	if _terrain_texture_cache.has(clean):
 		return _terrain_texture_cache[clean]
 	var tex: Texture2D = SpriteLoader.load_texture(clean)
+	if tex == null:
+		tex = SpriteLoader.fallback_checker()
 	_terrain_texture_cache[clean] = tex
 	return tex
 
