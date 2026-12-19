@@ -27,6 +27,8 @@ signal enemy_presets_changed
 
 const TOOLS: Array = ["brush", "eraser", "rect", "picker", "select", "hand", "shape"]
 const HISTORY_LIMIT: int = 100
+## Шаг точек свободного штриха формы (пиксели комнаты).
+const SHAPE_STROKE_STEP: float = 8.0
 const OBJECT_LAYER: String = "objects"
 
 var room: RoomData
@@ -460,7 +462,7 @@ func set_room_size(new_width: int, new_height: int) -> bool:
 # ---------------------------------------------------------------------------
 
 func add_shape_point(pos: Vector2, close_radius: float = 14.0) -> bool:
-	## Добавляет точку формы. Клик рядом с первой точкой (при 3+ точках) замыкает форму.
+	## Добавляет точку формы (режим кликов). Клик рядом с первой точкой (при 3+ точках) замыкает форму.
 	if room == null or tool != "shape":
 		return false
 	var point: Vector2 = _clamp_to_room(pos)
@@ -473,6 +475,51 @@ func add_shape_point(pos: Vector2, close_radius: float = 14.0) -> bool:
 	shape_draft.append(point)
 	shape_draft_changed.emit()
 	return true
+
+
+func begin_shape_drag(pos: Vector2, close_radius: float = 14.0) -> bool:
+	## Нажатие в инструменте «Форма»: добавляет точку и начинает штрих.
+	## Возвращает false, если форма замкнута этим нажатием или черновик не начат.
+	if room == null or tool != "shape":
+		return false
+	var point: Vector2 = _clamp_to_room(pos)
+	shape_cursor = point
+	shape_cursor_active = true
+	if shape_draft.size() >= 3 and point.distance_to(shape_draft[0]) <= close_radius:
+		finish_shape()
+		return false
+	if shape_draft.is_empty() or point.distance_to(shape_draft[shape_draft.size() - 1]) >= 2.0:
+		shape_draft.append(point)
+		shape_draft_changed.emit()
+	return true
+
+
+func add_shape_stroke_point(pos: Vector2) -> bool:
+	## Свободное ведение мыши: точки идут с шагом, форма потом сглаживается.
+	if room == null or tool != "shape":
+		return false
+	var point: Vector2 = _clamp_to_room(pos)
+	shape_cursor = point
+	shape_cursor_active = true
+	if shape_draft.is_empty():
+		shape_draft.append(point)
+		shape_draft_changed.emit()
+		return true
+	if point.distance_to(shape_draft[shape_draft.size() - 1]) < SHAPE_STROKE_STEP:
+		return false
+	shape_draft.append(point)
+	shape_draft_changed.emit()
+	return true
+
+
+func finish_shape_stroke() -> bool:
+	## Отпускание после свободного ведения: сглаживает контур и замыкает форму.
+	if room == null:
+		return false
+	if shape_draft.size() < 3:
+		cancel_shape_draft()
+		return false
+	return finish_shape()
 
 
 func update_shape_cursor(pos: Vector2) -> void:
@@ -511,7 +558,7 @@ func finish_shape() -> bool:
 	if shape_draft.size() < 3:
 		status_message.emit("Форма края: нужно минимум 3 точки.")
 		return false
-	var poly: PackedVector2Array = PackedVector2Array(shape_draft)
+	var poly: PackedVector2Array = RoomData.smooth_edge_shape(shape_draft, 2)
 	if not RoomData.is_valid_edge_shape(poly):
 		status_message.emit("Форма края: линия пересекается или площадь слишком мала.")
 		return false

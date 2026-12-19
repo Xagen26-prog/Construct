@@ -46,6 +46,7 @@ var _drag_kind: String = ""
 var _drag_start_cell: Vector2i = INVALID_CELL
 var _drag_end_cell: Vector2i = INVALID_CELL
 var _last_paint_cell: Vector2i = INVALID_CELL
+var _shape_press_count: int = 0
 
 var _touches: Dictionary = {}
 var _pinching: bool = false
@@ -227,11 +228,12 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func draw_layer(layer: Control, kind: int) -> void:
-	layer.draw_rect(Rect2(Vector2.ZERO, size), Color("#070d18"))
 	if controller == null or controller.room == null:
 		return
 	var room: RoomData = controller.room
 	if kind == 0:
+		# Фон рисует только нижний слой; верхние слои прозрачные.
+		layer.draw_rect(Rect2(Vector2.ZERO, size), Color("#070d18"))
 		var view_transform: Transform2D = Transform2D(0.0, Vector2(zoom, zoom), 0.0, pan)
 		BackgroundController.apply_shader(layer, BackgroundController.config_for_room(room), RoomRenderer.world_size(room))
 		layer.draw_set_transform(pan, 0.0, Vector2(zoom, zoom))
@@ -491,6 +493,10 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
 		_touches[event.index] = event.position
 		if _touches.size() == 2:
+			if _drag_kind == "shape":
+				_drag_kind = ""
+				_pointer_down = false
+				controller.cancel_shape_draft()
 			_begin_pinch()
 	else:
 		_touches.erase(event.index)
@@ -581,9 +587,14 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 			_drag_kind = ""
 		return
 	if controller.tool == "shape":
-		_pointer_down = false
-		_drag_kind = ""
-		controller.add_shape_point(screen_to_world(local_pos), SHAPE_CLOSE_RADIUS / maxf(zoom, 0.1))
+		var started: bool = controller.begin_shape_drag(screen_to_world(local_pos), SHAPE_CLOSE_RADIUS / maxf(zoom, 0.1))
+		if started:
+			_pointer_down = true
+			_drag_kind = "shape"
+			_shape_press_count = controller.shape_draft.size()
+		else:
+			_pointer_down = false
+			_drag_kind = ""
 		_queue_redraw_all()
 		return
 	var cell: Vector2i = local_to_cell(local_pos)
@@ -623,6 +634,9 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 func _pointer_drag(local_pos: Vector2) -> void:
 	if not _pointer_down or _panning:
 		return
+	if _drag_kind == "shape":
+		controller.add_shape_stroke_point(screen_to_world(local_pos))
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	if not controller.room.in_bounds(cell):
 		return
@@ -653,6 +667,13 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	if not _pointer_down:
 		return
 	_pointer_down = false
+	if _drag_kind == "shape":
+		_drag_kind = ""
+		if controller.shape_draft.size() >= _shape_press_count + 3:
+			controller.finish_shape_stroke()
+		_set_hover_from_local(local_pos)
+		_queue_redraw_all()
+		return
 	var cell: Vector2i = local_to_cell(local_pos)
 	var inside: bool = controller.room.in_bounds(cell)
 	if _drag_kind == "rect" and _drag_start_cell.x >= 0:

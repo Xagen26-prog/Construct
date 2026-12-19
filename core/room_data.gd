@@ -521,6 +521,30 @@ static func is_valid_edge_shape(poly: PackedVector2Array) -> bool:
 	return not Geometry2D.triangulate_polygon(poly).is_empty()
 
 
+static func smooth_edge_shape(points: PackedVector2Array, passes: int = 2) -> PackedVector2Array:
+	## Замкнутое сглаживание Chaikin: убирает углы и «пилу» у свободного контура.
+	## Сначала убираем слишком близкие точки (включая повтор первой в конце).
+	var result: PackedVector2Array = PackedVector2Array()
+	for point in points:
+		if result.is_empty() or result[result.size() - 1].distance_to(point) >= 2.0:
+			result.append(point)
+	while result.size() >= 2 and result[0].distance_to(result[result.size() - 1]) < 2.0:
+		result.remove_at(result.size() - 1)
+	if result.size() < 3:
+		return result
+	var n: int = result.size()
+	for _pass in range(clampi(passes, 0, 3)):
+		var next: PackedVector2Array = PackedVector2Array()
+		var count: int = result.size()
+		for i in range(count):
+			var a: Vector2 = result[i]
+			var b: Vector2 = result[(i + 1) % count]
+			next.append(a.lerp(b, 0.25))
+			next.append(a.lerp(b, 0.75))
+		result = next
+	return result
+
+
 static func shape_to_array(shape: PackedVector2Array) -> Array:
 	var out: Array = []
 	for point in shape:
