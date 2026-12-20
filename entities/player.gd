@@ -1082,7 +1082,13 @@ func _build_body_frames(config: Dictionary) -> void:
 		return
 	var sheet_path: String = str(config.get("body_sheet", ""))
 	var texture: Texture2D = SpriteLoader.load_texture(sheet_path)
-	if texture == null:
+	# Если общий лист отсутствует, но анимации задают свои листы, продолжаем.
+	var has_sheet_anim: bool = false
+	for a in config.get("animations", []):
+		if a is Dictionary and str((a as Dictionary).get("sheet", "")) != "":
+			has_sheet_anim = true
+			break
+	if texture == null and not has_sheet_anim:
 		body_sprite.sprite_frames = null
 		body_sprite.visible = false
 		return
@@ -1098,12 +1104,26 @@ func _build_body_frames(config: Dictionary) -> void:
 	if anims.is_empty():
 		# Одна анимация idle по умолчанию.
 		anims = [{"name": "idle", "first": 0, "count": 1, "fps": 8.0, "loop": true}]
-	var cols: int = maxi(1, int(texture.get_width()) / maxi(1, frame_size.x))
 	for anim in anims:
 		if not (anim is Dictionary):
 			continue
 		var d: Dictionary = anim
 		var name: String = str(d.get("name", "idle"))
+		# Лист для этой анимации: свой путь или общий body_sheet.
+		var anim_sheet_path: String = str(d.get("sheet", sheet_path))
+		if anim_sheet_path == "":
+			anim_sheet_path = sheet_path
+		var anim_texture: Texture2D = SpriteLoader.load_texture(anim_sheet_path)
+		if anim_texture == null:
+			continue
+		var anim_frame_size: Vector2i = frame_size
+		if d.has("frame_size"):
+			var afs: Variant = d.get("frame_size")
+			if afs is Vector2i:
+				anim_frame_size = afs
+			elif afs is Array and afs.size() >= 2:
+				anim_frame_size = Vector2i(int(afs[0]), int(afs[1]))
+		var anim_cols: int = maxi(1, int(anim_texture.get_width()) / maxi(1, anim_frame_size.x))
 		var first: int = int(d.get("first", 0))
 		var count: int = maxi(1, int(d.get("count", 1)))
 		var fps: float = float(d.get("fps", 8.0))
@@ -1113,12 +1133,16 @@ func _build_body_frames(config: Dictionary) -> void:
 		frames.set_animation_loop(name, loop)
 		for i in range(count):
 			var index: int = first + i
-			var x: int = (index % cols) * frame_size.x
-			var y: int = int(index / cols) * frame_size.y
+			var x: int = (index % anim_cols) * anim_frame_size.x
+			var y: int = int(index / anim_cols) * anim_frame_size.y
 			var atlas: AtlasTexture = AtlasTexture.new()
-			atlas.atlas = texture
-			atlas.region = Rect2(x, y, frame_size.x, frame_size.y)
+			atlas.atlas = anim_texture
+			atlas.region = Rect2(x, y, anim_frame_size.x, anim_frame_size.y)
 			frames.add_frame(name, atlas)
+	if frames.get_animation_names().is_empty():
+		body_sprite.sprite_frames = null
+		body_sprite.visible = false
+		return
 	# Ближайшие отсутствующие анимации заменяются.
 	for required in ["idle", "run", "jump", "fall", "dash", "hurt", "attack_melee", "attack_ranged", "death"]:
 		if not frames.has_animation(required):
