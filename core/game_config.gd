@@ -52,6 +52,13 @@ enum PhysicsLayer {
 	ROOM_AREA = 64,
 }
 
+# --- Игрок: размеры коллизии и спрайта ---
+## Единственный источник размеров героя. Коллизия (физика) и спрайт (вид)
+## независимы: PLAYER_SIZE задаёт тело, спрайт подгоняется отдельно.
+const PLAYER_SIZE: Vector2 = Vector2(28.0, 60.0)
+const PLAYER_SPRITE_FRAME_SIZE: Vector2i = Vector2i(96, 96)
+const PLAYER_VISIBLE_HEIGHT_PX: float = 72.0
+
 # --- Игрок: базовые параметры ---
 ## Эти числа использует и проверка достижимости, поэтому меняйте их только здесь.
 const PLAYER_MAX_HP: int = 5

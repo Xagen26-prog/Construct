@@ -45,6 +45,16 @@ var quick_slots: Dictionary = {}
 @export var jump_height: float = GameConfig.JUMP_HEIGHT_PX
 var facing: int = 1
 var is_dead: bool = false
+## Внешность героя: узлы создаются в _ready, если их нет в сцене.
+var visual: Node2D = null
+var body_sprite: AnimatedSprite2D = null
+var weapon_pivot: Node2D = null
+var weapon_sprite: Sprite2D = null
+var hero_collision_size: Vector2 = GameConfig.PLAYER_SIZE
+var hero_config: Dictionary = {}
+var hero_sprite_scale: float = 1.0
+var hero_sprite_offset: Vector2 = Vector2.ZERO
+var hero_smoothing_linear: bool = false
 
 var _input_enabled: bool = true
 var _coyote_left: float = 0.0
@@ -97,10 +107,11 @@ func _ready() -> void:
 		var body_shape: CollisionShape2D = CollisionShape2D.new()
 		body_shape.name = "BodyShape"
 		var rectangle: RectangleShape2D = RectangleShape2D.new()
-		rectangle.size = Vector2(26.0, 42.0)
+		rectangle.size = hero_collision_size
 		body_shape.shape = rectangle
 		add_child(body_shape)
 	add_to_group("player")
+	_ensure_visual_nodes()
 	# Хитбокс ближнего боя: включён только в фазе ACTIVE.
 	_weapon_hitbox = Area2D.new()
 	_weapon_hitbox.name = "WeaponHitbox"
@@ -287,6 +298,7 @@ func _refresh_active_weapon() -> void:
 	if next_data == _weapon_data:
 		return
 	_weapon_data = next_data
+	_update_weapon_sprite_texture()
 	if _weapon_data.is_empty() and _attack_phase != AttackPhase.IDLE:
 		_cancel_attack()
 	weapon_changed.emit(_weapon_data.duplicate(true))
@@ -532,6 +544,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, GameConfig.FRICTION * delta)
 		velocity.y = minf(velocity.y + GameConfig.GRAVITY * delta, GameConfig.MAX_FALL_SPEED)
 		move_and_slide()
+		_update_body_animation()
 		return
 
 	_tick_timers(delta)
@@ -671,6 +684,8 @@ func _physics_process(delta: float) -> void:
 			ctx.on_player_hazard("lava", position)
 		if in_acid:
 			ctx.on_player_hazard("acid", position)
+
+	_update_body_animation()
 
 	_check_fall()
 
@@ -817,7 +832,8 @@ func _set_hitbox_active(active: bool) -> void:
 func _prepare_melee_hitbox() -> void:
 	if _weapon_hitbox == null or _weapon_shape == null:
 		return
-	var reach: float = maxf(float(_weapon_data.get("reach", 48.0)), 8.0)
+	var range_scale: float = hero_sprite_scale if bool(hero_config.get("attack_range_scale", true)) else 1.0
+	var reach: float = maxf(float(_weapon_data.get("reach", 48.0)) * range_scale, 8.0)
 	var width: float = maxf(float(_weapon_data.get("hit_width", 32.0)), 8.0)
 	var shape: RectangleShape2D = _weapon_shape.shape as RectangleShape2D
 	if shape == null:
@@ -988,16 +1004,250 @@ func get_dash_cooldown_ratio() -> float:
 
 
 # ---------------------------------------------------------------------------
+# Внешность героя (спрайты и оружие)
+# ---------------------------------------------------------------------------
+
+func _ensure_visual_nodes() -> void:
+	if get_node_or_null("Visual") == null:
+		visual = Node2D.new()
+		visual.name = "Visual"
+		add_child(visual)
+	else:
+		visual = get_node("Visual") as Node2D
+	if visual.get_node_or_null("Body") == null:
+		body_sprite = AnimatedSprite2D.new()
+		body_sprite.name = "Body"
+		visual.add_child(body_sprite)
+	else:
+		body_sprite = visual.get_node("Body") as AnimatedSprite2D
+	if visual.get_node_or_null("WeaponPivot") == null:
+		weapon_pivot = Node2D.new()
+		weapon_pivot.name = "WeaponPivot"
+		visual.add_child(weapon_pivot)
+	else:
+		weapon_pivot = visual.get_node("WeaponPivot") as Node2D
+	if weapon_pivot.get_node_or_null("WeaponSprite") == null:
+		weapon_sprite = Sprite2D.new()
+		weapon_sprite.name = "WeaponSprite"
+		weapon_pivot.add_child(weapon_sprite)
+	else:
+		weapon_sprite = weapon_pivot.get_node("WeaponSprite") as Sprite2D
+	# Смещение спрайта подбирается, чтобы ноги стояли на полу.
+	if visual != null:
+		visual.position = hero_sprite_offset
+		visual.scale = Vector2(hero_sprite_scale, hero_sprite_scale)
+	if body_sprite != null:
+		body_sprite.visible = false
+	if weapon_sprite != null:
+		weapon_sprite.visible = false
+
+
+func apply_hero_config(config: Dictionary) -> void:
+	## Применяет настройки внешности героя.
+	hero_config = config.duplicate(true)
+	if config.has("collision_size"):
+		var size_val: Variant = config.get("collision_size")
+		if size_val is Vector2:
+			hero_collision_size = size_val
+		elif size_val is Array and size_val.size() >= 2:
+			hero_collision_size = Vector2(float(size_val[0]), float(size_val[1]))
+	if config.has("sprite_scale"):
+		hero_sprite_scale = clampf(float(config.get("sprite_scale", 1.0)), 0.5, 4.0)
+	if config.has("sprite_offset"):
+		var off: Variant = config.get("sprite_offset")
+		if off is Vector2:
+			hero_sprite_offset = off
+		elif off is Array and off.size() >= 2:
+			hero_sprite_offset = Vector2(float(off[0]), float(off[1]))
+	if config.has("smoothing_linear"):
+		hero_smoothing_linear = bool(config.get("smoothing_linear", false))
+	# Обновляем коллизию.
+	var body_shape: CollisionShape2D = get_node_or_null("BodyShape") as CollisionShape2D
+	if body_shape != null and body_shape.shape is RectangleShape2D:
+		(body_shape.shape as RectangleShape2D).size = hero_collision_size
+	_ensure_visual_nodes()
+	_push_out_of_walls()
+	if visual != null:
+		visual.position = hero_sprite_offset
+		visual.scale = Vector2(hero_sprite_scale, hero_sprite_scale)
+	# Текстура тела.
+	_build_body_frames(config)
+	# Текстуры оружия.
+	_apply_weapon_textures(config)
+	queue_redraw()
+
+
+func _build_body_frames(config: Dictionary) -> void:
+	if body_sprite == null:
+		return
+	var sheet_path: String = str(config.get("body_sheet", ""))
+	var texture: Texture2D = SpriteLoader.load_texture(sheet_path)
+	if texture == null:
+		body_sprite.sprite_frames = null
+		body_sprite.visible = false
+		return
+	var frame_size: Vector2i = GameConfig.PLAYER_SPRITE_FRAME_SIZE
+	if config.has("frame_size"):
+		var fs: Variant = config.get("frame_size")
+		if fs is Vector2i:
+			frame_size = fs
+		elif fs is Array and fs.size() >= 2:
+			frame_size = Vector2i(int(fs[0]), int(fs[1]))
+	var frames: SpriteFrames = SpriteFrames.new()
+	var anims: Array = config.get("animations", [])
+	if anims.is_empty():
+		# Одна анимация idle по умолчанию.
+		anims = [{"name": "idle", "first": 0, "count": 1, "fps": 8.0, "loop": true}]
+	var cols: int = maxi(1, int(texture.get_width()) / maxi(1, frame_size.x))
+	for anim in anims:
+		if not (anim is Dictionary):
+			continue
+		var d: Dictionary = anim
+		var name: String = str(d.get("name", "idle"))
+		var first: int = int(d.get("first", 0))
+		var count: int = maxi(1, int(d.get("count", 1)))
+		var fps: float = float(d.get("fps", 8.0))
+		var loop: bool = bool(d.get("loop", true))
+		frames.add_animation(name)
+		frames.set_animation_speed(name, fps)
+		frames.set_animation_loop(name, loop)
+		for i in range(count):
+			var index: int = first + i
+			var x: int = (index % cols) * frame_size.x
+			var y: int = int(index / cols) * frame_size.y
+			var atlas: AtlasTexture = AtlasTexture.new()
+			atlas.atlas = texture
+			atlas.region = Rect2(x, y, frame_size.x, frame_size.y)
+			frames.add_frame(name, atlas)
+	# Ближайшие отсутствующие анимации заменяются.
+	for required in ["idle", "run", "jump", "fall", "dash", "hurt", "attack_melee", "attack_ranged", "death"]:
+		if not frames.has_animation(required):
+			var fallback_name: String = "idle" if frames.has_animation("idle") else (frames.get_animation_names()[0] if frames.get_animation_names().size() > 0 else "")
+			if fallback_name != "" and fallback_name != required:
+				frames.add_animation(required)
+				frames.set_animation_speed(required, frames.get_animation_speed(fallback_name))
+				frames.set_animation_loop(required, frames.get_animation_loop(fallback_name))
+				for f in frames.get_frame_count(fallback_name):
+					frames.add_frame(required, frames.get_frame_texture(fallback_name, f))
+	body_sprite.sprite_frames = frames
+	body_sprite.visible = true
+	# Фильтр текстур.
+	if body_sprite.material == null:
+		pass
+	body_sprite.texture_filter = (CanvasItem.TEXTURE_FILTER_LINEAR if hero_smoothing_linear else CanvasItem.TEXTURE_FILTER_NEAREST)
+
+
+func _apply_weapon_textures(config: Dictionary) -> void:
+	if weapon_sprite == null:
+		return
+	var weapon_textures: Dictionary = config.get("weapon_textures", {})
+	# Сохраняем пути; видимость оружия определяется в _update (или при смене).
+	weapon_sprite.set_meta("textures", weapon_textures)
+	weapon_sprite.set_meta("grip", config.get("grip", Vector2.ZERO))
+	weapon_sprite.set_meta("muzzle", config.get("muzzle", Vector2.ZERO))
+	weapon_sprite.visible = has_weapon()
+
+
+# ---------------------------------------------------------------------------
 # Отрисовка (векторная, без ресурсов; перерисовка только при смене взгляда/рывка)
 # ---------------------------------------------------------------------------
 
+func _sync_visuals() -> void:
+	if body_sprite != null:
+		body_sprite.flip_h = facing < 0
+	if weapon_pivot != null:
+		weapon_pivot.scale.x = -1.0 if facing < 0 else 1.0
+	if visual != null:
+		visual.position = hero_sprite_offset
+		visual.scale = Vector2(hero_sprite_scale, hero_sprite_scale)
+	if weapon_sprite != null:
+		weapon_sprite.visible = has_weapon()
+
+
+func _process(_delta: float) -> void:
+	_sync_visuals()
+
+
+func _update_weapon_sprite_texture() -> void:
+	if weapon_sprite == null:
+		return
+	if _weapon_data.is_empty():
+		weapon_sprite.visible = false
+		weapon_sprite.texture = null
+		return
+	var textures: Dictionary = {}
+	if weapon_sprite.has_meta("textures"):
+		textures = weapon_sprite.get_meta("textures")
+	var type_id: String = str(_weapon_data.get("type", "sword"))
+	var path: String = str(textures.get(type_id, ""))
+	weapon_sprite.texture = SpriteLoader.load_texture(path)
+	weapon_sprite.visible = true
+
+
+func _push_out_of_walls() -> void:
+	if not is_inside_tree():
+		return
+	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+	if space == null:
+		return
+	var body_shape: CollisionShape2D = get_node_or_null("BodyShape") as CollisionShape2D
+	if body_shape == null or not (body_shape.shape is Shape2D):
+		return
+	for _i in range(120):
+		var params: PhysicsShapeQueryParameters2D = PhysicsShapeQueryParameters2D.new()
+		params.shape = body_shape.shape
+		params.transform = global_transform
+		params.collision_mask = collision_mask
+		var hits: Array = space.intersect_shape(params, 1)
+		if hits.is_empty():
+			break
+		global_position.y -= 1.0
+
+
+func _update_body_animation() -> void:
+	if body_sprite == null or body_sprite.sprite_frames == null:
+		return
+	var frames: SpriteFrames = body_sprite.sprite_frames
+	var desired: String = "idle"
+	if is_dead:
+		desired = "death"
+	elif _attack_phase != AttackPhase.IDLE:
+		if str(_weapon_data.get("type", "")) == "bow":
+			desired = "attack_ranged"
+		else:
+			desired = "attack_melee"
+	elif is_dashing():
+		desired = "dash" if frames.has_animation("dash") else "run"
+	elif not is_on_floor():
+		desired = "jump" if velocity.y < 0.0 else "fall"
+	elif absf(velocity.x) > 10.0:
+		desired = "run"
+	else:
+		desired = "idle"
+	if not frames.has_animation(desired):
+		if frames.has_animation("idle"):
+			desired = "idle"
+		elif frames.get_animation_names().size() > 0:
+			desired = str(frames.get_animation_names()[0])
+	if desired == "":
+		return
+	if body_sprite.animation != desired:
+		body_sprite.play(desired)
+	# Подгонка fps атаки под длительность фаз.
+	if desired.begins_with("attack_") and _attack_total > 0.0:
+		var count: int = frames.get_frame_count(desired)
+		if count > 0:
+			frames.set_animation_speed(desired, float(count) / _attack_total)
+
+
 func _draw() -> void:
 	# тень под ногами
-	draw_circle(Vector2(0, 21), 12.0, Color(0.0, 0.0, 0.0, 0.22))
-	var body_color: Color = Color("#2dd4bf")
-	var body_dark: Color = Color("#0f766e")
-	var skin: Color = Color("#f4c9a8")
-	var accent: Color = Color("#f59e0b")
+	draw_circle(Vector2(0.0, GameConfig.PLAYER_SIZE.y * 0.5), 12.0, Color(0.0, 0.0, 0.0, 0.22))
+	var colors: Dictionary = hero_config.get("fallback_colors", {})
+	var body_color: Color = Color(str(colors.get("body", "#2dd4bf")))
+	var body_dark: Color = Color(str(colors.get("body_dark", "#0f766e")))
+	var skin: Color = Color(str(colors.get("skin", "#f4c9a8")))
+	var accent: Color = Color(str(colors.get("accent", "#f59e0b")))
 	var dark: Color = Color("#0f172a")
 	# ноги
 	draw_rect(Rect2(-9, 8, 7, 13), dark)

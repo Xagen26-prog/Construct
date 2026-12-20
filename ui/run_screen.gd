@@ -129,6 +129,7 @@ func _ready() -> void:
 	_player.name = "Player"
 	_actors.add_child(_player)
 	_player.bind_context(self)
+	_player.apply_hero_config(HeroConfig.load_config())
 	_player.hp_changed.connect(_on_hp_changed)
 	_player.weapon_changed.connect(_on_weapon_changed)
 	_player.inventory_changed.connect(_on_player_inventory_changed)
@@ -497,7 +498,7 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 	_runtime.build(_room, self, not _single_mode)
 	_configure_player_from_room()
 	var entry_cell: Vector2i = _entry_cell(_room, entry_side)
-	var spawn_pos: Vector2 = GameConfig.cell_to_center(entry_cell)
+	var spawn_pos: Vector2 = Vector2(GameConfig.cell_to_center(entry_cell).x, float((entry_cell.y + 1) * GameConfig.CELL_SIZE) - GameConfig.PLAYER_SIZE.y * 0.5)
 	_respawn_pos = spawn_pos
 	_transition_lock = TRANSITION_COOLDOWN
 	if revive_player:
@@ -1056,7 +1057,7 @@ func get_player_environment(center: Vector2) -> Dictionary:
 	if _room == null:
 		return env
 	var cell_size: float = float(GameConfig.CELL_SIZE)
-	var half: Vector2 = Vector2(13.0, 21.0)
+	var half: Vector2 = GameConfig.PLAYER_SIZE * 0.5
 	var left: int = int(floor((center.x - half.x) / cell_size))
 	var right: int = int(floor((center.x + half.x - 0.001) / cell_size))
 	var top: int = int(floor((center.y - half.y) / cell_size))

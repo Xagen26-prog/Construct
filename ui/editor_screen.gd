@@ -285,6 +285,9 @@ func _build_topbar() -> void:
 	var run_settings_button: Button = UiKit.button("Забег", false, 48, 92)
 	run_settings_button.pressed.connect(_open_run_settings_dialog)
 	row1.add_child(run_settings_button)
+	var hero_button: Button = UiKit.button("Герой", false, 48, 84)
+	hero_button.pressed.connect(_open_hero_dialog)
+	row1.add_child(hero_button)
 
 	# ----- Строка 2: инструменты (крупные кнопки для мыши и касаний), тип комнаты, зум -----
 	var row2: HBoxContainer = _make_scroll_row(rows)
@@ -1094,6 +1097,139 @@ func _open_run_settings_dialog() -> void:
 		_close_modal(dialog_ref)
 	)
 	buttons.add_child(close_button)
+	_open_modal(overlay)
+
+
+func _open_hero_dialog() -> void:
+	if modal_layer.visible or _run_screen != null:
+		return
+	var overlay: Control = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(420.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	center.add_child(panel)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0.0, 420.0)
+	panel.add_child(scroll)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+	box.add_child(UiKit.label("Герой", 18, GamePalette.TEXT, true))
+	var draft: Dictionary = HeroConfig.load_config()
+	# Лист тела
+	box.add_child(UiKit.label("Лист тела (res:// или user://)", 13, GamePalette.TEXT_MUTED, true))
+	var sheet_edit: LineEdit = LineEdit.new()
+	sheet_edit.text = str(draft.get("body_sheet", ""))
+	UiKit.input_height(sheet_edit, 44)
+	UiKit.fill_width(sheet_edit)
+	box.add_child(sheet_edit)
+	# Размер кадра
+	box.add_child(UiKit.label("Размер кадра (px)", 13, GamePalette.TEXT_MUTED, true))
+	var frame_row: HBoxContainer = HBoxContainer.new()
+	box.add_child(frame_row)
+	var frame_x: LineEdit = LineEdit.new(); frame_x.text = str((draft.get("frame_size", [96, 96]) as Array)[0]); UiKit.input_height(frame_x, 44); frame_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; frame_row.add_child(frame_x)
+	var frame_y: LineEdit = LineEdit.new(); frame_y.text = str((draft.get("frame_size", [96, 96]) as Array)[1]); UiKit.input_height(frame_y, 44); frame_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; frame_row.add_child(frame_y)
+	# Размер коллизии
+	box.add_child(UiKit.label("Размер коллизии (px)", 13, GamePalette.TEXT_MUTED, true))
+	var col_row: HBoxContainer = HBoxContainer.new(); box.add_child(col_row)
+	var col_x: LineEdit = LineEdit.new(); col_x.text = str((draft.get("collision_size", [28, 60]) as Array)[0]); UiKit.input_height(col_x, 44); col_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; col_row.add_child(col_x)
+	var col_y: LineEdit = LineEdit.new(); col_y.text = str((draft.get("collision_size", [28, 60]) as Array)[1]); UiKit.input_height(col_y, 44); col_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; col_row.add_child(col_y)
+	# Масштаб спрайта
+	box.add_child(UiKit.label("Масштаб спрайта", 13, GamePalette.TEXT_MUTED, true))
+	var scale_slider: HSlider = HSlider.new()
+	scale_slider.min_value = 0.5; scale_slider.max_value = 4.0; scale_slider.step = 0.05; scale_slider.value = float(draft.get("sprite_scale", 1.0)); scale_slider.custom_minimum_size = Vector2(0.0, 40.0)
+	box.add_child(scale_slider)
+	# Смещение спрайта
+	box.add_child(UiKit.label("Смещение спрайта (px)", 13, GamePalette.TEXT_MUTED, true))
+	var off_row: HBoxContainer = HBoxContainer.new(); box.add_child(off_row)
+	var off_x: LineEdit = LineEdit.new(); off_x.text = str((draft.get("sprite_offset", [0, 0]) as Array)[0]); UiKit.input_height(off_x, 44); off_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; off_row.add_child(off_x)
+	var off_y: LineEdit = LineEdit.new(); off_y.text = str((draft.get("sprite_offset", [0, 0]) as Array)[1]); UiKit.input_height(off_y, 44); off_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; off_row.add_child(off_y)
+	# Сглаживание
+	var smooth_check: CheckButton = CheckButton.new(); smooth_check.text = "Сглаживание (linear)"; smooth_check.button_pressed = bool(draft.get("smoothing_linear", false)); smooth_check.custom_minimum_size = Vector2(0.0, 44.0); box.add_child(smooth_check)
+	var range_check: CheckButton = CheckButton.new(); range_check.text = "Масштабировать дальность атаки"; range_check.button_pressed = bool(draft.get("attack_range_scale", true)); range_check.custom_minimum_size = Vector2(0.0, 44.0); box.add_child(range_check)
+	# Цвета
+	box.add_child(UiKit.label("Цвета запасного героя", 13, GamePalette.TEXT_MUTED, true))
+	var colors: Dictionary = draft.get("fallback_colors", {})
+	var color_edits: Dictionary = {}
+	for key in ["body", "body_dark", "skin", "accent"]:
+		var row: HBoxContainer = HBoxContainer.new(); box.add_child(row)
+		row.add_child(UiKit.label(key, 13, GamePalette.TEXT))
+		var edit: LineEdit = LineEdit.new(); edit.text = str(colors.get(key, "")); UiKit.input_height(edit, 44); edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(edit)
+		color_edits[key] = edit
+	# Кнопка сброса цветов
+	var reset_colors: Button = UiKit.button("Сбросить к стандартным цветам", false, 44)
+	reset_colors.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_colors.pressed.connect(func() -> void:
+		for key in color_edits.keys():
+			var e: LineEdit = color_edits[key]
+			match str(key):
+				"body": e.text = "#2dd4bf"
+				"body_dark": e.text = "#0f766e"
+				"skin": e.text = "#f4c9a8"
+				"accent": e.text = "#f59e0b"
+	)
+	box.add_child(reset_colors)
+	# Сборка draft из полей
+	var gather: Callable = func() -> Dictionary:
+		var c: Dictionary = {}
+		c["body_sheet"] = sheet_edit.text.strip_edges()
+		c["frame_size"] = [int(frame_x.text), int(frame_y.text)]
+		c["collision_size"] = [float(col_x.text), float(col_y.text)]
+		c["sprite_scale"] = scale_slider.value
+		c["sprite_offset"] = [float(off_x.text), float(off_y.text)]
+		c["smoothing_linear"] = smooth_check.button_pressed
+		c["attack_range_scale"] = range_check.button_pressed
+		var cols: Dictionary = {}
+		for key in color_edits.keys():
+			cols[str(key)] = str((color_edits[key] as LineEdit).text)
+		c["fallback_colors"] = cols
+		return HeroConfig.validate(HeroConfig._merge(HeroConfig.defaults(), c)).get("config", c)
+	# Кнопки сохранения
+	var buttons: HBoxContainer = HBoxContainer.new(); box.add_child(buttons)
+	var save_user_btn: Button = UiKit.button("Сохранить", true, 44); save_user_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; buttons.add_child(save_user_btn)
+	var save_proj_btn: Button = UiKit.button("Сохранить как стандартного", false, 44); save_proj_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; buttons.add_child(save_proj_btn)
+	save_user_btn.pressed.connect(func() -> void:
+		var result: Dictionary = HeroConfig.save_user(gather.call())
+		_status_text = "Герой сохранён" if bool(result.get("ok", false)) else "Ошибка сохранения героя"
+		_refresh_info()
+	)
+	save_proj_btn.pressed.connect(func() -> void:
+		var result: Dictionary = HeroConfig.save_project(gather.call())
+		_status_text = "Герой сохранён как стандартный" if bool(result.get("ok", false)) else "Ошибка сохранения героя"
+		_refresh_info()
+	)
+	# Экспорт/импорт
+	var ex_row: HBoxContainer = HBoxContainer.new(); box.add_child(ex_row)
+	var export_btn: Button = UiKit.button("Экспорт", false, 44); export_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ex_row.add_child(export_btn)
+	var import_btn: Button = UiKit.button("Импорт", false, 44); import_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ex_row.add_child(import_btn)
+	export_btn.pressed.connect(func() -> void:
+		HeroConfig.export_to(gather.call(), "user://hero_export.json")
+		_status_text = "Герой экспортирован в user://hero_export.json"
+		_refresh_info()
+	)
+	import_btn.pressed.connect(func() -> void:
+		var imp: Dictionary = HeroConfig.import_from("user://hero_export.json")
+		if bool(imp.get("ok", false)):
+			_status_text = "Герой импортирован"
+		else:
+			_status_text = "Ошибка импорта героя"
+		_refresh_info()
+	)
+	box.add_child(UiKit.label("Для игры, которую вы будете собирать, храните картинки в проекте (res://) и сохраняйте героя как стандартного.", 12, GamePalette.TEXT_MUTED, true))
+	var close_btn: Button = UiKit.button("Закрыть", false, 44); close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL; box.add_child(close_btn)
+	close_btn.pressed.connect(func() -> void:
+		var dialog_ref: Control = overlay
+		_close_modal(dialog_ref)
+	)
 	_open_modal(overlay)
 
 
