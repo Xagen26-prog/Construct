@@ -66,37 +66,55 @@ func _build_static(room: RoomData) -> void:
 	add_child(body)
 
 	var cell_size: float = float(GameConfig.CELL_SIZE)
-	for y in range(room.height):
+	# Разреженный обход: только занятые клетки terrain, сгруппированные по строкам.
+	var rows: Dictionary = {}
+	var terrain_map: Dictionary = room.layers.get(GameConfig.LAYER_TERRAIN, {})
+	for cell in terrain_map.keys():
+		var c: Vector2i = cell
+		if not rows.has(c.y):
+			rows[c.y] = []
+		rows[c.y].append(c.x)
+	for y in rows.keys():
+		var xs: Array = rows[y]
+		xs.sort()
 		# Твёрдые плитки: серии подряд идущих клеток → один прямоугольник.
-		var x: int = 0
-		while x < room.width:
-			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+		var i: int = 0
+		while i < xs.size():
+			var x: int = int(xs[i])
+			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, int(y)))
 			if entry == null or not Registry.is_solid_tile(str(entry.id)):
-				x += 1
+				i += 1
 				continue
 			var start_x: int = x
-			while x < room.width:
-				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+			var end_i: int = i
+			while end_i + 1 < xs.size() and int(xs[end_i + 1]) == int(xs[end_i]) + 1:
+				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(int(xs[end_i + 1]), int(y)))
 				if next_entry == null or not Registry.is_solid_tile(str(next_entry.id)):
 					break
-				x += 1
-			_add_rect_shape(body, Vector2((float(start_x) + float(x - start_x) * 0.5) * cell_size, (float(y) + 0.5) * cell_size), Vector2(float(x - start_x) * cell_size, cell_size), false)
-		# Односторонние платформы: тонкая полоса в верхней части клеток.
-		x = 0
-		while x < room.width:
-			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+				end_i += 1
+			var end_x: int = int(xs[end_i])
+			_add_rect_shape(body, Vector2((float(start_x) + float(end_x - start_x) * 0.5 + 0.5) * cell_size, (float(y) + 0.5) * cell_size), Vector2(float(end_x - start_x + 1) * cell_size, cell_size), false)
+			i = end_i + 1
+		# Односторонние платформы.
+		i = 0
+		while i < xs.size():
+			var x: int = int(xs[i])
+			var entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, int(y)))
 			if entry == null or not Registry.is_one_way(str(entry.id)):
-				x += 1
+				i += 1
 				continue
 			var start_x: int = x
-			while x < room.width:
-				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(x, y))
+			var end_i: int = i
+			while end_i + 1 < xs.size() and int(xs[end_i + 1]) == int(xs[end_i]) + 1:
+				var next_entry: Variant = room.get_entry(GameConfig.LAYER_TERRAIN, Vector2i(int(xs[end_i + 1]), int(y)))
 				if next_entry == null or not Registry.is_one_way(str(next_entry.id)):
 					break
-				x += 1
-			var count: int = x - start_x
+				end_i += 1
+			var end_x: int = int(xs[end_i])
+			var count: int = end_x - start_x + 1
 			var center: Vector2 = Vector2((float(start_x) + float(count) * 0.5) * cell_size, float(y) * cell_size + ONE_WAY_TOP_OFFSET + ONE_WAY_THICKNESS * 0.5)
 			_add_rect_shape(body, center, Vector2(float(count) * cell_size, ONE_WAY_THICKNESS), true)
+			i = end_i + 1
 
 
 func _build_floor(room: RoomData) -> void:

@@ -1239,6 +1239,7 @@ func _open_room_size_dialog() -> void:
 	var dialog: RoomSizeDialog = RoomSizeDialog.new()
 	dialog.initial_width = controller.room.width
 	dialog.initial_height = controller.room.height
+	dialog.max_size = GameConfig.MAX_MAP_SIZE if controller.room.view_mode == "map" else GameConfig.MAX_ROOM_SIZE.x
 	dialog.resize_requested.connect(_on_resize_requested.bind(dialog))
 	dialog.closed.connect(_on_modal_closed.bind(dialog))
 	_open_modal(dialog)

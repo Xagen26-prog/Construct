@@ -13,6 +13,7 @@ const LAYER_TOP_ORDER: Array = ["objects", "terrain", "back"]
 var id: String = ""
 var name: String = "Комната"
 var room_type: String = "combat"
+var view_mode: String = "side"
 var background: String = ""
 ## Лёгкий конфиг фона: тема, база, параллакс, пропы (см. BackgroundController).
 ## Пустой словарь — «Без фона» или старая комната без конфига.
@@ -28,10 +29,11 @@ var floor_layer: FloorLayer = FloorLayer.new()
 ## Полигоны наклонного пола/рамп/холмов/скал: отдельный слой, не затрагивает floor_layer.
 var terrain_polygons: Array = []
 
-func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat") -> void:
+func _init(p_width: int = 0, p_height: int = 0, p_room_type: String = "combat", p_view_mode: String = "side") -> void:
 	width = p_width if p_width > 0 else GameConfig.DEFAULT_ROOM_SIZE.x
 	height = p_height if p_height > 0 else GameConfig.DEFAULT_ROOM_SIZE.y
 	room_type = p_room_type if GameConfig.is_valid_room_type(p_room_type) else "combat"
+	view_mode = p_view_mode if (p_view_mode == "side" or p_view_mode == "map") else "side"
 	for layer_name in GameConfig.LAYERS:
 		layers[layer_name] = {}
 	floor_layer = FloorLayer.new()
@@ -104,12 +106,12 @@ func get_ordered_entries(layer: String) -> Array:
 	if not layers.has(layer):
 		return result
 	var layer_map: Dictionary = layers[layer]
-	for y in range(height):
-		for x in range(width):
-			var cell: Vector2i = Vector2i(x, y)
-			var entry: Variant = layer_map.get(cell, null)
-			if entry != null:
-				result.append({"cell": cell, "entry": entry})
+	var cells: Array = layer_map.keys()
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	for cell in cells:
+		var entry: Variant = layer_map.get(cell, null)
+		if entry != null:
+			result.append({"cell": cell, "entry": entry})
 	return result
 
 
@@ -220,6 +222,8 @@ func get_meta_value(field: String) -> Variant:
 			return name
 		"room_type":
 			return room_type
+		"view_mode":
+			return view_mode
 		"background":
 			return background
 		"background_config":
@@ -240,6 +244,11 @@ func set_meta_value(field: String, value: Variant) -> bool:
 			if not GameConfig.is_valid_room_type(str(value)):
 				return false
 			room_type = str(value)
+			return true
+		"view_mode":
+			if str(value) != "side" and str(value) != "map":
+				return false
+			view_mode = str(value)
 			return true
 		"background":
 			# Встроенных тем больше нет: любое значение — «Без фона».
@@ -266,6 +275,7 @@ func clone() -> RoomData:
 	var copy: RoomData = RoomData.new(width, height, room_type)
 	copy.id = id
 	copy.name = name
+	copy.view_mode = view_mode
 	copy.background = background
 	copy.background_config = background_config.duplicate(true)
 	copy.floor_layer = floor_layer.clone()
@@ -312,6 +322,7 @@ func to_dict() -> Dictionary:
 		"id": id,
 		"name": name,
 		"room_type": room_type,
+		"view_mode": view_mode,
 		"size": [width, height],
 		"connectors": connectors_out,
 		"spawn": spawn_out,
@@ -366,8 +377,17 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		return _from_dict_failure(errors, warnings, source)
 	var w: int = int(size_raw[0])
 	var h: int = int(size_raw[1])
-	if w < GameConfig.MIN_ROOM_SIZE.x or h < GameConfig.MIN_ROOM_SIZE.y or w > GameConfig.MAX_ROOM_SIZE.x or h > GameConfig.MAX_ROOM_SIZE.y:
-		errors.append("Размер комнаты %dx%d вне диапазона %dx%d..%dx%d." % [w, h, GameConfig.MIN_ROOM_SIZE.x, GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.y])
+	var view_mode: String = str(meta.get("view_mode", "side"))
+	if view_mode != "side" and view_mode != "map":
+		warnings.append("Неизвестный режим просмотра «%s» — взят side." % view_mode)
+		view_mode = "side"
+	var max_w: int = GameConfig.MAX_ROOM_SIZE.x
+	var max_h: int = GameConfig.MAX_ROOM_SIZE.y
+	if view_mode == "map":
+		max_w = GameConfig.MAX_MAP_SIZE
+		max_h = GameConfig.MAX_MAP_SIZE
+	if w < GameConfig.MIN_ROOM_SIZE.x or h < GameConfig.MIN_ROOM_SIZE.y or w > max_w or h > max_h:
+		errors.append("Размер комнаты %dx%d вне диапазона %dx%d..%dx%d." % [w, h, GameConfig.MIN_ROOM_SIZE.x, GameConfig.MIN_ROOM_SIZE.y, max_w, max_h])
 		return _from_dict_failure(errors, warnings, source)
 
 	var room_type: String = str(meta.get("room_type", "combat"))
@@ -375,7 +395,7 @@ static func from_dict(data: Variant, source: String = "") -> Dictionary:
 		errors.append("Неизвестный тип комнаты «%s» — взят combat." % room_type)
 		room_type = "combat"
 	# Поле meta.biome из старых комнат безопасно игнорируется.
-	var room: RoomData = RoomData.new(w, h, room_type)
+	var room: RoomData = RoomData.new(w, h, room_type, view_mode)
 	var raw_background: Variant = meta.get("background", "")
 	if raw_background is Dictionary:
 		# Новый формат: лёгкий конфиг фона (база + параллакс + пропы).

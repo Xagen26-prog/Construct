@@ -23,6 +23,7 @@ const CATEGORIES: Array = [
 	{"id": "loot_spawners", "title": "Лут и спавн"},
 	{"id": "items", "title": "Предметы"},
 	{"id": "decor", "title": "Декор"},
+	{"id": "map", "title": "Карта мира"},
 ]
 
 const ITEMS: Array = [
@@ -189,7 +190,19 @@ const ITEMS: Array = [
 	{
 		"id": "exit_portal", "name": "Портал выхода", "category": "interactive", "layer": "objects",
 		"scene": "res://entities/exit_portal.tscn", "icon": "res://registry/icons/exit_portal.svg",
-		"color": "#2dd4bf", "props": [],
+		"color": "#2dd4bf", "props": [
+			{"key": "target_type", "label": "Цель", "type": "enum", "default": "next",
+				"options": [
+					{"value": "next", "label": "Следующая"},
+					{"value": "room", "label": "Комната"},
+					{"value": "map", "label": "Карта"},
+					{"value": "generated_run", "label": "Забег"},
+					{"value": "ending", "label": "Победа"},
+				]},
+			{"key": "target_file", "label": "Файл цели", "type": "string", "max_len": 260, "default": ""},
+			{"key": "entry_point", "label": "Точка входа", "type": "string", "max_len": 40, "default": ""},
+			{"key": "completes", "label": "Отметить пройденной", "type": "bool", "default": true},
+		],
 	},
 
 	# ======================= ДВЕРИ / КОННЕКТОРЫ =======================
@@ -362,7 +375,7 @@ const ITEMS: Array = [
 	{
 		"id": "torch", "name": "Факел", "category": "decor", "layer": "back",
 		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/torch.svg",
-		"color": "#fb923c",
+		"color": "#fb923c", "modes": ["side", "map"],
 		"props": [
 			{"key": "lit", "label": "Горит", "type": "bool", "default": true},
 		],
@@ -370,7 +383,7 @@ const ITEMS: Array = [
 	{
 		"id": "banner", "name": "Знамя", "category": "decor", "layer": "back",
 		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/banner.svg",
-		"color": "#a855f7",
+		"color": "#a855f7", "modes": ["side", "map"],
 		"props": [
 			{
 				"key": "color", "label": "Цвет", "type": "enum", "default": "crimson",
@@ -396,5 +409,96 @@ const ITEMS: Array = [
 				],
 			},
 		],
+	},
+
+	# ======================= КАРТА МИРА =======================
+	{
+		"id": "map_grass", "name": "Трава", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/grass.svg",
+		"color": "#4ade80", "autotile": "grass", "fillable": true, "modes": ["map"], "props": [],
+	},
+	{
+		"id": "map_road", "name": "Дорога", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/stone.svg",
+		"color": "#a3a3a3", "autotile": "stone", "fillable": true, "modes": ["map"], "props": [],
+	},
+	{
+		"id": "map_sand", "name": "Песок", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/dirt.svg",
+		"color": "#eab308", "autotile": "dirt", "fillable": true, "modes": ["map"], "props": [],
+	},
+	{
+		"id": "map_water", "name": "Вода", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/water.svg",
+		"color": "#3b82f6", "solid": true, "modes": ["map"], "props": [],
+	},
+	{
+		"id": "map_mountain", "name": "Гора", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/stone.svg",
+		"color": "#6b7a99", "solid": true, "modes": ["map"], "props": [],
+	},
+	{
+		"id": "map_forest", "name": "Лес", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/grass.svg",
+		"color": "#166534", "solid": true, "modes": ["map"], "props": [],
+	},
+	{
+		"id": "map_swamp", "name": "Болото", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/mud.svg",
+		"color": "#6b4f35", "autotile": "mud", "effect": "slow", "fillable": true, "modes": ["map"],
+		"props": [
+			{"key": "speed_factor", "label": "Коэффициент скорости", "type": "float", "min": 0.1, "max": 1.0, "step": 0.05, "default": 0.6},
+		],
+	},
+	{
+		"id": "map_snow", "name": "Снег", "category": "map", "layer": "terrain",
+		"scene": "res://entities/terrain_cell.tscn", "icon": "res://registry/icons/snow.svg",
+		"color": "#e2e8f0", "autotile": "snow", "effect": "slow", "fillable": true, "modes": ["map"],
+		"props": [
+			{"key": "speed_factor", "label": "Коэффициент скорости", "type": "float", "min": 0.1, "max": 1.0, "step": 0.05, "default": 0.6},
+		],
+	},
+	{
+		"id": "map_start", "name": "Точка старта", "category": "map", "layer": "objects",
+		"scene": "res://entities/spawn_marker.tscn", "icon": "res://registry/icons/player_spawn.svg",
+		"color": "#22c55e", "single": false, "modes": ["map"],
+		"props": [
+			{"key": "id", "label": "ID", "type": "string", "max_len": 40, "default": ""},
+		],
+	},
+	{
+		"id": "map_location", "name": "Локация", "category": "map", "layer": "objects",
+		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/exit_portal.svg",
+		"color": "#f59e0b", "modes": ["map"],
+		"props": [
+			{"key": "id", "label": "ID", "type": "string", "max_len": 40, "default": ""},
+			{"key": "name", "label": "Название", "type": "string", "max_len": 60, "default": "Локация"},
+			{"key": "kind", "label": "Тип", "type": "enum", "default": "level",
+				"options": [
+					{"value": "level", "label": "Уровень"},
+					{"value": "boss", "label": "Босс"},
+					{"value": "shop", "label": "Магазин"},
+					{"value": "camp", "label": "Лагерь"},
+					{"value": "finale", "label": "Финал"},
+				]},
+			{"key": "target_type", "label": "Цель", "type": "enum", "default": "room",
+				"options": [
+					{"value": "next", "label": "Следующая"},
+					{"value": "room", "label": "Комната"},
+					{"value": "map", "label": "Карта"},
+					{"value": "generated_run", "label": "Забег"},
+					{"value": "ending", "label": "Победа"},
+				]},
+			{"key": "target_file", "label": "Файл цели", "type": "string", "max_len": 260, "default": ""},
+			{"key": "entry_point", "label": "Точка входа", "type": "string", "max_len": 40, "default": ""},
+			{"key": "requires", "label": "Требует", "type": "array", "default": []},
+			{"key": "once", "label": "Один раз", "type": "bool", "default": false},
+			{"key": "reward_coins", "label": "Награда", "type": "int", "min": 0, "max": 9999, "step": 1, "default": 0},
+		],
+	},
+	{
+		"id": "map_decor", "name": "Декор карты", "category": "map", "layer": "back",
+		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/crystal.svg",
+		"color": "#38bdf8", "modes": ["map"], "props": [],
 	},
 ]

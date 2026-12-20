@@ -431,6 +431,18 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 	return entry
 
 
+func set_view_mode(view_mode: String) -> bool:
+	if room == null:
+		return false
+	if view_mode != "side" and view_mode != "map":
+		return false
+	if room.view_mode == view_mode:
+		return false
+	_flush_preview()
+	var command: MetaCommand = MetaCommand.new(room, "view_mode", room.view_mode, view_mode, "Режим комнаты")
+	return _execute(command, true)
+
+
 func set_room_type(room_type: String) -> bool:
 	if not GameConfig.is_valid_room_type(room_type) or room.room_type == room_type:
 		return false
@@ -464,7 +476,10 @@ func set_room_size(new_width: int, new_height: int) -> bool:
 		return false
 	if new_width < GameConfig.MIN_ROOM_SIZE.x or new_height < GameConfig.MIN_ROOM_SIZE.y:
 		return false
-	if new_width > GameConfig.MAX_ROOM_SIZE.x or new_height > GameConfig.MAX_ROOM_SIZE.y:
+	var max_size: int = GameConfig.MAX_ROOM_SIZE.x
+	if room != null and room.view_mode == "map":
+		max_size = GameConfig.MAX_MAP_SIZE
+	if new_width > max_size or new_height > max_size:
 		return false
 	if new_width == room.width and new_height == room.height:
 		return false

@@ -15,6 +15,10 @@ static func _ensure_loaded() -> void:
 	_loaded = true
 	for raw_def in ItemDefs.ITEMS:
 		var item: Dictionary = raw_def.duplicate(true)
+		if not item.has("modes"):
+			item["modes"] = ["side"]
+		else:
+			item["modes"] = (item["modes"] as Array).duplicate()
 		var by_key: Dictionary = {}
 		for schema in item.get("props", []):
 			by_key[str(schema.get("key", ""))] = schema
@@ -85,6 +89,15 @@ static func by_category(category_id: String) -> Array:
 	return result
 
 
+static func modes_for(item_id: String) -> Array:
+	_ensure_loaded()
+	return (_items.get(item_id, {}).get("modes", ["side"]) as Array).duplicate()
+
+
+static func supports_mode(item_id: String, mode: String) -> bool:
+	return modes_for(item_id).has(mode)
+
+
 static func title_of(item_id: String) -> String:
 	return str(get_item(item_id).get("name", item_id))
 
@@ -143,7 +156,9 @@ static func autotile_group(item_id: String) -> String:
 
 
 static func is_solid_tile(item_id: String) -> bool:
-	return autotile_group(item_id) != ""
+	if autotile_group(item_id) != "":
+		return true
+	return bool(get_item(item_id).get("solid", false))
 
 
 static func is_one_way(item_id: String) -> bool:

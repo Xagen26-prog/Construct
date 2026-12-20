@@ -8,6 +8,7 @@ const CELL_SIZE: int = 48
 const DEFAULT_ROOM_SIZE: Vector2i = Vector2i(16, 10)
 const MIN_ROOM_SIZE: Vector2i = Vector2i(4, 4)
 const MAX_ROOM_SIZE: Vector2i = Vector2i(128, 128)
+const MAX_MAP_SIZE: int = 4096
 
 # --- Слои комнаты (снизу вверх) ---
 const LAYER_BACK: String = "back"

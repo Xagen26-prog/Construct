@@ -8,6 +8,7 @@ signal closed
 
 var initial_width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 var initial_height: int = GameConfig.DEFAULT_ROOM_SIZE.y
+var max_size: int = GameConfig.MAX_ROOM_SIZE.x
 
 var _width_edit: LineEdit
 var _height_edit: LineEdit
@@ -51,8 +52,10 @@ func _build() -> void:
 	_height_edit = _build_size_row(root, "Высота, клеток")
 
 	root.add_child(UiKit.label("Допустимый размер: от %d×%d до %d×%d." % [
-		GameConfig.MIN_ROOM_SIZE.x, GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.y,
+		GameConfig.MIN_ROOM_SIZE.x, GameConfig.MIN_ROOM_SIZE.y, max_size, max_size,
 	], 12, GamePalette.TEXT_MUTED, true))
+	if max_size > 256:
+		root.add_child(UiKit.label("Предупреждение: размер больше 256×256 может тормозить на слабых устройствах.", 12, GamePalette.DANGER, true))
 
 	_error_label = UiKit.label("", 13, GamePalette.DANGER, true)
 	_error_label.visible = false
@@ -79,7 +82,7 @@ func _build_size_row(parent: VBoxContainer, title: String) -> LineEdit:
 	var edit: LineEdit = LineEdit.new()
 	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	edit.max_length = 3
-	edit.placeholder_text = "%d..%d" % [GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x]
+	edit.placeholder_text = "%d..%d" % [GameConfig.MIN_ROOM_SIZE.x, max_size]
 	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	edit.focus_mode = Control.FOCUS_ALL
 	UiKit.input_height(edit, 48)
@@ -105,7 +108,7 @@ func _step_size(edit: LineEdit, delta: int) -> void:
 	if edit == null:
 		return
 	var value: int = int(edit.text.strip_edges()) if edit.text.strip_edges().is_valid_int() else GameConfig.MIN_ROOM_SIZE.x
-	value = clampi(value + delta, GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x)
+	value = clampi(value + delta, GameConfig.MIN_ROOM_SIZE.x, max_size)
 	edit.text = str(value)
 	if _error_label != null:
 		_error_label.visible = false
@@ -123,11 +126,11 @@ func _on_apply_pressed() -> void:
 		return
 	var new_width: int = int(width_text)
 	var new_height: int = int(height_text)
-	if new_width < GameConfig.MIN_ROOM_SIZE.x or new_width > GameConfig.MAX_ROOM_SIZE.x:
-		show_error("Ширина должна быть от %d до %d клеток." % [GameConfig.MIN_ROOM_SIZE.x, GameConfig.MAX_ROOM_SIZE.x])
+	if new_width < GameConfig.MIN_ROOM_SIZE.x or new_width > max_size:
+		show_error("Ширина должна быть от %d до %d клеток." % [GameConfig.MIN_ROOM_SIZE.x, max_size])
 		return
-	if new_height < GameConfig.MIN_ROOM_SIZE.y or new_height > GameConfig.MAX_ROOM_SIZE.y:
-		show_error("Высота должна быть от %d до %d клеток." % [GameConfig.MIN_ROOM_SIZE.y, GameConfig.MAX_ROOM_SIZE.y])
+	if new_height < GameConfig.MIN_ROOM_SIZE.y or new_height > max_size:
+		show_error("Высота должна быть от %d до %d клеток." % [GameConfig.MIN_ROOM_SIZE.y, max_size])
 		return
 	if new_width == initial_width and new_height == initial_height:
 		show_error("Размер не изменился.")

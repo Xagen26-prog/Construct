@@ -111,6 +111,12 @@ func _refresh_category_buttons() -> void:
 			tab.add_theme_color_override("font_pressed_color", Color("#fff7e6"))
 
 
+func _current_mode() -> String:
+	if controller != null and controller.room != null:
+		return str(controller.room.view_mode)
+	return "side"
+
+
 func _rebuild_items() -> void:
 	if _items_box == null:
 		return
@@ -121,7 +127,10 @@ func _rebuild_items() -> void:
 	if _items_scroll != null:
 		_items_scroll.scroll_vertical = 0
 	_items_title.text = Registry.category_title(_category).to_upper()
+	var mode: String = _current_mode()
 	for item in Registry.by_category(_category):
+		if not Registry.supports_mode(str(item.get("id", "")), mode):
+			continue
 		var item_id: String = str(item.get("id", ""))
 		var tile: Button = Button.new()
 		tile.focus_mode = Control.FOCUS_NONE
