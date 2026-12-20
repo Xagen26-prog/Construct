@@ -1212,10 +1212,18 @@ func _update_body_animation() -> void:
 	if is_dead:
 		desired = "death"
 	elif _attack_phase != AttackPhase.IDLE:
-		if str(_weapon_data.get("type", "")) == "bow":
+		var weapon_type: String = str(_weapon_data.get("type", "sword"))
+		# Сначала ищем анимацию под конкретный тип оружия (attack_<type>),
+		# затем откатываемся к общим attack_melee / attack_ranged.
+		var specific_anim: String = "attack_" + weapon_type
+		if frames.has_animation(specific_anim):
+			desired = specific_anim
+		elif weapon_type == "bow" and frames.has_animation("attack_ranged"):
 			desired = "attack_ranged"
-		else:
+		elif frames.has_animation("attack_melee"):
 			desired = "attack_melee"
+		elif frames.has_animation("attack_ranged"):
+			desired = "attack_ranged"
 	elif is_dashing():
 		desired = "dash" if frames.has_animation("dash") else "run"
 	elif not is_on_floor():
