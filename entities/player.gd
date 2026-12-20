@@ -1241,32 +1241,40 @@ func _update_body_animation() -> void:
 
 
 func _draw() -> void:
+	var sprite_active: bool = body_sprite != null and body_sprite.visible and body_sprite.sprite_frames != null
 	# тень под ногами
 	draw_circle(Vector2(0.0, GameConfig.PLAYER_SIZE.y * 0.5), 12.0, Color(0.0, 0.0, 0.0, 0.22))
-	var colors: Dictionary = hero_config.get("fallback_colors", {})
-	var body_color: Color = Color(str(colors.get("body", "#2dd4bf")))
-	var body_dark: Color = Color(str(colors.get("body_dark", "#0f766e")))
-	var skin: Color = Color(str(colors.get("skin", "#f4c9a8")))
-	var accent: Color = Color(str(colors.get("accent", "#f59e0b")))
-	var dark: Color = Color("#0f172a")
-	# ноги
-	draw_rect(Rect2(-9, 8, 7, 13), dark)
-	draw_rect(Rect2(2, 8, 7, 13), dark)
-	# туловище
-	draw_rect(Rect2(-12, -9, 24, 21), body_color)
-	draw_rect(Rect2(-12, 6, 24, 6), body_dark)
-	# шарф
-	draw_rect(Rect2(-9, -9, 18, 4), accent)
-	# голова, капюшон, глаз
-	draw_circle(Vector2(0, -16), 10.0, skin)
-	draw_arc(Vector2(0, -16), 9.0, PI, TAU, 16, accent, 5.0)
-	draw_circle(Vector2(4.0 * float(facing), -16), 1.8, dark)
-	# рука со стороны взгляда
-	if facing >= 0:
-		draw_rect(Rect2(11, -4, 5, 9), skin)
+	if sprite_active:
+		# Векторное тело не рисуется поверх спрайта.
+		pass
 	else:
-		draw_rect(Rect2(-16, -4, 5, 9), skin)
-	_draw_weapon(get_attack_progress(), _attack_phase)
+		var colors: Dictionary = hero_config.get("fallback_colors", {})
+		var body_color: Color = Color(str(colors.get("body", "#2dd4bf")))
+		var body_dark: Color = Color(str(colors.get("body_dark", "#0f766e")))
+		var skin: Color = Color(str(colors.get("skin", "#f4c9a8")))
+		var accent: Color = Color(str(colors.get("accent", "#f59e0b")))
+		var dark: Color = Color("#0f172a")
+		# ноги
+		draw_rect(Rect2(-9, 8, 7, 13), dark)
+		draw_rect(Rect2(2, 8, 7, 13), dark)
+		# туловище
+		draw_rect(Rect2(-12, -9, 24, 21), body_color)
+		draw_rect(Rect2(-12, 6, 24, 6), body_dark)
+		# шарф
+		draw_rect(Rect2(-9, -9, 18, 4), accent)
+		# голова, капюшон, глаз
+		draw_circle(Vector2(0, -16), 10.0, skin)
+		draw_arc(Vector2(0, -16), 9.0, PI, TAU, 16, accent, 5.0)
+		draw_circle(Vector2(4.0 * float(facing), -16), 1.8, dark)
+		# рука со стороны взгляда
+		if facing >= 0:
+			draw_rect(Rect2(11, -4, 5, 9), skin)
+		else:
+			draw_rect(Rect2(-16, -4, 5, 9), skin)
+	# Векторное оружие рисуется только если нет текстуры оружия.
+	var weapon_texture_active: bool = weapon_sprite != null and weapon_sprite.visible and weapon_sprite.texture != null
+	if not weapon_texture_active:
+		_draw_weapon(get_attack_progress(), _attack_phase)
 
 
 func _draw_weapon(progress: float, phase: int) -> void:
