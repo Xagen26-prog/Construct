@@ -16,6 +16,10 @@ var ctx: Node = null
 var sprite_path: String = ""
 var scale_multiplier: float = 1.0
 var palette_override: String = ""
+## Лут врага: шанс 0..1, вид (coin|heart|weapon|none) и пул оружия.
+var drop_chance: float = 0.0
+var drop_kind: String = "none"
+var weapon_pool: Array = ["sword", "spear", "bow"]
 var _sprite: Sprite2D = null
 
 var _dir: int = -1
@@ -23,6 +27,8 @@ var _base_x: float = 0.0
 var _ledge_ray: RayCast2D
 var _hitbox: Area2D
 var _flash_left: float = 0.0
+var _knockback_velocity: Vector2 = Vector2.ZERO
+var _knockback_left: float = 0.0
 
 
 func _ready() -> void:
@@ -74,7 +80,19 @@ func apply_props(props: Dictionary) -> void:
 	sprite_path = str(props.get("sprite_path", ""))
 	scale_multiplier = clampf(float(props.get("scale_multiplier", 1.0)), 0.25, 4.0)
 	palette_override = str(props.get("palette_override", ""))
+	drop_chance = clampf(float(props.get("drop_chance", 0.0)), 0.0, 1.0)
+	drop_kind = str(props.get("drop_kind", "none"))
+	if drop_kind != "coin" and drop_kind != "heart" and drop_kind != "weapon" and drop_kind != "none":
+		drop_kind = "none"
+	weapon_pool = WeaponDefs.normalize_pool(props.get("weapon_pool", WeaponDefs.default_weapon_pool()))
 	_apply_visual()
+
+
+func apply_knockback(impulse: Vector2) -> void:
+	if hp <= 0:
+		return
+	_knockback_velocity = impulse
+	_knockback_left = 0.16
 
 
 func _apply_visual() -> void:
@@ -104,6 +122,10 @@ func _physics_process(delta: float) -> void:
 			modulate = Color.WHITE
 
 	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + 1200.0 * delta, 800.0)
+	var knock_x: float = 0.0
+	if _knockback_left > 0.0:
+		_knockback_left = maxf(0.0, _knockback_left - delta)
+		knock_x = _knockback_velocity.x * (_knockback_left / 0.16)
 	_ledge_ray.position = Vector2(18.0 * float(_dir), 10.0)
 	var left_limit: float = _base_x - float(patrol_range * GameConfig.CELL_SIZE)
 	var right_limit: float = _base_x + float(patrol_range * GameConfig.CELL_SIZE)
@@ -111,7 +133,7 @@ func _physics_process(delta: float) -> void:
 		_dir = 1
 	elif position.x >= right_limit:
 		_dir = -1
-	velocity.x = float(_dir) * float(speed)
+	velocity.x = float(_dir) * float(speed) + knock_x
 	move_and_slide()
 	if is_on_wall():
 		_dir = -_dir
@@ -158,6 +180,8 @@ func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO) -> void:
 		ctx.fx_burst(position, Color("#fb7185"), 10)
 	if ctx != null and ctx.has_method("on_enemy_killed"):
 		ctx.on_enemy_killed(position)
+	if drop_chance > 0.0 and drop_kind != "none" and ctx != null and ctx.has_method("roll_enemy_loot"):
+		ctx.roll_enemy_loot(drop_chance, drop_kind, weapon_pool, position)
 	queue_free()
 
 

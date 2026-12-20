@@ -10,6 +10,7 @@ const ACTION_COLORS: Dictionary = {
 	"move_right": "вправо",
 	"jump": "прыжок",
 	"dash": "рывок",
+	"attack": "атака",
 }
 
 var dash_available: bool = true
@@ -57,18 +58,20 @@ func _layout() -> void:
 	if w < 1.0 or h < 1.0:
 		return
 	if w < 560.0:
-		# Узкий экран: кнопка рывка поднята над прыжком, чтобы зоны не пересекались.
+		# Узкий экран: атака над прыжком, рывок левее и выше; зоны не пересекаются.
 		_rects["move_left"] = {"center": Vector2(56.0, h - 70.0), "radius": 40.0}
 		_rects["move_right"] = {"center": Vector2(144.0, h - 70.0), "radius": 40.0}
 		_rects["jump"] = {"center": Vector2(w - 62.0, h - 74.0), "radius": 42.0}
+		_rects["attack"] = {"center": Vector2(w - 62.0, h - 170.0), "radius": 34.0}
 		if dash_available:
-			_rects["dash"] = {"center": Vector2(w - 158.0, h - 146.0), "radius": 34.0}
+			_rects["dash"] = {"center": Vector2(w - 160.0, h - 170.0), "radius": 34.0}
 	else:
 		_rects["move_left"] = {"center": Vector2(72.0, h - 80.0), "radius": 44.0}
 		_rects["move_right"] = {"center": Vector2(178.0, h - 80.0), "radius": 44.0}
 		_rects["jump"] = {"center": Vector2(w - 82.0, h - 82.0), "radius": 46.0}
+		_rects["attack"] = {"center": Vector2(w - 136.0, h - 188.0), "radius": 34.0}
 		if dash_available:
-			_rects["dash"] = {"center": Vector2(w - 180.0, h - 48.0), "radius": 34.0}
+			_rects["dash"] = {"center": Vector2(w - 192.0, h - 82.0), "radius": 34.0}
 	queue_redraw()
 
 
@@ -203,4 +206,12 @@ func _draw() -> void:
 					center + Vector2(-7.0, 19.0) * s,
 					center + Vector2(-2.0, 2.0) * s,
 					center + Vector2(-12.0, 2.0) * s,
+				]), ink)
+			"attack":
+				draw_line(center + Vector2(-12.0, 12.0) * s, center + Vector2(12.0, -12.0) * s, ink, 5.0 * s)
+				draw_line(center + Vector2(-10.0, 5.0) * s, center + Vector2(-5.0, 10.0) * s, ink, 4.0 * s)
+				draw_colored_polygon(PackedVector2Array([
+					center + Vector2(16.0, -16.0) * s,
+					center + Vector2(9.0, -13.0) * s,
+					center + Vector2(13.0, -9.0) * s,
 				]), ink)

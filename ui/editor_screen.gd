@@ -82,6 +82,9 @@ var _gen_error_label: Label = null
 var _gen_tool_before: String = ""
 var _status_text: String = ""
 var _run_screen: RunScreen = null
+var _run_start_weapon: String = "none"
+var _run_weapon_drop_chance: float = 1.0
+var _run_dialog: Control = null
 
 # Список комнат редактора: переключение, добавление и удаление.
 var _rooms: Array = []
@@ -276,6 +279,9 @@ func _build_topbar() -> void:
 	fx_button.button_pressed = true
 	fx_button.toggled.connect(_set_fx_preview_enabled)
 	row1.add_child(fx_button)
+	var run_settings_button: Button = UiKit.button("Забег", false, 48, 92)
+	run_settings_button.pressed.connect(_open_run_settings_dialog)
+	row1.add_child(run_settings_button)
 
 	# ----- Строка 2: инструменты (крупные кнопки для мыши и касаний), тип комнаты, зум -----
 	var row2: HBoxContainer = _make_scroll_row(rows)
@@ -491,7 +497,13 @@ func _on_test_pressed() -> void:
 		_status_text = "Автосейв не удался: %s" % ("; ".join(autosave_errors) if not autosave_errors.is_empty() else "ошибка")
 		_refresh_info()
 
-	var payload: Dictionary = {"room": controller.room.clone()}
+	var payload: Dictionary = {
+		"room": controller.room.clone(),
+		"options": {
+			"start_weapon": _run_start_weapon,
+			"weapon_drop_chance": _run_weapon_drop_chance,
+		},
+	}
 
 	var run: RunScreen = RunScreen.new()
 	run.name = "RunScreen"
@@ -949,6 +961,69 @@ func _set_modal_layer_visible(show_modal: bool) -> void:
 
 func _on_modal_closed(dialog: Control) -> void:
 	_close_modal(dialog)
+
+
+func _open_run_settings_dialog() -> void:
+	if modal_layer.visible or _run_screen != null:
+		return
+	var overlay: Control = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_run_dialog = overlay
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(340.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	center.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	box.add_child(UiKit.label("Настройки забега", 18, GamePalette.TEXT, true))
+	box.add_child(UiKit.label("Стартовое оружие", 13, GamePalette.TEXT_MUTED, true))
+	var weapon_option: OptionButton = OptionButton.new()
+	weapon_option.custom_minimum_size = Vector2(0.0, 48.0)
+	weapon_option.focus_mode = Control.FOCUS_NONE
+	var weapon_values: Array = ["none", "sword", "spear", "bow"]
+	var weapon_titles: Array = ["Нет", "Меч", "Копьё", "Лук"]
+	for index in range(weapon_values.size()):
+		weapon_option.add_item(str(weapon_titles[index]))
+		if str(weapon_values[index]) == _run_start_weapon:
+			weapon_option.select(index)
+	weapon_option.item_selected.connect(func(index: int) -> void:
+		if index >= 0 and index < weapon_values.size():
+			_run_start_weapon = str(weapon_values[index])
+	)
+	box.add_child(weapon_option)
+	var chance_label: Label = UiKit.label("Шанс выпадения оружия: x%.1f" % _run_weapon_drop_chance, 13, GamePalette.TEXT_MUTED, true)
+	box.add_child(chance_label)
+	var chance_slider: HSlider = HSlider.new()
+	chance_slider.min_value = 0.0
+	chance_slider.max_value = 3.0
+	chance_slider.step = 0.1
+	chance_slider.value = _run_weapon_drop_chance
+	chance_slider.custom_minimum_size = Vector2(0.0, 40.0)
+	chance_slider.value_changed.connect(func(value: float) -> void:
+		_run_weapon_drop_chance = value
+		chance_label.text = "Шанс выпадения оружия: x%.1f" % value
+	)
+	box.add_child(chance_slider)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	box.add_child(buttons)
+	var close_button: Button = UiKit.button("Готово", true, 48)
+	close_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close_button.pressed.connect(func() -> void:
+		var dialog_ref: Control = _run_dialog
+		_run_dialog = null
+		_close_modal(dialog_ref)
+	)
+	buttons.add_child(close_button)
+	_open_modal(overlay)
 
 
 func _open_room_size_dialog() -> void:

@@ -17,6 +17,9 @@ const FALL_DAMAGE: int = 1
 const TOAST_TIME: float = 1.7
 ## Скорость плавного слежения камеры за игроком (доля на секунду).
 const VIEW_FOLLOW_SPEED: float = 9.0
+const DEFAULT_RUN_SEED: int = 1337
+const DEFAULT_WEAPON_DROP_CHANCE: float = 1.0
+const ARROW_SCENE: PackedScene = preload("res://entities/arrow.tscn")
 
 var _rooms: Array = []
 var _single_mode: bool = true
@@ -35,12 +38,22 @@ var _actors: Node2D
 var _fx: FxPool
 var _player: Player
 var _touch_controls: TouchControls
+var _projectiles: Node2D
+var _arrow_pool: ObjectPool
+var _active_arrows: Array = []
+var _loot_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _run_start_weapon: String = "none"
+var _weapon_drop_chance: float = DEFAULT_WEAPON_DROP_CHANCE
+var _run_seed: int = DEFAULT_RUN_SEED
 
 var _hud: PanelContainer
 var _hp_label: Label
 var _coins_label: Label
 var _relics_label: Label
 var _room_label: Label
+var _weapon_icon: WeaponIcon
+var _weapon_label: Label
+var _weapon_cooldown_bar: ProgressBar
 var _pause_button: Button
 var _restart_button: Button
 var _toast_label: Label
@@ -109,6 +122,11 @@ func _ready() -> void:
 	_actors.add_child(_player)
 	_player.bind_context(self)
 	_player.hp_changed.connect(_on_hp_changed)
+	_player.weapon_changed.connect(_on_weapon_changed)
+	_projectiles = Node2D.new()
+	_projectiles.name = "Projectiles"
+	_actors.add_child(_projectiles)
+	_arrow_pool = ObjectPool.new(_create_arrow)
 
 	_fx = FxPool.new()
 	_fx.name = "Fx"
@@ -161,6 +179,12 @@ func setup(payload: Dictionary) -> void:
 		_single_source = RoomData.new()
 	_rooms = [_single_source.clone()]
 	_options = {"double_jump": true, "dash": true}
+	var run_options_raw: Variant = payload.get("options", {})
+	var run_options: Dictionary = run_options_raw if run_options_raw is Dictionary else {}
+	var start_weapon: String = str(run_options.get("start_weapon", "none"))
+	_run_start_weapon = start_weapon if WeaponDefs.is_valid_type(start_weapon) else "none"
+	_weapon_drop_chance = maxf(0.0, float(run_options.get("weapon_drop_chance", DEFAULT_WEAPON_DROP_CHANCE)))
+	_run_seed = int(run_options.get("seed", DEFAULT_RUN_SEED))
 	_reset_and_start()
 
 
@@ -212,6 +236,21 @@ func _build_hud() -> void:
 	stats_row.add_child(_relics_label)
 	_room_label = _hud_label("Комната: 1/1", 15, GamePalette.TEXT_MUTED)
 	stats_row.add_child(_room_label)
+	_weapon_icon = WeaponIcon.new()
+	_weapon_icon.custom_minimum_size = Vector2(28.0, 28.0)
+	_weapon_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stats_row.add_child(_weapon_icon)
+	_weapon_label = _hud_label("Без оружия", 15, GamePalette.TEXT_MUTED)
+	stats_row.add_child(_weapon_label)
+	_weapon_cooldown_bar = ProgressBar.new()
+	_weapon_cooldown_bar.custom_minimum_size = Vector2(58.0, 10.0)
+	_weapon_cooldown_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_weapon_cooldown_bar.min_value = 0.0
+	_weapon_cooldown_bar.max_value = 1.0
+	_weapon_cooldown_bar.step = 0.01
+	_weapon_cooldown_bar.show_percentage = false
+	_weapon_cooldown_bar.value = 0.0
+	stats_row.add_child(_weapon_cooldown_bar)
 
 	_pause_button = UiKit.button("Пауза", false, 44, 82)
 	_pause_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -314,6 +353,9 @@ func _reset_and_start() -> void:
 	_toast_left = 0.0
 	if _toast_label != null:
 		_toast_label.visible = false
+	_loot_rng.seed = _run_seed
+	_clear_arrows()
+	_apply_start_weapon()
 	_player.set_input_enabled(true)
 	if _touch_controls.visible:
 		_touch_controls.set_active(true)
@@ -325,6 +367,7 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 	_room_index = clampi(index, 0, maxi(_rooms.size() - 1, 0))
 	_room = _rooms[_room_index] if not _rooms.is_empty() else null
 	_fx.clear()
+	_clear_arrows()
 	_stop_hitstop()
 	_damage_flash = 0.0
 	_shake_time = 0.0
@@ -371,6 +414,123 @@ func _configure_player_from_room() -> void:
 	_player.configure(_options)
 	if _touch_controls != null:
 		_touch_controls.dash_available = _player.dash_enabled
+
+
+func _apply_start_weapon() -> void:
+	if _player == null:
+		return
+	if _run_start_weapon == "none" or not WeaponDefs.is_valid_type(_run_start_weapon):
+		_player.equip_weapon({})
+	else:
+		_player.equip_weapon(WeaponDefs.make_weapon(_run_start_weapon, "common"))
+
+
+# ---------------------------------------------------------------------------
+# Оружие, стрелы и детерминированный лут
+# ---------------------------------------------------------------------------
+
+func _create_arrow() -> Arrow:
+	var node: Node = ARROW_SCENE.instantiate()
+	var arrow: Arrow = node as Arrow
+	if arrow == null:
+		return null
+	_projectiles.add_child(arrow)
+	arrow.z_index = 2
+	return arrow
+
+
+func spawn_arrow(pos: Vector2, direction: Vector2, weapon: Dictionary) -> bool:
+	if _arrow_pool == null or _projectiles == null:
+		return false
+	var max_arrows: int = maxi(1, int(weapon.get("max_arrows", 3)))
+	if _active_arrows.size() >= max_arrows:
+		return false
+	var arrow: Arrow = _arrow_pool.acquire() as Arrow
+	if arrow == null:
+		return false
+	arrow.launch(pos, direction, weapon, self)
+	_active_arrows.append(arrow)
+	return true
+
+
+func release_arrow(arrow: Node) -> void:
+	if arrow == null:
+		return
+	if not _active_arrows.has(arrow):
+		return
+	_active_arrows.erase(arrow)
+	if arrow is Arrow:
+		(arrow as Arrow).deactivate()
+	if _arrow_pool != null:
+		_arrow_pool.release(arrow)
+
+
+func _clear_arrows() -> void:
+	if _active_arrows.is_empty():
+		return
+	for arrow in _active_arrows.duplicate():
+		if arrow is Arrow:
+			(arrow as Arrow).deactivate()
+		if _arrow_pool != null:
+			_arrow_pool.release(arrow)
+	_active_arrows.clear()
+
+
+func roll_weapon(weapon_pool: Variant = []) -> Dictionary:
+	return WeaponDefs.roll(_loot_rng, WeaponDefs.normalize_pool(weapon_pool))
+
+
+func loot_chance_roll(chance: float) -> bool:
+	return _loot_rng.randf() < clampf(chance, 0.0, 1.0)
+
+
+func get_chest_weapon_chance() -> float:
+	return clampf(_weapon_drop_chance, 0.0, 1.0)
+
+
+func roll_enemy_loot(drop_chance: float, drop_kind: String, weapon_pool: Array, local_pos: Vector2) -> void:
+	if _finished or _paused_game or _runtime == null:
+		return
+	var chance: float = clampf(drop_chance * _weapon_drop_chance, 0.0, 1.0)
+	if chance <= 0.0:
+		return
+	if not loot_chance_roll(chance):
+		return
+	match drop_kind:
+		"weapon":
+			_runtime.spawn_random_weapon(local_pos + Vector2(0.0, 18.0), weapon_pool, 0.0, true)
+		"heart":
+			_runtime.spawn_pickup_at("heart", local_pos + Vector2(0.0, 18.0), {"heal": 1})
+		"coin":
+			_runtime.spawn_pickup_at("coin", local_pos + Vector2(0.0, 18.0), {"value": 1})
+
+
+func on_weapon_hit(local_pos: Vector2) -> void:
+	if _finished or _paused_game:
+		return
+	fx_play("enemy_hit", local_pos)
+	_apply_hitstop(minf(GameConfig.FX_HITSTOP_TIME, 0.05))
+
+
+func _on_weapon_changed(_data: Dictionary) -> void:
+	_refresh_weapon_hud()
+
+
+func _refresh_weapon_hud() -> void:
+	if _weapon_label == null or _player == null:
+		return
+	var data: Dictionary = _player.get_weapon()
+	if data.is_empty():
+		_weapon_label.text = "Без оружия"
+		_weapon_label.add_theme_color_override("font_color", GamePalette.TEXT_MUTED)
+		_weapon_icon.set_weapon("", GamePalette.TEXT_MUTED)
+		_weapon_cooldown_bar.value = 0.0
+		return
+	var color: Color = data.get("color", Color("#cbd5e1")) if data.get("color", null) is Color else Color("#cbd5e1")
+	_weapon_label.text = "%s · %s" % [str(data.get("name", "Оружие")), str(data.get("rarity_title", ""))]
+	_weapon_label.add_theme_color_override("font_color", color)
+	_weapon_icon.set_weapon(str(data.get("type", "sword")), color)
+	_weapon_cooldown_bar.value = _player.get_attack_cooldown_ratio()
 
 
 func _entry_cell(room: RoomData, entry_side: String) -> Vector2i:
@@ -755,10 +915,21 @@ func on_pickup(pickup: Node, local_pos: Vector2) -> void:
 				fx_play("pickup_heal", local_pos)
 			else:
 				notify("HP уже полон")
+		"weapon":
+			var new_weapon: Dictionary = pickup.get_weapon() if pickup.has_method("get_weapon") else {}
+			if not new_weapon.is_empty():
+				var old_weapon: Dictionary = _player.get_weapon()
+				if not old_weapon.is_empty():
+					var drop_pos: Vector2 = _player.position + Vector2(-22.0 * float(_player.facing), -8.0)
+					if _runtime != null:
+						_runtime.spawn_weapon_pickup(old_weapon, drop_pos, 0.6, true)
+				_player.equip_weapon(new_weapon)
+				fx_play("pickup_relic", local_pos)
+				notify("Оружие: %s" % str(new_weapon.get("name", "")))
 	_refresh_hud()
 
 
-func try_buy(price: int, loot_type: String, local_pos: Vector2) -> bool:
+func try_buy(price: int, loot_type: String, local_pos: Vector2, weapon_pool: Variant = []) -> bool:
 	if _finished or _paused_game:
 		return false
 	var cost: int = maxi(price, 0)
@@ -769,7 +940,12 @@ func try_buy(price: int, loot_type: String, local_pos: Vector2) -> bool:
 		notify("HP уже полон")
 		return false
 	_stats["coins"] = int(_stats["coins"]) - cost
-	if loot_type == "relic":
+	if loot_type == "weapon":
+		if _runtime != null:
+			_runtime.spawn_random_weapon(local_pos + Vector2(0.0, 20.0), weapon_pool, 0.25, true)
+		fx_play("pickup_relic", local_pos + Vector2(0.0, -10.0))
+		notify("Куплено оружие!")
+	elif loot_type == "relic":
 		_stats["relics"] = int(_stats["relics"]) + 1
 		fx_play("pickup_relic", local_pos + Vector2(0.0, -10.0))
 		notify("Куплена реликвия!")
@@ -873,6 +1049,7 @@ func _refresh_hud() -> void:
 		_relics_label.text = "Реликвии: %d" % int(_stats.get("relics", 0))
 	if _room_label != null:
 		_room_label.text = "Комната: %d/%d" % [_room_index + 1, maxi(_rooms.size(), 1)]
+	_refresh_weapon_hud()
 
 
 func _background_parallax() -> Vector2:
@@ -1005,6 +1182,7 @@ func _process(delta: float) -> void:
 		_bg_time += delta
 		_update_view(false, delta)
 		_tick_fx(delta)
+		_refresh_weapon_hud()
 		# Автоскролл фона должен обновляться каждый кадр, даже без движения игрока.
 		queue_redraw()
 

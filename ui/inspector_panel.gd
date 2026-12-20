@@ -786,7 +786,7 @@ func _build_walker_inspector(item: Dictionary, entry: Dictionary) -> void:
 	preset_option.item_selected.connect(_on_instance_preset_selected.bind(preset_ids))
 	_content.add_child(preset_option)
 
-	for key in ["facing", "wave_index", "spawn_delay", "patrol_points", "override_stats", "drop_override"]:
+	for key in ["facing", "wave_index", "spawn_delay", "patrol_points", "override_stats", "drop_override", "drop_chance", "drop_kind", "weapon_pool"]:
 		var schema: Dictionary = schemas.get(key, {})
 		if schema.is_empty():
 			continue
@@ -797,7 +797,7 @@ func _build_walker_inspector(item: Dictionary, entry: Dictionary) -> void:
 		" (ВСТРОЕННЫЙ)" if controller.is_active_enemy_preset_builtin() else "",
 	])
 	_build_walker_sprite_row()
-	for section in ["visual", "physics", "combat", "ai", "resistances", "env_interactions", "spawn"]:
+	for section in ["visual", "physics", "combat", "ai", "resistances", "env_interactions", "spawn", "loot"]:
 		var section_title: String = str(EnemyPresets.SECTION_TITLES.get(section, section))
 		_content.add_child(UiKit.label(section_title.to_upper(), 12, GamePalette.TEXT_MUTED, true))
 		for def in EnemyPresets.fields_for_section(section):

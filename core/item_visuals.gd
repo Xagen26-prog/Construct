@@ -43,6 +43,8 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 			_draw_pickup(canvas, center, alpha, item_id)
 		"chest":
 			_draw_chest(canvas, center, alpha)
+		"weapon_pickup":
+			_draw_weapon_pickup(canvas, center, alpha, entry)
 		"torch", "banner", "crystal":
 			_draw_decor(canvas, center, alpha, item_id, entry.get("props", {}))
 		_:
@@ -177,6 +179,14 @@ static func _draw_shop_altar(canvas: CanvasItem, center: Vector2, alpha: float, 
 	canvas.draw_rect(Rect2(center + Vector2(-20.0, 12.0), Vector2(40.0, 3.0)), _c(Color("#94a3b8"), alpha))
 	canvas.draw_rect(Rect2(center + Vector2(-14.0, 2.0), Vector2(28.0, 10.0)), _c(stone.darkened(0.12), alpha))
 	var gem: Color = Color("#c084fc") if loot_type == "relic" else Color("#f87171")
+	if loot_type == "weapon":
+		gem = Color("#60a5fa")
+		canvas.draw_circle(center + Vector2(0.0, -9.0), 20.0, Color(gem.r, gem.g, gem.b, 0.16 * alpha))
+		canvas.draw_line(center + Vector2(-10.0, 2.0), center + Vector2(9.0, -16.0), _c(Color("#78350f"), alpha), 4.0)
+		canvas.draw_line(center + Vector2(-8.0, 0.0), center + Vector2(10.0, -17.0), _c(Color("#f8fafc"), alpha), 3.0)
+		canvas.draw_line(center + Vector2(-8.0, 0.0), center + Vector2(10.0, -17.0), _c(gem, alpha), 1.4)
+		canvas.draw_line(center + Vector2(-14.0, -3.0), center + Vector2(-5.0, 6.0), _c(Color("#f59e0b"), alpha), 3.0)
+		return
 	if loot_type == "relic":
 		canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(0.0, -24.0), center + Vector2(12.0, -10.0), center + Vector2(0.0, 2.0), center + Vector2(-12.0, -10.0)]), _c(gem, alpha))
 		canvas.draw_line(center + Vector2(-12.0, -10.0), center + Vector2(12.0, -10.0), _c(Color("#f3e8ff"), alpha), 2.0)
@@ -250,6 +260,30 @@ static func _draw_chest(canvas: CanvasItem, center: Vector2, alpha: float) -> vo
 	canvas.draw_line(center + Vector2(-20.0, 0.0), center + Vector2(20.0, 0.0), _c(outline, alpha), 2.5)
 	canvas.draw_rect(Rect2(center + Vector2(-5.0, -5.0), Vector2(10.0, 11.0)), _c(gold, alpha))
 	canvas.draw_rect(Rect2(center + Vector2(-5.0, -5.0), Vector2(10.0, 11.0)), _c(outline, alpha), false, 2.0)
+
+
+static func _draw_weapon_pickup(canvas: CanvasItem, center: Vector2, alpha: float, entry: Dictionary) -> void:
+	var data: Dictionary = WeaponDefs.resolve(entry.get("props", {}))
+	var color: Color = data.get("color", Color("#cbd5e1")) if data.get("color", null) is Color else Color("#cbd5e1")
+	canvas.draw_circle(center, 22.0, Color(color.r, color.g, color.b, 0.16 * alpha))
+	canvas.draw_arc(center, 22.0, 0.0, TAU, 24, _c(color, alpha), 2.0)
+	var ink: Color = _c(Color("#f8fafc"), alpha)
+	match str(data.get("type", "sword")):
+		"spear":
+			canvas.draw_line(center + Vector2(-16.0, 12.0), center + Vector2(12.0, -10.0), _c(Color("#b45309"), alpha), 3.0)
+			canvas.draw_line(center + Vector2(-14.0, 10.0), center + Vector2(13.0, -11.0), _c(color, alpha), 1.5)
+			canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(18.0, -14.0), center + Vector2(8.0, -12.0), center + Vector2(12.0, -4.0)]), ink)
+		"bow":
+			canvas.draw_arc(center + Vector2(4.0, 0.0), 14.0, -1.45, 1.45, 16, _c(color, alpha), 3.0)
+			canvas.draw_arc(center + Vector2(4.0, 0.0), 14.0, -1.45, 1.45, 16, ink, 1.3)
+			canvas.draw_line(center + Vector2(2.0, -13.0), center + Vector2(-8.0, 0.0), _c(Color("#e2e8f0"), alpha), 1.5)
+			canvas.draw_line(center + Vector2(2.0, 13.0), center + Vector2(-8.0, 0.0), _c(Color("#e2e8f0"), alpha), 1.5)
+			canvas.draw_line(center + Vector2(-8.0, 0.0), center + Vector2(14.0, 0.0), ink, 1.8)
+		_:
+			canvas.draw_line(center + Vector2(-10.0, 10.0), center + Vector2(11.0, -11.0), _c(Color("#78350f"), alpha), 4.0)
+			canvas.draw_line(center + Vector2(-8.0, 8.0), center + Vector2(12.0, -12.0), ink, 3.0)
+			canvas.draw_line(center + Vector2(-8.0, 8.0), center + Vector2(12.0, -12.0), _c(color, alpha), 1.5)
+			canvas.draw_line(center + Vector2(-15.0, 4.0), center + Vector2(-4.0, 15.0), _c(Color("#78350f"), alpha), 3.0)
 
 
 static func _draw_decor(canvas: CanvasItem, center: Vector2, alpha: float, item_id: String, props: Dictionary) -> void:

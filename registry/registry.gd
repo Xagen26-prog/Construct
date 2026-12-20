@@ -204,6 +204,10 @@ static func sanitize_props(item_id: String, raw_props: Variant) -> Dictionary:
 		return {"props": result, "warnings": warnings}
 	if item_id == "walker":
 		raw_props = _migrate_legacy_walker(raw_props)
+	if item_id == "chest" and raw_props is Dictionary and str((raw_props as Dictionary).get("loot_type", "")) == "heal":
+		# Совместимость старых комнат: loot_type "heal" теперь называется "heart".
+		raw_props = (raw_props as Dictionary).duplicate(true)
+		raw_props["loot_type"] = "heart"
 	var schemas: Dictionary = _items[item_id].get("props_by_key", {})
 	for raw_key in raw_props.keys():
 		var key: String = str(raw_key)
@@ -211,8 +215,27 @@ static func sanitize_props(item_id: String, raw_props: Variant) -> Dictionary:
 			warnings.append("%s: неизвестный параметр «%s» отброшен" % [item_id, key])
 			continue
 		var schema: Dictionary = schemas[key]
-		result[key] = _coerce_value(schema, raw_props[raw_key], "%s.%s" % [item_id, key], warnings)
+		var coerced: Variant = _coerce_value(schema, raw_props[raw_key], "%s.%s" % [item_id, key], warnings)
+		if key == "weapon_pool":
+			coerced = _sanitize_weapon_pool(coerced, "%s.%s" % [item_id, key], warnings)
+		result[key] = coerced
 	return {"props": result, "warnings": warnings}
+
+
+static func _sanitize_weapon_pool(raw: Variant, label: String, warnings: Array) -> Array:
+	if not (raw is Array):
+		return WeaponDefs.default_weapon_pool()
+	var result: Array = []
+	for value in (raw as Array):
+		var type_id: String = str(value)
+		if not WeaponDefs.is_valid_type(type_id):
+			warnings.append("%s: неизвестный тип оружия «%s» отброшен" % [label, type_id])
+			continue
+		if not result.has(type_id):
+			result.append(type_id)
+	if result.is_empty():
+		return WeaponDefs.default_weapon_pool()
+	return result
 
 
 static func _migrate_legacy_walker(raw_props: Dictionary) -> Dictionary:

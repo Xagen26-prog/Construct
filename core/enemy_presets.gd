@@ -69,6 +69,10 @@ const FIELDS: Array = [
 	{"section": "spawn", "key": "min_floor", "label": "Мин. этаж", "type": "int", "min": 0, "max": 999, "step": 1, "default": 1},
 	{"section": "spawn", "key": "max_floor", "label": "Макс. этаж", "type": "int", "min": 0, "max": 999, "step": 1, "default": 99},
 	{"section": "spawn", "key": "elite_pool", "label": "Пул элиты (JSON)", "type": "array", "default": []},
+	# loot
+	{"section": "loot", "key": "drop_chance", "label": "Шанс дропа", "type": "float", "min": 0.0, "max": 1.0, "step": 0.05, "default": 0.0},
+	{"section": "loot", "key": "drop_kind", "label": "Вид дропа", "type": "enum", "options": ["none", "coin", "heart", "weapon"], "labels": ["Нет", "Монета", "Сердце", "Оружие"], "default": "none"},
+	{"section": "loot", "key": "weapon_pool", "label": "Пул оружия (JSON)", "type": "array", "default": ["sword", "spear", "bow"]},
 ]
 
 const SECTION_TITLES: Dictionary = {
@@ -79,6 +83,7 @@ const SECTION_TITLES: Dictionary = {
 	"resistances": "Сопротивления",
 	"env_interactions": "Взаимодействие со средой",
 	"spawn": "Спавн",
+	"loot": "Лут",
 }
 
 const INSTANCE_KEYS: Array = [

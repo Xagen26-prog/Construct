@@ -1,10 +1,11 @@
 class_name ShopAltar
 extends Area2D
 ## Алтарь торговца: при касании пытается списать монеты через ctx.try_buy().
-## Props: price (1..10), loot_type (heal|relic).
+## Props: price (1..10), loot_type (heal|relic|weapon), weapon_pool.
 
 var price: int = 3
 var loot_type: String = "heal"
+var weapon_pool: Array = ["sword", "spear", "bow"]
 var sold: bool = false
 var ctx: Node = null
 
@@ -26,7 +27,9 @@ func _ready() -> void:
 
 func apply_props(props: Dictionary) -> void:
 	price = clampi(int(props.get("price", 3)), 1, 10)
-	loot_type = "relic" if str(props.get("loot_type", "heal")) == "relic" else "heal"
+	var raw_type: String = str(props.get("loot_type", "heal"))
+	loot_type = raw_type if raw_type in ["heal", "relic", "weapon"] else "heal"
+	weapon_pool = WeaponDefs.normalize_pool(props.get("weapon_pool", WeaponDefs.default_weapon_pool()))
 	queue_redraw()
 
 
@@ -40,7 +43,7 @@ func _on_body_entered(body: Node) -> void:
 	var run_ctx: Node = ctx if ctx != null else body.ctx
 	if run_ctx == null or not run_ctx.has_method("try_buy"):
 		return
-	if bool(run_ctx.try_buy(price, loot_type, position)):
+	if bool(run_ctx.try_buy(price, loot_type, position, weapon_pool)):
 		sold = true
 		queue_redraw()
 
@@ -54,11 +57,18 @@ func _draw() -> void:
 	draw_rect(Rect2(-14.0, 2.0, 28.0, 10.0), stone.darkened(0.12))
 	draw_rect(Rect2(-20.0, 12.0, 40.0, 10.0), Color("#334155"), false, 2.0)
 	var gem: Color = Color("#c084fc") if loot_type == "relic" else Color("#f87171")
+	if loot_type == "weapon":
+		gem = Color("#60a5fa")
 	if sold:
 		draw_circle(Vector2(0.0, -8.0), 12.0, Color(0.2, 0.25, 0.34, 0.55))
 		return
 	draw_circle(Vector2(0.0, -9.0), 20.0, Color(gem.r, gem.g, gem.b, 0.16))
-	if loot_type == "relic":
+	if loot_type == "weapon":
+		draw_line(Vector2(-10.0, 0.0), Vector2(9.0, -18.0), Color("#78350f"), 4.0)
+		draw_line(Vector2(-8.0, -2.0), Vector2(10.0, -19.0), Color("#f8fafc"), 3.0)
+		draw_line(Vector2(-8.0, -2.0), Vector2(10.0, -19.0), gem, 1.4)
+		draw_line(Vector2(-14.0, -5.0), Vector2(-5.0, 4.0), Color("#f59e0b"), 3.0)
+	elif loot_type == "relic":
 		draw_colored_polygon(PackedVector2Array([Vector2(0.0, -24.0), Vector2(12.0, -10.0), Vector2(0.0, 2.0), Vector2(-12.0, -10.0)]), gem)
 		draw_line(Vector2(-12.0, -10.0), Vector2(12.0, -10.0), Color("#f3e8ff"), 2.0)
 		draw_line(Vector2(0.0, -24.0), Vector2(0.0, 2.0), Color("#f3e8ff"), 1.5)

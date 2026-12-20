@@ -1,10 +1,11 @@
 class_name Chest
 extends Area2D
 ## Сундук: открывается при касании игроком и выбрасывает лут через RoomRuntime.
-## Props: loot_type (coin|heal|relic), amount (1..10).
+## Props: loot_type (coin|heart|relic|weapon|random), amount (1..10), weapon_pool.
 
 var loot_type: String = "coin"
 var amount: int = 3
+var weapon_pool: Array = ["sword", "spear", "bow"]
 var opened: bool = false
 var ctx: Node = null
 
@@ -26,8 +27,11 @@ func _ready() -> void:
 
 func apply_props(props: Dictionary) -> void:
 	var raw_type: String = str(props.get("loot_type", "coin"))
-	loot_type = raw_type if raw_type == "coin" or raw_type == "heal" or raw_type == "relic" else "coin"
+	if raw_type == "heal":
+		raw_type = "heart"
+	loot_type = raw_type if raw_type in ["coin", "heart", "relic", "weapon", "random"] else "coin"
 	amount = clampi(int(props.get("amount", 3)), 1, 10)
+	weapon_pool = WeaponDefs.normalize_pool(props.get("weapon_pool", WeaponDefs.default_weapon_pool()))
 	queue_redraw()
 
 
@@ -43,7 +47,7 @@ func _on_body_entered(body: Node) -> void:
 	var drop_origin: Vector2 = position + Vector2(0.0, -8.0)
 	var runtime: Node = get_parent()
 	if runtime != null and runtime.has_method("drop_loot"):
-		runtime.drop_loot(loot_type, amount, drop_origin)
+		runtime.drop_loot(loot_type, amount, drop_origin, weapon_pool)
 	if ctx != null and ctx.has_method("fx_play"):
 		ctx.fx_play("chest_open", drop_origin)
 	elif ctx != null and ctx.has_method("fx_burst"):

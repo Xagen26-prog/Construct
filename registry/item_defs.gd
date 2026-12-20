@@ -21,6 +21,7 @@ const CATEGORIES: Array = [
 	{"id": "interactive", "title": "Интерактив"},
 	{"id": "connectors", "title": "Двери"},
 	{"id": "loot_spawners", "title": "Лут и спавн"},
+	{"id": "items", "title": "Предметы"},
 	{"id": "decor", "title": "Декор"},
 ]
 
@@ -146,6 +147,17 @@ const ITEMS: Array = [
 			{"key": "patrol_points", "label": "Точки патруля (JSON)", "type": "array", "default": []},
 			{"key": "override_stats", "label": "Оверрайды (JSON)", "type": "dict", "default": {}},
 			{"key": "drop_override", "label": "Дроп (id)", "type": "string", "max_len": 64, "default": ""},
+			{"key": "drop_chance", "label": "Шанс дропа", "type": "float", "min": 0.0, "max": 1.0, "step": 0.05, "default": 0.0},
+			{
+				"key": "drop_kind", "label": "Вид дропа", "type": "enum", "default": "none",
+				"options": [
+					{"value": "none", "label": "Нет"},
+					{"value": "coin", "label": "Монета"},
+					{"value": "heart", "label": "Сердце"},
+					{"value": "weapon", "label": "Оружие"},
+				],
+			},
+			{"key": "weapon_pool", "label": "Пул оружия", "type": "array", "default": ["sword", "spear", "bow"]},
 		],
 	},
 
@@ -166,8 +178,10 @@ const ITEMS: Array = [
 				"options": [
 					{"value": "heal", "label": "Лечение"},
 					{"value": "relic", "label": "Реликвия"},
+					{"value": "weapon", "label": "Оружие"},
 				],
 			},
+			{"key": "weapon_pool", "label": "Пул оружия", "type": "array", "default": ["sword", "spear", "bow"]},
 		],
 	},
 	{
@@ -240,10 +254,42 @@ const ITEMS: Array = [
 				"key": "loot_type", "label": "Тип лута", "type": "enum", "default": "coin",
 				"options": [
 					{"value": "coin", "label": "Монеты"},
-					{"value": "heal", "label": "Лечение"},
+					{"value": "heart", "label": "Сердце"},
 					{"value": "relic", "label": "Реликвия"},
+					{"value": "weapon", "label": "Оружие"},
+					{"value": "random", "label": "Случайное оружие"},
 				],
 			},
+			{"key": "weapon_pool", "label": "Пул оружия", "type": "array", "default": ["sword", "spear", "bow"]},
+		],
+	},
+	{
+		"id": "weapon_pickup", "name": "Оружие", "category": "items", "layer": "objects",
+		"scene": "res://entities/weapon_pickup.tscn", "icon": "res://registry/icons/weapon.svg",
+		"color": "#60a5fa",
+		"props": [
+			{
+				"key": "weapon_type", "label": "Тип оружия", "type": "enum", "default": "sword",
+				"options": [
+					{"value": "sword", "label": "Меч"},
+					{"value": "spear", "label": "Копьё"},
+					{"value": "bow", "label": "Лук"},
+				],
+			},
+			{
+				"key": "rarity", "label": "Редкость", "type": "enum", "default": "common",
+				"options": [
+					{"value": "common", "label": "Обычное"},
+					{"value": "rare", "label": "Редкое"},
+					{"value": "epic", "label": "Эпическое"},
+				],
+			},
+			{"key": "damage", "label": "Урон (0 = авто)", "type": "float", "min": 0.0, "max": 20.0, "step": 0.5, "default": 0.0},
+			{"key": "cooldown", "label": "Перезарядка, с (0 = авто)", "type": "float", "min": 0.0, "max": 3.0, "step": 0.02, "default": 0.0},
+			{"key": "reach", "label": "Дальность (0 = авто)", "type": "float", "min": 0.0, "max": 800.0, "step": 2.0, "default": 0.0},
+			{"key": "knockback", "label": "Отбрасывание (0 = авто)", "type": "float", "min": 0.0, "max": 600.0, "step": 10.0, "default": 0.0},
+			{"key": "arrow_speed", "label": "Скорость стрелы (0 = авто)", "type": "float", "min": 0.0, "max": 1200.0, "step": 20.0, "default": 0.0},
+			{"key": "max_arrows", "label": "Лимит стрел (0 = авто)", "type": "int", "min": 0, "max": 12, "step": 1, "default": 0},
 		],
 	},
 

@@ -45,6 +45,12 @@ static func register_input_actions() -> void:
 	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
 	_add_key_action("jump", [KEY_SPACE, KEY_W, KEY_UP, KEY_Z])
 	_add_key_action("dash", [KEY_SHIFT, KEY_X, KEY_K])
+	_add_key_action("attack", [KEY_J])
+	if InputMap.has_action("attack"):
+		var attack_mouse: InputEventMouseButton = InputEventMouseButton.new()
+		attack_mouse.button_index = MOUSE_BUTTON_LEFT
+		if not InputMap.action_has_event("attack", attack_mouse):
+			InputMap.action_add_event("attack", attack_mouse)
 	_add_key_action("pause", [KEY_ESCAPE, KEY_P])
 	_add_key_action("restart", [KEY_R])
 

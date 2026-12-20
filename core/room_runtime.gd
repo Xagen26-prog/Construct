@@ -9,6 +9,7 @@ extends Node2D
 
 const ONE_WAY_TOP_OFFSET: float = 8.0
 const ONE_WAY_THICKNESS: float = 12.0
+const MAX_WEAPON_PICKUPS: int = 6
 
 const LOOT_OFFSETS: Array = [
 	Vector2(0.0, -30.0), Vector2(-32.0, -12.0), Vector2(32.0, -12.0),
@@ -20,6 +21,7 @@ const LOOT_OFFSETS: Array = [
 var _room: RoomData = null
 var _ctx: Node = null
 var _transitions_enabled: bool = true
+var _fallback_loot_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func get_room() -> RoomData:
@@ -36,6 +38,7 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 	_build_static(_room)
 	_build_floor(_room)
 	_build_terrain_polygons(_room)
+	_fallback_loot_rng.seed = 1357911
 	_build_entities(_room)
 	if _transitions_enabled:
 		_build_connector_areas(_room)
@@ -233,6 +236,18 @@ func _walker_runtime_props(entry: Dictionary) -> Dictionary:
 	var combat: Dictionary = resolved.get("combat", {})
 	var visual: Dictionary = resolved.get("visual", {})
 	var instance: Dictionary = resolved.get("instance", {})
+	var preset_loot: Dictionary = resolved.get("loot", {})
+	var entry_props: Dictionary = entry.get("props", {})
+	var drop_chance_value: float = float(preset_loot.get("drop_chance", 0.0))
+	var drop_kind_value: String = str(preset_loot.get("drop_kind", "none"))
+	var weapon_pool_value: Variant = preset_loot.get("weapon_pool", WeaponDefs.default_weapon_pool())
+	# Значения экземпляра в инспекторе важнее секции loot пресета, если они заданы.
+	var entry_chance: float = float(entry_props.get("drop_chance", 0.0))
+	var entry_kind: String = str(entry_props.get("drop_kind", "none"))
+	if entry_chance > 0.0 or entry_kind != "none":
+		drop_chance_value = entry_chance
+		drop_kind_value = entry_kind
+		weapon_pool_value = entry_props.get("weapon_pool", WeaponDefs.default_weapon_pool())
 	return {
 		"speed": int(round(clampf(float(physics.get("move_speed", 70.0)), 30.0, 220.0))),
 		"hp": int(clampf(float(combat.get("max_hp", 3)), 1.0, 10.0)),
@@ -242,6 +257,9 @@ func _walker_runtime_props(entry: Dictionary) -> Dictionary:
 		"sprite_path": str(resolved.get("sprite_path", "")),
 		"scale_multiplier": float(visual.get("scale_multiplier", 1.0)),
 		"palette_override": str(visual.get("palette_override", "")),
+		"drop_chance": clampf(drop_chance_value, 0.0, 1.0),
+		"drop_kind": drop_kind_value,
+		"weapon_pool": WeaponDefs.normalize_pool(weapon_pool_value),
 	}
 
 
@@ -341,13 +359,56 @@ func spawn_pickup_at(kind: String, pickup_pos: Vector2, overrides: Dictionary = 
 	return node
 
 
-func drop_loot(kind: String, amount: int, origin: Vector2) -> Array:
+func count_weapon_pickups() -> int:
+	var count: int = 0
+	for child in get_children():
+		if child is WeaponPickup and not child.is_queued_for_deletion() and not bool(child.get("_taken")):
+			count += 1
+	return count
+
+
+func spawn_weapon_pickup(weapon_data: Dictionary, pickup_pos: Vector2, pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
+	## Кладёт оружие на пол. Лишние экземпляры сверх лимита не создаются.
+	if weapon_data.is_empty():
+		return null
+	if count_weapon_pickups() >= MAX_WEAPON_PICKUPS:
+		return null
+	var fastening_pos: Vector2 = pickup_pos
+	if _room != null:
+		var size: Vector2 = RoomRenderer.world_size(_room)
+		fastening_pos.x = clampf(fastening_pos.x, 26.0, size.x - 26.0)
+		fastening_pos.y = clampf(fastening_pos.y, 30.0, size.y - 26.0)
+	var props: Dictionary = WeaponDefs.to_props(weapon_data)
+	var entry: Dictionary = Registry.make_entry("weapon_pickup", props)
+	if entry.is_empty():
+		return null
+	var node: Node = _instantiate_item("weapon_pickup", entry.get("props", {}), fastening_pos)
+	if node == null:
+		return null
+	add_child(node)
+	if node.has_method("bind_context"):
+		node.bind_context(_ctx)
+	if node is WeaponPickup:
+		(node as WeaponPickup).configure_drop(pickup_delay, physics_drop)
+	return node
+
+
+func spawn_random_weapon(pickup_pos: Vector2, weapon_pool: Variant = [], pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
+	var data: Dictionary = {}
+	if _ctx != null and _ctx.has_method("roll_weapon"):
+		data = _ctx.roll_weapon(WeaponDefs.normalize_pool(weapon_pool))
+	else:
+		data = WeaponDefs.roll(_fallback_loot_rng, WeaponDefs.normalize_pool(weapon_pool))
+	return spawn_weapon_pickup(data, pickup_pos, pickup_delay, physics_drop)
+
+
+func drop_loot(kind: String, amount: int, origin: Vector2, weapon_pool: Variant = []) -> Array:
 	## Сундук вызывает этот метод. Раскладка детерминирована, позиции
 	## обрезаются по границам комнаты, чтобы лут не улетел за экран.
 	var result: Array = []
 	var safe_amount: int = clampi(amount, 1, 10)
 	match kind:
-		"heal":
+		"heal", "heart":
 			var hearts: int = mini(2, safe_amount)
 			for index in range(hearts):
 				_append_loot(result, spawn_pickup_at("heart", _loot_position(origin, index), {"heal": 1}))
@@ -357,6 +418,21 @@ func drop_loot(kind: String, amount: int, origin: Vector2) -> Array:
 			_append_loot(result, spawn_pickup_at("relic", _loot_position(origin, 0)))
 			for index in range(safe_amount - 1):
 				_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index + 1), {"value": 1}))
+		"weapon", "random":
+			var chance: float = 1.0
+			if _ctx != null and _ctx.has_method("get_chest_weapon_chance"):
+				chance = clampf(float(_ctx.get_chest_weapon_chance()), 0.0, 1.0)
+			var rolled: bool = true
+			if chance < 1.0:
+				if _ctx != null and _ctx.has_method("loot_chance_roll"):
+					rolled = bool(_ctx.loot_chance_roll(chance))
+				else:
+					rolled = _fallback_loot_rng.randf() < chance
+			if rolled:
+				_append_loot(result, spawn_random_weapon(_loot_position(origin, 0), weapon_pool, 0.0, true))
+			else:
+				for index in range(safe_amount):
+					_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index), {"value": 1}))
 		_:
 			for index in range(safe_amount):
 				_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index), {"value": 1}))
