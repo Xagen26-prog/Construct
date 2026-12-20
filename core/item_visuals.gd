@@ -45,6 +45,8 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 			_draw_chest(canvas, center, alpha)
 		"weapon_pickup":
 			_draw_weapon_pickup(canvas, center, alpha, entry)
+		"gear_pickup":
+			_draw_gear_pickup(canvas, center, alpha, entry)
 		"torch", "banner", "crystal":
 			_draw_decor(canvas, center, alpha, item_id, entry.get("props", {}))
 		_:
@@ -179,7 +181,7 @@ static func _draw_shop_altar(canvas: CanvasItem, center: Vector2, alpha: float, 
 	canvas.draw_rect(Rect2(center + Vector2(-20.0, 12.0), Vector2(40.0, 3.0)), _c(Color("#94a3b8"), alpha))
 	canvas.draw_rect(Rect2(center + Vector2(-14.0, 2.0), Vector2(28.0, 10.0)), _c(stone.darkened(0.12), alpha))
 	var gem: Color = Color("#c084fc") if loot_type == "relic" else Color("#f87171")
-	if loot_type == "weapon":
+	if loot_type == "weapon" or loot_type == "gear":
 		gem = Color("#60a5fa")
 		canvas.draw_circle(center + Vector2(0.0, -9.0), 20.0, Color(gem.r, gem.g, gem.b, 0.16 * alpha))
 		canvas.draw_line(center + Vector2(-10.0, 2.0), center + Vector2(9.0, -16.0), _c(Color("#78350f"), alpha), 4.0)
@@ -284,6 +286,88 @@ static func _draw_weapon_pickup(canvas: CanvasItem, center: Vector2, alpha: floa
 			canvas.draw_line(center + Vector2(-8.0, 8.0), center + Vector2(12.0, -12.0), ink, 3.0)
 			canvas.draw_line(center + Vector2(-8.0, 8.0), center + Vector2(12.0, -12.0), _c(color, alpha), 1.5)
 			canvas.draw_line(center + Vector2(-15.0, 4.0), center + Vector2(-4.0, 15.0), _c(Color("#78350f"), alpha), 3.0)
+
+
+static func draw_gear_icon(canvas: CanvasItem, item: Dictionary, center: Vector2, radius: float = 20.0, alpha: float = 1.0) -> void:
+	## Простой образ на тип слота; цвет — по редкости предмета.
+	if item.is_empty():
+		return
+	var slot_type: String = str(item.get("slot_type", "melee"))
+	var subtype: String = str(item.get("subtype", ""))
+	var color: Color = GearDefs.rarity_color(str(item.get("rarity", "common")))
+	var ink: Color = Color("#f8fafc")
+	var wood: Color = Color("#b45309")
+	var s: float = radius / 20.0
+	match slot_type:
+		"melee":
+			if subtype == "spear":
+				canvas.draw_line(center + Vector2(-16.0, 14.0) * s, center + Vector2(11.0, -10.0) * s, _c(wood, alpha), maxf(3.0 * s, 2.0))
+				canvas.draw_line(center + Vector2(-14.0, 12.0) * s, center + Vector2(12.0, -11.0) * s, _c(color, alpha), maxf(1.5 * s, 1.0))
+				canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(18.0, -16.0) * s, center + Vector2(7.0, -13.0) * s, center + Vector2(12.0, -6.0) * s]), _c(ink, alpha))
+			else:
+				canvas.draw_line(center + Vector2(-10.0, 12.0) * s, center + Vector2(11.0, -11.0) * s, _c(Color("#78350f"), alpha), maxf(4.0 * s, 2.5))
+				canvas.draw_line(center + Vector2(-8.0, 10.0) * s, center + Vector2(12.0, -12.0) * s, _c(ink, alpha), maxf(3.0 * s, 2.0))
+				canvas.draw_line(center + Vector2(-8.0, 10.0) * s, center + Vector2(12.0, -12.0) * s, _c(color, alpha), maxf(1.5 * s, 1.0))
+				canvas.draw_line(center + Vector2(-15.0, 5.0) * s, center + Vector2(-4.0, 15.0) * s, _c(Color("#78350f"), alpha), maxf(3.0 * s, 2.0))
+		"ranged":
+			var bow_center: Vector2 = center + Vector2(4.0, 0.0) * s
+			canvas.draw_arc(bow_center, 15.0 * s, -1.45, 1.45, 16, _c(color, alpha), maxf(3.0 * s, 2.0))
+			canvas.draw_arc(bow_center, 15.0 * s, -1.45, 1.45, 16, _c(ink, alpha), maxf(1.3 * s, 1.0))
+			canvas.draw_line(center + Vector2(2.0, -13.0) * s, center + Vector2(-8.0, 0.0) * s, _c(Color("#e2e8f0"), alpha), maxf(1.5 * s, 1.0))
+			canvas.draw_line(center + Vector2(2.0, 13.0) * s, center + Vector2(-8.0, 0.0) * s, _c(Color("#e2e8f0"), alpha), maxf(1.5 * s, 1.0))
+			canvas.draw_line(center + Vector2(-8.0, 0.0) * s, center + Vector2(14.0, 0.0) * s, _c(ink, alpha), maxf(1.8 * s, 1.0))
+		"helmet":
+			canvas.draw_arc(center + Vector2(0.0, 2.0) * s, 14.0 * s, PI, TAU, 18, _c(color, alpha), maxf(4.0 * s, 2.5))
+			canvas.draw_line(center + Vector2(-14.0, 2.0) * s, center + Vector2(14.0, 2.0) * s, _c(ink, alpha), maxf(2.5 * s, 1.5))
+			canvas.draw_line(center + Vector2(0.0, -12.0) * s, center + Vector2(0.0, 2.0) * s, _c(ink, alpha), maxf(2.0 * s, 1.2))
+			canvas.draw_line(center + Vector2(-14.0, 2.0) * s, center + Vector2(-14.0, 12.0) * s, _c(color, alpha), maxf(3.0 * s, 2.0))
+			canvas.draw_line(center + Vector2(14.0, 2.0) * s, center + Vector2(14.0, 12.0) * s, _c(color, alpha), maxf(3.0 * s, 2.0))
+		"chest":
+			canvas.draw_colored_polygon(PackedVector2Array([
+				center + Vector2(-11.0, -14.0) * s, center + Vector2(11.0, -14.0) * s,
+				center + Vector2(15.0, -4.0) * s, center + Vector2(12.0, 14.0) * s,
+				center + Vector2(-12.0, 14.0) * s, center + Vector2(-15.0, -4.0) * s,
+			]), _c(Color(color.r, color.g, color.b, 0.85 * alpha), alpha))
+			canvas.draw_line(center + Vector2(-11.0, -14.0) * s, center + Vector2(11.0, -14.0) * s, _c(ink, alpha), maxf(2.0 * s, 1.2))
+			canvas.draw_line(center + Vector2(0.0, -14.0) * s, center + Vector2(0.0, 14.0) * s, _c(ink, alpha), maxf(1.5 * s, 1.0))
+			canvas.draw_line(center + Vector2(-12.0, 4.0) * s, center + Vector2(12.0, 4.0) * s, _c(Color("#0f172a"), alpha), maxf(2.0 * s, 1.2))
+		"gloves":
+			canvas.draw_rect(Rect2(center + Vector2(-10.0, -4.0) * s, Vector2(20.0, 16.0) * s), _c(color, alpha))
+			for finger in range(4):
+				var fx: float = -10.0 + float(finger) * 5.5
+				canvas.draw_rect(Rect2(center + Vector2(fx, -15.0) * s, Vector2(4.0, 13.0) * s), _c(color.lightened(0.15), alpha))
+			canvas.draw_rect(Rect2(center + Vector2(-15.0, 0.0) * s, Vector2(6.0, 10.0) * s), _c(color.darkened(0.12), alpha))
+			canvas.draw_line(center + Vector2(-10.0, 8.0) * s, center + Vector2(10.0, 8.0) * s, _c(ink, alpha), maxf(1.8 * s, 1.0))
+		"boots":
+			canvas.draw_rect(Rect2(center + Vector2(-7.0, -15.0) * s, Vector2(12.0, 20.0) * s), _c(color, alpha))
+			canvas.draw_colored_polygon(PackedVector2Array([
+				center + Vector2(-7.0, 5.0) * s, center + Vector2(5.0, 5.0) * s,
+				center + Vector2(17.0, 9.0) * s, center + Vector2(17.0, 14.0) * s,
+				center + Vector2(-7.0, 14.0) * s,
+			]), _c(color.darkened(0.15), alpha))
+			canvas.draw_line(center + Vector2(-8.0, -14.0) * s, center + Vector2(6.0, -14.0) * s, _c(ink, alpha), maxf(2.2 * s, 1.2))
+			canvas.draw_line(center + Vector2(-7.0, 6.0) * s, center + Vector2(16.0, 12.0) * s, _c(ink, alpha), maxf(1.5 * s, 1.0))
+		"ring":
+			canvas.draw_arc(center, 12.0 * s, 0.0, TAU, 24, _c(color, alpha), maxf(4.0 * s, 2.5))
+			canvas.draw_arc(center, 12.0 * s, 0.0, TAU, 24, _c(ink, alpha), maxf(1.2 * s, 1.0))
+			canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(0.0, -19.0) * s, center + Vector2(6.0, -13.0) * s, center + Vector2(0.0, -7.0) * s, center + Vector2(-6.0, -13.0) * s]), _c(color.lightened(0.35), alpha))
+		"artifact":
+			canvas.draw_colored_polygon(PackedVector2Array([
+				center + Vector2(0.0, -18.0) * s, center + Vector2(6.0, -6.0) * s, center + Vector2(18.0, 0.0) * s,
+				center + Vector2(6.0, 6.0) * s, center + Vector2(0.0, 18.0) * s, center + Vector2(-6.0, 6.0) * s,
+				center + Vector2(-18.0, 0.0) * s, center + Vector2(-6.0, -6.0) * s,
+			]), _c(Color(color.r, color.g, color.b, 0.9 * alpha), alpha))
+			canvas.draw_circle(center, 5.0 * s, _c(ink, alpha))
+		_:
+			canvas.draw_circle(center, 13.0 * s, _c(color, alpha))
+
+
+static func _draw_gear_pickup(canvas: CanvasItem, center: Vector2, alpha: float, entry: Dictionary) -> void:
+	var item: Dictionary = GearDefs.resolve_props(entry.get("props", {}))
+	var color: Color = GearDefs.rarity_color(str(item.get("rarity", "common")))
+	canvas.draw_circle(center, 22.0, Color(color.r, color.g, color.b, 0.16 * alpha))
+	canvas.draw_arc(center, 22.0, 0.0, TAU, 24, _c(color, alpha), 2.0)
+	draw_gear_icon(canvas, item, center, 20.0, alpha)
 
 
 static func _draw_decor(canvas: CanvasItem, center: Vector2, alpha: float, item_id: String, props: Dictionary) -> void:

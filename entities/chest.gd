@@ -1,11 +1,11 @@
 class_name Chest
 extends Area2D
 ## Сундук: открывается при касании игроком и выбрасывает лут через RoomRuntime.
-## Props: loot_type (coin|heart|relic|weapon|random), amount (1..10), weapon_pool.
+## Props: loot_type (coin|heart|relic|gear|random), amount (1..10), gear_pool.
 
 var loot_type: String = "coin"
 var amount: int = 3
-var weapon_pool: Array = ["sword", "spear", "bow"]
+var gear_pool: Array = ["melee", "ranged", "helmet", "chest", "gloves", "boots", "ring", "artifact"]
 var opened: bool = false
 var ctx: Node = null
 
@@ -29,9 +29,11 @@ func apply_props(props: Dictionary) -> void:
 	var raw_type: String = str(props.get("loot_type", "coin"))
 	if raw_type == "heal":
 		raw_type = "heart"
-	loot_type = raw_type if raw_type in ["coin", "heart", "relic", "weapon", "random"] else "coin"
+	if raw_type == "weapon":
+		raw_type = "gear"
+	loot_type = raw_type if raw_type in ["coin", "heart", "relic", "gear", "random"] else "coin"
 	amount = clampi(int(props.get("amount", 3)), 1, 10)
-	weapon_pool = WeaponDefs.normalize_pool(props.get("weapon_pool", WeaponDefs.default_weapon_pool()))
+	gear_pool = GearDefs.normalize_pool(props.get("gear_pool", GearDefs.default_pool()))
 	queue_redraw()
 
 
@@ -47,7 +49,7 @@ func _on_body_entered(body: Node) -> void:
 	var drop_origin: Vector2 = position + Vector2(0.0, -8.0)
 	var runtime: Node = get_parent()
 	if runtime != null and runtime.has_method("drop_loot"):
-		runtime.drop_loot(loot_type, amount, drop_origin, weapon_pool)
+		runtime.drop_loot(loot_type, amount, drop_origin, gear_pool)
 	if ctx != null and ctx.has_method("fx_play"):
 		ctx.fx_play("chest_open", drop_origin)
 	elif ctx != null and ctx.has_method("fx_burst"):

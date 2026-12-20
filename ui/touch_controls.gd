@@ -11,6 +11,7 @@ const ACTION_COLORS: Dictionary = {
 	"jump": "прыжок",
 	"dash": "рывок",
 	"attack": "атака",
+	"switch_weapon": "смена оружия",
 }
 
 var dash_available: bool = true
@@ -58,21 +59,37 @@ func _layout() -> void:
 	if w < 1.0 or h < 1.0:
 		return
 	if w < 560.0:
-		# Узкий экран: атака над прыжком, рывок левее и выше; зоны не пересекаются.
+		# Узкий экран: атака над прыжком, смена оружия слева от атаки,
+		# рывок над атакой; круги не пересекаются с запасом 8 px.
 		_rects["move_left"] = {"center": Vector2(56.0, h - 70.0), "radius": 40.0}
 		_rects["move_right"] = {"center": Vector2(144.0, h - 70.0), "radius": 40.0}
 		_rects["jump"] = {"center": Vector2(w - 62.0, h - 74.0), "radius": 42.0}
 		_rects["attack"] = {"center": Vector2(w - 62.0, h - 170.0), "radius": 34.0}
+		_rects["switch_weapon"] = {"center": Vector2(w - 138.0, h - 170.0), "radius": 28.0}
 		if dash_available:
-			_rects["dash"] = {"center": Vector2(w - 160.0, h - 170.0), "radius": 34.0}
+			_rects["dash"] = {"center": Vector2(w - 62.0, h - 252.0), "radius": 32.0}
 	else:
 		_rects["move_left"] = {"center": Vector2(72.0, h - 80.0), "radius": 44.0}
 		_rects["move_right"] = {"center": Vector2(178.0, h - 80.0), "radius": 44.0}
 		_rects["jump"] = {"center": Vector2(w - 82.0, h - 82.0), "radius": 46.0}
 		_rects["attack"] = {"center": Vector2(w - 136.0, h - 188.0), "radius": 34.0}
+		_rects["switch_weapon"] = {"center": Vector2(w - 212.0, h - 188.0), "radius": 28.0}
 		if dash_available:
 			_rects["dash"] = {"center": Vector2(w - 192.0, h - 82.0), "radius": 34.0}
 	queue_redraw()
+
+
+func top_extent_y() -> float:
+	## Верхняя граница зоны кнопок (с запасом нажатия) для панелей, которые её не перекрывают.
+	var top_y: float = -1.0
+	for action in _rects.keys():
+		var info: Dictionary = _rects[action]
+		var center: Vector2 = info.get("center", Vector2.ZERO)
+		var radius: float = float(info.get("radius", 40.0)) + 8.0
+		var y: float = center.y - radius
+		if top_y < 0.0 or y < top_y:
+			top_y = y
+	return top_y
 
 
 func _action_at(local_pos: Vector2) -> String:
@@ -214,4 +231,17 @@ func _draw() -> void:
 					center + Vector2(16.0, -16.0) * s,
 					center + Vector2(9.0, -13.0) * s,
 					center + Vector2(13.0, -9.0) * s,
+				]), ink)
+			"switch_weapon":
+				draw_line(center + Vector2(-13.0, -6.0) * s, center + Vector2(8.0, -6.0) * s, ink, 4.0 * s)
+				draw_colored_polygon(PackedVector2Array([
+					center + Vector2(15.0, -6.0) * s,
+					center + Vector2(6.0, -12.0) * s,
+					center + Vector2(6.0, 0.0) * s,
+				]), ink)
+				draw_line(center + Vector2(13.0, 7.0) * s, center + Vector2(-8.0, 7.0) * s, ink, 4.0 * s)
+				draw_colored_polygon(PackedVector2Array([
+					center + Vector2(-15.0, 7.0) * s,
+					center + Vector2(-6.0, 1.0) * s,
+					center + Vector2(-6.0, 13.0) * s,
 				]), ink)

@@ -67,7 +67,7 @@ func _run_all() -> void:
 	await _test_unarmed_cannot_attack()
 	await _test_weapon_swap_drop()
 	_test_save_load_and_legacy_json()
-	_test_deterministic_loot()
+	await _test_deterministic_loot()
 	print("WEAPON CHECKS: %d passed, %d failed" % [_checks - _failures, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -164,26 +164,30 @@ func _test_weapon_swap_drop() -> void:
 	await _place_player(run)
 	run._player.equip_weapon(WeaponDefs.make_weapon("sword", "common"))
 	var pickup_node: Node = run._runtime.spawn_weapon_pickup(WeaponDefs.make_weapon("spear", "rare"), run._player.position, 0.0, false)
-	_check(pickup_node is WeaponPickup, "weapon pickup spawns")
-	if pickup_node is WeaponPickup:
-		var pickup: WeaponPickup = pickup_node
-		run.on_pickup(pickup, pickup.position)
+	_check(pickup_node is GearPickup, "weapon pickup spawns as gear pickup")
+	if pickup_node is GearPickup:
+		var pickup: GearPickup = pickup_node
+		var picked_item: Dictionary = pickup.get_gear()
+		var picked_id: int = int(picked_item.get("id", -1))
+		var accepted: bool = run.try_pickup_gear(pickup, pickup.position)
 		pickup.queue_free()
 		await process_frame
 		await physics_frame
+		_check(accepted, "picked weapon goes to bag")
+		_check(run._player.bag.count() == 1, "bag has one picked weapon")
 		var equipped: Dictionary = run._player.get_weapon()
-		_check(str(equipped.get("type", "")) == "spear", "player equips new weapon")
-		var dropped: WeaponPickup = null
-		for child in run._runtime.get_children():
-			if child is WeaponPickup and not child.is_queued_for_deletion():
-				var candidate: WeaponPickup = child
-				if str(candidate.get_weapon().get("type", "")) == "sword":
-					dropped = candidate
-					break
-		_check(dropped != null, "old weapon drops on the floor")
-		if dropped != null:
-			_check(dropped.pickup_delay_left > 0.0, "dropped weapon has pickup delay")
-			_check(dropped.physics_drop, "dropped weapon uses gravity")
+		_check(str(equipped.get("type", "")) == "sword", "melee slot stays occupied")
+		var picked: Dictionary = run._player.bag.get_item(picked_id)
+		_check(str(picked.get("subtype", "")) == "spear", "picked spear is in the bag")
+		# Надевание из сумки в занятый слот обменивает предметы: старый меч идёт в сумку.
+		if not picked.is_empty():
+			_check(run._player.equipment.equip(picked_id, "melee"), "equip from bag swaps melee slot")
+			_check(str(run._player.get_weapon().get("type", "")) == "spear", "player equips new weapon")
+			var old_in_bag: bool = false
+			for item in run._player.bag.items():
+				if item is Dictionary and str((item as Dictionary).get("subtype", "")) == "sword":
+					old_in_bag = true
+			_check(old_in_bag, "old weapon returns to the bag")
 	await _clear_run(run)
 
 

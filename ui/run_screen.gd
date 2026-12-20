@@ -45,6 +45,9 @@ var _loot_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _run_start_weapon: String = "none"
 var _weapon_drop_chance: float = DEFAULT_WEAPON_DROP_CHANCE
 var _run_seed: int = DEFAULT_RUN_SEED
+var _run_bag_capacity: int = Bag.DEFAULT_CAPACITY
+var _run_auto_equip: bool = true
+var _run_starting_gear: Dictionary = {}
 
 var _hud: PanelContainer
 var _hp_label: Label
@@ -56,7 +59,12 @@ var _weapon_label: Label
 var _weapon_cooldown_bar: ProgressBar
 var _pause_button: Button
 var _restart_button: Button
+var _bag_button: Button
 var _toast_label: Label
+var _inventory_panel: InventoryPanel
+var _inventory_open: bool = false
+var _quick_bar: PanelContainer
+var _quick_cells: Array = []
 
 var _overlay: Control
 var _overlay_title: Label
@@ -123,6 +131,8 @@ func _ready() -> void:
 	_player.bind_context(self)
 	_player.hp_changed.connect(_on_hp_changed)
 	_player.weapon_changed.connect(_on_weapon_changed)
+	_player.inventory_changed.connect(_on_player_inventory_changed)
+	_player.stats_changed.connect(_on_player_stats_changed)
 	_projectiles = Node2D.new()
 	_projectiles.name = "Projectiles"
 	_actors.add_child(_projectiles)
@@ -135,6 +145,14 @@ func _ready() -> void:
 	_fx_rng.seed = 246813579
 
 	_build_hud()
+	_build_quick_bar()
+
+	_inventory_panel = InventoryPanel.new()
+	_inventory_panel.name = "InventoryPanel"
+	add_child(_inventory_panel)
+	_inventory_panel.setup(_player)
+	_inventory_panel.drop_requested.connect(_on_inventory_drop_requested)
+	_inventory_panel.quick_slot_requested.connect(_on_inventory_quick_slot_requested)
 
 	_toast_label = UiKit.label("", 17, GamePalette.TEXT)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -183,7 +201,12 @@ func setup(payload: Dictionary) -> void:
 	var run_options: Dictionary = run_options_raw if run_options_raw is Dictionary else {}
 	var start_weapon: String = str(run_options.get("start_weapon", "none"))
 	_run_start_weapon = start_weapon if WeaponDefs.is_valid_type(start_weapon) else "none"
-	_weapon_drop_chance = maxf(0.0, float(run_options.get("weapon_drop_chance", DEFAULT_WEAPON_DROP_CHANCE)))
+	var drop_raw: Variant = run_options.get("gear_drop_chance", run_options.get("weapon_drop_chance", DEFAULT_WEAPON_DROP_CHANCE))
+	_weapon_drop_chance = maxf(0.0, float(drop_raw))
+	_run_bag_capacity = clampi(int(run_options.get("bag_capacity", Bag.DEFAULT_CAPACITY)), Bag.MIN_CAPACITY, Bag.MAX_CAPACITY)
+	_run_auto_equip = bool(run_options.get("auto_equip", true))
+	var raw_start_gear: Variant = run_options.get("starting_gear", {})
+	_run_starting_gear = (raw_start_gear as Dictionary).duplicate(true) if raw_start_gear is Dictionary else {}
 	_run_seed = int(run_options.get("seed", DEFAULT_RUN_SEED))
 	_reset_and_start()
 
@@ -252,6 +275,10 @@ func _build_hud() -> void:
 	_weapon_cooldown_bar.value = 0.0
 	stats_row.add_child(_weapon_cooldown_bar)
 
+	_bag_button = UiKit.button("Сумка", false, 44, 86)
+	_bag_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bag_button.pressed.connect(_toggle_inventory)
+	row.add_child(_bag_button)
 	_pause_button = UiKit.button("Пауза", false, 44, 82)
 	_pause_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_pause_button.pressed.connect(_pause)
@@ -260,6 +287,92 @@ func _build_hud() -> void:
 	_restart_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_restart_button.pressed.connect(_restart_same_seed)
 	row.add_child(_restart_button)
+
+
+func _build_quick_bar() -> void:
+	_quick_bar = PanelContainer.new()
+	_quick_bar.name = "QuickBar"
+	_quick_bar.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.05, 0.08, 0.14, 0.88), 8, GamePalette.STROKE, 1, 6, 4))
+	_quick_bar.z_index = 6
+	add_child(_quick_bar)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_quick_bar.add_child(scroll)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(row)
+	for number in range(1, 10):
+		var cell: GearIconButton = GearIconButton.new()
+		cell.custom_minimum_size = Vector2(48.0, 48.0)
+		cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cell.pressed.connect(_on_quick_cell_pressed.bind(number))
+		row.add_child(cell)
+		_quick_cells.append(cell)
+	_layout_quick_bar()
+	_refresh_quick_bar()
+
+
+func _layout_quick_bar() -> void:
+	if _quick_bar == null:
+		return
+	var bar_width: float = minf(maxf(size.x - 16.0, 200.0), 9.0 * 48.0 + 8.0 * 4.0 + 26.0)
+	_quick_bar.position = Vector2(maxf(size.x - bar_width - 8.0, 8.0), HUD_HEIGHT + 4.0)
+	_quick_bar.size = Vector2(bar_width, 64.0)
+
+
+func _refresh_quick_bar() -> void:
+	if _quick_cells.is_empty() or _player == null:
+		return
+	var active_slot: String = _player.equipment.active_weapon_slot
+	for number in range(1, 10):
+		var cell: GearIconButton = _quick_cells[number - 1] as GearIconButton
+		if cell == null:
+			continue
+		var item: Dictionary = {}
+		var caption: String = ""
+		var empty_hint: String = "—"
+		var selected: bool = false
+		if number == 1:
+			item = _player.equipment.get_slot("melee")
+			selected = active_slot == "melee" and not item.is_empty()
+		elif number == 2:
+			item = _player.equipment.get_slot("ranged")
+			selected = active_slot == "ranged" and not item.is_empty()
+		else:
+			item = _player.get_quick_slot_item(number)
+			empty_hint = ""
+		if not item.is_empty():
+			caption = str(item.get("name", ""))
+		cell.set_item_data(item, empty_hint, str(number), caption)
+		cell.selected = selected
+		cell.queue_redraw()
+
+
+func _on_quick_cell_pressed(number: int) -> void:
+	if _player == null or _finished or _paused_game:
+		return
+	if number == 1:
+		_player.request_active_slot("melee")
+	elif number == 2:
+		_player.request_active_slot("ranged")
+	else:
+		_player.use_quick_slot(number)
+	_refresh_quick_bar()
+	_refresh_weapon_hud()
+
+
+func _on_player_inventory_changed() -> void:
+	_refresh_quick_bar()
+	_refresh_weapon_hud()
+
+
+func _on_player_stats_changed(_stats: Dictionary) -> void:
+	_refresh_hud()
 
 
 func _build_overlay() -> void:
@@ -355,7 +468,7 @@ func _reset_and_start() -> void:
 		_toast_label.visible = false
 	_loot_rng.seed = _run_seed
 	_clear_arrows()
-	_apply_start_weapon()
+	_set_inventory_open(false)
 	_player.set_input_enabled(true)
 	if _touch_controls.visible:
 		_touch_controls.set_active(true)
@@ -389,10 +502,12 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 	_transition_lock = TRANSITION_COOLDOWN
 	if revive_player:
 		_player.revive(spawn_pos)
+		_apply_start_loadout()
 	else:
 		_player.reset_for_room(spawn_pos, 0.45)
 	_layout_room()
 	_refresh_hud()
+	_refresh_quick_bar()
 
 
 func _configure_player_from_room() -> void:
@@ -416,7 +531,54 @@ func _configure_player_from_room() -> void:
 		_touch_controls.dash_available = _player.dash_enabled
 
 
+func _build_start_item(slot: String, choice: String) -> Dictionary:
+	if slot == "melee":
+		var subtype: String = choice if choice == "sword" or choice == "spear" else "sword"
+		return GearDefs.make_item("melee", "common", subtype)
+	if slot == "ranged":
+		return GearDefs.make_item("ranged", "common", "bow")
+	var slot_type: String = "ring" if (slot == "ring1" or slot == "ring2") else choice
+	if slot_type == "ring1" or slot_type == "ring2":
+		slot_type = "ring"
+	if slot_type == "melee" or slot_type == "ranged":
+		return {}
+	if not GearDefs.is_valid_slot_type(slot_type):
+		return {}
+	return GearDefs.make_item(slot_type, "common")
+
+
+func _apply_start_loadout() -> void:
+	## Стартовая экипировка и параметры сумки из настроек забега.
+	if _player == null:
+		return
+	_player.auto_equip = _run_auto_equip
+	_player.bag.set_capacity(_run_bag_capacity)
+	for raw_slot in Equipment.SLOTS:
+		var slot: String = str(raw_slot)
+		var choice: String = str(_run_starting_gear.get(slot, "none"))
+		if choice == "" or choice == "none":
+			continue
+		var item: Dictionary = _build_start_item(slot, choice)
+		if item.is_empty():
+			continue
+		_player.equipment.force_equip_item(item, slot)
+	# Старая настройка start_weapon продолжает работать, если оружие не задано слотами.
+	if _run_start_weapon != "none" and WeaponDefs.is_valid_type(_run_start_weapon):
+		if _player.equipment.get_slot("melee").is_empty() and _player.equipment.get_slot("ranged").is_empty():
+			var legacy_item: Dictionary = GearDefs.make_item("ranged" if _run_start_weapon == "bow" else "melee", "common", _run_start_weapon)
+			_player.equipment.force_equip_item(legacy_item, "ranged" if _run_start_weapon == "bow" else "melee")
+	if not _player.equipment.get_slot("melee").is_empty():
+		_player.equipment.force_active_slot("melee")
+	elif not _player.equipment.get_slot("ranged").is_empty():
+		_player.equipment.force_active_slot("ranged")
+	else:
+		_player.equipment.force_active_slot("melee")
+	_player._refresh_active_weapon()
+	_refresh_quick_bar()
+
+
 func _apply_start_weapon() -> void:
+	## Совместимость: старое стартовое оружие без остальной экипировки.
 	if _player == null:
 		return
 	if _run_start_weapon == "none" or not WeaponDefs.is_valid_type(_run_start_weapon):
@@ -480,15 +642,24 @@ func roll_weapon(weapon_pool: Variant = []) -> Dictionary:
 	return WeaponDefs.roll(_loot_rng, WeaponDefs.normalize_pool(weapon_pool))
 
 
+func roll_gear(gear_pool: Variant = []) -> Dictionary:
+	## Детерминированный выбор предмета экипировки из seeded RNG забега.
+	return GearDefs.roll(_loot_rng, GearDefs.normalize_pool(gear_pool))
+
+
 func loot_chance_roll(chance: float) -> bool:
 	return _loot_rng.randf() < clampf(chance, 0.0, 1.0)
 
 
-func get_chest_weapon_chance() -> float:
+func get_chest_gear_chance() -> float:
 	return clampf(_weapon_drop_chance, 0.0, 1.0)
 
 
-func roll_enemy_loot(drop_chance: float, drop_kind: String, weapon_pool: Array, local_pos: Vector2) -> void:
+func get_chest_weapon_chance() -> float:
+	return get_chest_gear_chance()
+
+
+func roll_enemy_loot(drop_chance: float, drop_kind: String, gear_pool: Array, local_pos: Vector2) -> void:
 	if _finished or _paused_game or _runtime == null:
 		return
 	var chance: float = clampf(drop_chance * _weapon_drop_chance, 0.0, 1.0)
@@ -497,8 +668,8 @@ func roll_enemy_loot(drop_chance: float, drop_kind: String, weapon_pool: Array, 
 	if not loot_chance_roll(chance):
 		return
 	match drop_kind:
-		"weapon":
-			_runtime.spawn_random_weapon(local_pos + Vector2(0.0, 18.0), weapon_pool, 0.0, true)
+		"gear", "weapon":
+			_runtime.spawn_random_gear(local_pos + Vector2(0.0, 18.0), gear_pool, 0.0, true)
 		"heart":
 			_runtime.spawn_pickup_at("heart", local_pos + Vector2(0.0, 18.0), {"heal": 1})
 		"coin":
@@ -512,8 +683,29 @@ func on_weapon_hit(local_pos: Vector2) -> void:
 	_apply_hitstop(minf(GameConfig.FX_HITSTOP_TIME, 0.05))
 
 
+func on_weapon_crit(local_pos: Vector2) -> void:
+	if _finished or _paused_game:
+		return
+	fx_burst(local_pos, Color("#fde047"), 8)
+
+
+func on_player_block(local_pos: Vector2, _source_pos: Vector2 = Vector2.ZERO) -> void:
+	if _finished or _paused_game:
+		return
+	fx_burst(local_pos + Vector2(0.0, -10.0), Color("#93c5fd"), 10)
+	fx_play("enemy_hit", local_pos)
+	notify("Блок!")
+
+
+func on_coin_magnet(local_pos: Vector2) -> void:
+	if _finished or _paused_game or _runtime == null:
+		return
+	_runtime.magnet_coins(local_pos, 150.0)
+
+
 func _on_weapon_changed(_data: Dictionary) -> void:
 	_refresh_weapon_hud()
+	_refresh_quick_bar()
 
 
 func _refresh_weapon_hud() -> void:
@@ -527,7 +719,8 @@ func _refresh_weapon_hud() -> void:
 		_weapon_cooldown_bar.value = 0.0
 		return
 	var color: Color = data.get("color", Color("#cbd5e1")) if data.get("color", null) is Color else Color("#cbd5e1")
-	_weapon_label.text = "%s · %s" % [str(data.get("name", "Оружие")), str(data.get("rarity_title", ""))]
+	var slot_title: String = GearDefs.slot_title(_player.get_active_slot())
+	_weapon_label.text = "%s: %s · %s" % [slot_title, str(data.get("name", "Оружие")), str(data.get("rarity_title", ""))]
 	_weapon_label.add_theme_color_override("font_color", color)
 	_weapon_icon.set_weapon(str(data.get("type", "sword")), color)
 	_weapon_cooldown_bar.value = _player.get_attack_cooldown_ratio()
@@ -583,6 +776,7 @@ func _exit_tree() -> void:
 func _pause() -> void:
 	if _finished or _paused_game:
 		return
+	_set_inventory_open(false)
 	_paused_game = true
 	if get_tree() != null:
 		get_tree().paused = true
@@ -615,6 +809,7 @@ func _finish(won: bool, title: String) -> void:
 	if _finished:
 		return
 	_finished = true
+	_set_inventory_open(false)
 	_paused_game = false
 	_stop_hitstop()
 	if _fx != null:
@@ -685,6 +880,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("restart"):
 		if not event.is_echo() and not _paused_game:
 			_restart_same_seed()
+			get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("inventory"):
+		if not event.is_echo() and not _paused_game and not _finished:
+			_toggle_inventory()
 			get_viewport().set_input_as_handled()
 
 
@@ -896,6 +1095,35 @@ func _on_hp_changed(_hp: int, _max_hp: int) -> void:
 	_refresh_hud()
 
 
+func try_pickup_gear(pickup: Node, local_pos: Vector2) -> bool:
+	## Вызывается GearPickup: false — предмет остаётся на полу (например, сумка полна).
+	if _finished or _paused_game or pickup == null or _player == null:
+		return false
+	return _pickup_gear_item(pickup, local_pos)
+
+
+func _pickup_gear_item(pickup: Node, local_pos: Vector2) -> bool:
+	if _player == null or pickup == null:
+		return false
+	var item: Dictionary = pickup.get_gear() if pickup.has_method("get_gear") else {}
+	if item.is_empty():
+		return false
+	if not _player.bag.add(item):
+		notify("Сумка полна")
+		return false
+	var item_name: String = str(item.get("name", ""))
+	var rarity_id: String = str(item.get("rarity", "common"))
+	notify("%s (%s) в сумме" % [item_name, GearDefs.rarity_short(rarity_id)])
+	if _player.auto_equip:
+		var free_slot: String = _player.equipment.free_slot_for(item)
+		if free_slot != "":
+			_player.equipment.equip(int(item.get("id", -1)), free_slot)
+	fx_play("pickup_relic", local_pos)
+	_refresh_hud()
+	_refresh_quick_bar()
+	return true
+
+
 func on_pickup(pickup: Node, local_pos: Vector2) -> void:
 	if _finished or _paused_game or pickup == null:
 		return
@@ -915,17 +1143,8 @@ func on_pickup(pickup: Node, local_pos: Vector2) -> void:
 				fx_play("pickup_heal", local_pos)
 			else:
 				notify("HP уже полон")
-		"weapon":
-			var new_weapon: Dictionary = pickup.get_weapon() if pickup.has_method("get_weapon") else {}
-			if not new_weapon.is_empty():
-				var old_weapon: Dictionary = _player.get_weapon()
-				if not old_weapon.is_empty():
-					var drop_pos: Vector2 = _player.position + Vector2(-22.0 * float(_player.facing), -8.0)
-					if _runtime != null:
-						_runtime.spawn_weapon_pickup(old_weapon, drop_pos, 0.6, true)
-				_player.equip_weapon(new_weapon)
-				fx_play("pickup_relic", local_pos)
-				notify("Оружие: %s" % str(new_weapon.get("name", "")))
+		"gear", "weapon":
+			_pickup_gear_item(pickup, local_pos)
 	_refresh_hud()
 
 
@@ -940,11 +1159,11 @@ func try_buy(price: int, loot_type: String, local_pos: Vector2, weapon_pool: Var
 		notify("HP уже полон")
 		return false
 	_stats["coins"] = int(_stats["coins"]) - cost
-	if loot_type == "weapon":
+	if loot_type == "gear" or loot_type == "weapon":
 		if _runtime != null:
-			_runtime.spawn_random_weapon(local_pos + Vector2(0.0, 20.0), weapon_pool, 0.25, true)
+			_runtime.spawn_random_gear(local_pos + Vector2(0.0, 20.0), weapon_pool, 0.25, true)
 		fx_play("pickup_relic", local_pos + Vector2(0.0, -10.0))
-		notify("Куплено оружие!")
+		notify("Куплена экипировка!")
 	elif loot_type == "relic":
 		_stats["relics"] = int(_stats["relics"]) + 1
 		fx_play("pickup_relic", local_pos + Vector2(0.0, -10.0))
@@ -954,6 +1173,63 @@ func try_buy(price: int, loot_type: String, local_pos: Vector2, weapon_pool: Var
 		fx_play("pickup_heal", local_pos + Vector2(0.0, -10.0))
 		notify("Куплено лечение!")
 	_refresh_hud()
+	return true
+
+
+func _toggle_inventory() -> void:
+	if _finished or _paused_game:
+		return
+	_set_inventory_open(not _inventory_open)
+
+
+func _set_inventory_open(open: bool) -> void:
+	_inventory_open = open and not _finished and not _paused_game
+	if _inventory_panel != null:
+		_inventory_panel.visible = _inventory_open
+		if _inventory_open:
+			_inventory_panel._on_resized()
+			_inventory_panel._refresh()
+
+
+func get_inventory_bottom_reserve() -> float:
+	if _touch_controls != null and _touch_controls.visible:
+		var top_y: float = _touch_controls.top_extent_y()
+		if top_y > 0.0:
+			return maxf(size.y - top_y, 10.0)
+	return 10.0
+
+
+func _on_inventory_drop_requested(item_id: int, from_equip: bool, slot: String) -> void:
+	drop_gear_item(item_id, from_equip, slot)
+
+
+func _on_inventory_quick_slot_requested(item_id: int, number: int) -> void:
+	if _player == null:
+		return
+	if _player.assign_quick_slot(item_id, number):
+		notify("Быстрый слот: %d" % number)
+		_refresh_quick_bar()
+
+
+func drop_gear_item(item_id: int, from_equip: bool, slot: String) -> bool:
+	## Выбрасывает предмет из сумки или слота на пол с задержкой подбора 0.6 с.
+	if _runtime == null or _player == null or _finished or _paused_game:
+		return false
+	var item: Dictionary = _player.equipment.get_slot(slot) if from_equip else _player.bag.get_item(item_id)
+	if item.is_empty():
+		return false
+	var drop_pos: Vector2 = _player.position + Vector2(-22.0 * float(_player.facing), -8.0)
+	var node: Node = _runtime.spawn_gear_pickup(item, drop_pos, 0.6, true)
+	if node == null:
+		notify("Слишком много предметов на полу")
+		return false
+	if from_equip:
+		_player.equipment.drop_slot(slot)
+	else:
+		_player.bag.remove(item_id)
+	notify("Выброшено: %s" % str(item.get("name", "")))
+	_refresh_hud()
+	_refresh_quick_bar()
 	return true
 
 
@@ -979,10 +1255,14 @@ func on_exit_reached() -> void:
 	_finish(true, "Комната пройдена!")
 
 
-func on_enemy_killed(_local_pos: Vector2) -> void:
+func on_enemy_killed(local_pos: Vector2) -> void:
 	_stats["kills"] = int(_stats["kills"]) + 1
 	_add_shake(GameConfig.FX_SHAKE_WEAK)
 	_apply_hitstop(GameConfig.FX_HITSTOP_TIME * 0.6)
+	# Артефакт heal_on_kill лечит на 1 HP за убийство.
+	if _player != null and _player.has_gear_effect("heal_on_kill"):
+		if _player.heal(1):
+			fx_play("pickup_heal", local_pos)
 	_refresh_hud()
 
 
@@ -1105,6 +1385,9 @@ func _format_time(seconds_value: float) -> String:
 
 func _on_resized() -> void:
 	_layout_room()
+	_layout_quick_bar()
+	if _inventory_panel != null:
+		_inventory_panel._on_resized()
 
 
 func _layout_room() -> void:

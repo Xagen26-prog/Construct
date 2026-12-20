@@ -51,6 +51,21 @@ static func register_input_actions() -> void:
 		attack_mouse.button_index = MOUSE_BUTTON_LEFT
 		if not InputMap.action_has_event("attack", attack_mouse):
 			InputMap.action_add_event("attack", attack_mouse)
+	# Оружие: 1 — ближнее, 2 — дальнее, 3..9 — быстрые слоты; Q/E — переключение.
+	_add_key_action("weapon_slot_1", [KEY_1, KEY_KP_1])
+	_add_key_action("weapon_slot_2", [KEY_2, KEY_KP_2])
+	_add_key_action("weapon_slot_3", [KEY_3, KEY_KP_3])
+	_add_key_action("weapon_slot_4", [KEY_4, KEY_KP_4])
+	_add_key_action("weapon_slot_5", [KEY_5, KEY_KP_5])
+	_add_key_action("weapon_slot_6", [KEY_6, KEY_KP_6])
+	_add_key_action("weapon_slot_7", [KEY_7, KEY_KP_7])
+	_add_key_action("weapon_slot_8", [KEY_8, KEY_KP_8])
+	_add_key_action("weapon_slot_9", [KEY_9, KEY_KP_9])
+	_add_key_action("weapon_prev", [KEY_Q])
+	_add_key_action("weapon_next", [KEY_E])
+	if not InputMap.has_action("switch_weapon"):
+		InputMap.add_action("switch_weapon")
+	_add_key_action("inventory", [KEY_I, KEY_B])
 	_add_key_action("pause", [KEY_ESCAPE, KEY_P])
 	_add_key_action("restart", [KEY_R])
 

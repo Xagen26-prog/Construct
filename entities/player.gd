@@ -21,6 +21,10 @@ signal dash_started(direction: int)
 signal weapon_changed(data: Dictionary)
 signal attack_started(weapon_type: String)
 signal attack_finished
+## Сумка, экипировка и характеристики.
+signal stats_changed(stats: Dictionary)
+signal inventory_changed
+signal active_slot_changed(slot: String)
 
 const ATTACK_BUFFER_TIME: float = 0.10
 enum AttackPhase { IDLE = 0, WINDUP = 1, ACTIVE = 2, RECOVERY = 3 }
@@ -30,6 +34,12 @@ var max_hp: int = GameConfig.PLAYER_MAX_HP
 var hp: int = GameConfig.PLAYER_MAX_HP
 var double_jump_enabled: bool = true
 var dash_enabled: bool = true
+## Сумка и экипировка персонажа. Создаются в _ready.
+var bag: Bag = null
+var equipment: Equipment = null
+var auto_equip: bool = true
+## Быстрые слоты оружия: номер (3..9) -> id предмета в сумке.
+var quick_slots: Dictionary = {}
 ## Скорость ходьбы и высота прыжка (настраиваются в инспекторе).
 @export var walk_speed: float = GameConfig.MOVE_SPEED
 @export var jump_height: float = GameConfig.JUMP_HEIGHT_PX
@@ -62,6 +72,17 @@ var _attack_hit_count: int = 0
 var _arrow_shot_done: bool = false
 var _weapon_hitbox: Area2D = null
 var _weapon_shape: CollisionShape2D = null
+# --- Экипировка, переключение оружия и характеристики ---
+var _stats: Dictionary = {}
+var _base_walk_speed: float = GameConfig.MOVE_SPEED
+var _base_jump_height: float = GameConfig.JUMP_HEIGHT_PX
+var _base_double_jump: bool = true
+var _base_dash: bool = true
+var _pending_weapon_slot: String = ""
+var _weapon_switch_lock: float = 0.0
+var _block_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _crit_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _magnet_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -93,6 +114,14 @@ func _ready() -> void:
 	_weapon_shape.shape = hit_rect
 	_weapon_hitbox.add_child(_weapon_shape)
 	add_child(_weapon_hitbox)
+	_base_walk_speed = walk_speed
+	_base_jump_height = jump_height
+	_base_double_jump = double_jump_enabled
+	_base_dash = dash_enabled
+	_block_rng.seed = 20261220
+	_crit_rng.seed = 77123
+	_ensure_inventory()
+	_apply_stats(PlayerStats.compute(equipment, _base_walk_speed, _base_jump_height), false)
 	_air_jumps_left = 1 if double_jump_enabled else 0
 	queue_redraw()
 
@@ -106,17 +135,87 @@ func bind_context(p_context: Object) -> void:
 
 
 func configure(options: Dictionary) -> void:
-	## options: {"double_jump": bool, "dash": bool}
-	double_jump_enabled = bool(options.get("double_jump", true))
-	dash_enabled = bool(options.get("dash", true))
+	## options: {"double_jump": bool, "dash": bool, "walk_speed": float, "jump_height": float}
+	_base_double_jump = bool(options.get("double_jump", true))
+	_base_dash = bool(options.get("dash", true))
+	double_jump_enabled = _base_double_jump
+	dash_enabled = _base_dash
 	if options.has("walk_speed"):
 		walk_speed = float(options.get("walk_speed", walk_speed))
 	if options.has("jump_height"):
 		jump_height = float(options.get("jump_height", jump_height))
+	_base_walk_speed = walk_speed
+	_base_jump_height = jump_height
+	_ensure_inventory()
+	_apply_stats(PlayerStats.compute(equipment, _base_walk_speed, _base_jump_height), false)
 	_air_jumps_left = 1 if double_jump_enabled else 0
 	if not dash_enabled:
 		_dash_left = 0.0
 		_dash_cooldown_left = 0.0
+
+
+func _ensure_inventory() -> void:
+	if bag == null:
+		bag = Bag.new()
+	if equipment == null:
+		equipment = Equipment.new(bag)
+	if not equipment.changed.is_connected(_on_equipment_changed):
+		equipment.changed.connect(_on_equipment_changed)
+	if not equipment.active_weapon_changed.is_connected(_on_active_weapon_changed):
+		equipment.active_weapon_changed.connect(_on_active_weapon_changed)
+	if not bag.changed.is_connected(_on_bag_changed):
+		bag.changed.connect(_on_bag_changed)
+	if _stats.is_empty():
+		_stats = PlayerStats.compute(equipment, _base_walk_speed, _base_jump_height)
+
+
+func get_stats() -> Dictionary:
+	return _stats.duplicate(true)
+
+
+func has_gear_effect(effect_id: String) -> bool:
+	return bool(_stats.get(effect_id, false))
+
+
+func apply_stats(stats: Dictionary) -> void:
+	_apply_stats(stats, true)
+
+
+func _apply_stats(stats: Dictionary, emit_hp: bool) -> void:
+	_stats = stats.duplicate(true)
+	var old_max: int = max_hp
+	walk_speed = maxf(float(stats.get("walk_speed", _base_walk_speed)), 10.0)
+	jump_height = maxf(float(stats.get("jump_height", _base_jump_height)), 10.0)
+	var new_max: int = maxi(1, int(stats.get("max_hp", GameConfig.PLAYER_MAX_HP)))
+	max_hp = new_max
+	if new_max > old_max:
+		hp = mini(new_max, hp + (new_max - old_max))
+	elif hp > new_max:
+		hp = new_max
+	double_jump_enabled = _base_double_jump or bool(stats.get("double_jump_effect", false))
+	dash_enabled = _base_dash or bool(stats.get("dash_effect", false))
+	_air_jumps_left = 1 if double_jump_enabled else 0
+	if not dash_enabled:
+		_dash_left = 0.0
+		_dash_cooldown_left = 0.0
+	_refresh_active_weapon()
+	stats_changed.emit(get_stats())
+	if emit_hp:
+		hp_changed.emit(hp, max_hp)
+
+
+func _on_equipment_changed() -> void:
+	apply_stats(PlayerStats.compute(equipment, _base_walk_speed, _base_jump_height))
+	inventory_changed.emit()
+
+
+func _on_active_weapon_changed(_item: Dictionary) -> void:
+	_refresh_active_weapon()
+	inventory_changed.emit()
+
+
+func _on_bag_changed() -> void:
+	inventory_changed.emit()
 
 
 func set_input_enabled(enabled: bool) -> void:
@@ -128,11 +227,68 @@ func set_input_enabled(enabled: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func equip_weapon(data: Dictionary) -> void:
-	## Надевает оружие. Пустой словарь — безоружный игрок.
-	var clean: Dictionary = WeaponDefs.normalize(data)
+	## Совместимость со старым API: кладёт оружие в слот напрямую, без сумки.
+	## Пустой словарь — безоружный игрок.
+	_ensure_inventory()
 	_cancel_attack()
-	_weapon_data = clean
+	_pending_weapon_slot = ""
 	_attack_buffer_left = 0.0
+	if data.is_empty():
+		if equipment != null:
+			if not equipment.get_slot("melee").is_empty():
+				equipment.drop_slot("melee")
+			if not equipment.get_slot("ranged").is_empty():
+				equipment.drop_slot("ranged")
+			equipment.force_active_slot("melee")
+		_refresh_active_weapon()
+		return
+	var item: Dictionary = GearDefs.from_weapon_data(data)
+	if item.is_empty():
+		return
+	var slot: String = "ranged" if str(item.get("slot_type", "melee")) == "ranged" else "melee"
+	equipment.force_equip_item(item, slot)
+	equipment.force_active_slot(slot)
+	_refresh_active_weapon()
+
+
+func _build_effective_weapon() -> Dictionary:
+	if equipment == null:
+		return {}
+	var item: Dictionary = equipment.get_active_item()
+	if item.is_empty():
+		return {}
+	var base: Variant = item.get("weapon", {})
+	if not (base is Dictionary) or (base as Dictionary).is_empty():
+		return {}
+	var data: Dictionary = (base as Dictionary).duplicate(true)
+	var damage_pct: float = float(_stats.get("damage_pct", 0.0))
+	var attack_speed_pct: float = float(_stats.get("attack_speed_pct", 0.0))
+	data["damage"] = maxi(1, int(round(float(data.get("damage", 1)) * (1.0 + damage_pct / 100.0))))
+	var speed_mult: float = maxf(1.0 + attack_speed_pct / 100.0, 0.2)
+	var windup: float = float(data.get("windup", 0.1)) / speed_mult
+	var active_time: float = float(data.get("active_time", 0.1))
+	var recovery: float = float(data.get("recovery", 0.1)) / speed_mult
+	data["windup"] = windup
+	data["active_time"] = active_time
+	data["recovery"] = recovery
+	data["total_time"] = windup + active_time + recovery
+	data["gear_id"] = int(item.get("id", 0))
+	data["gear_slot"] = equipment.active_weapon_slot
+	data["name"] = str(item.get("name", data.get("name", "")))
+	data["rarity"] = str(item.get("rarity", "common"))
+	data["rarity_title"] = GearDefs.rarity_title(str(item.get("rarity", "common")))
+	data["color"] = GearDefs.rarity_color(str(item.get("rarity", "common")))
+	data["crit_chance"] = float(_stats.get("crit_chance", 0.0))
+	return data
+
+
+func _refresh_active_weapon() -> void:
+	var next_data: Dictionary = _build_effective_weapon()
+	if next_data == _weapon_data:
+		return
+	_weapon_data = next_data
+	if _weapon_data.is_empty() and _attack_phase != AttackPhase.IDLE:
+		_cancel_attack()
 	weapon_changed.emit(_weapon_data.duplicate(true))
 	queue_redraw()
 
@@ -143,6 +299,113 @@ func get_weapon() -> Dictionary:
 
 func has_weapon() -> bool:
 	return not _weapon_data.is_empty()
+
+
+func get_active_slot() -> String:
+	return equipment.active_weapon_slot if equipment != null else "melee"
+
+
+func get_quick_slot_item(number: int) -> Dictionary:
+	if number < 3 or number > 9:
+		return {}
+	if bag == null or equipment == null:
+		return {}
+	if not quick_slots.has(number):
+		return {}
+	var id: int = int(quick_slots.get(number, -1))
+	var item: Dictionary = bag.get_item(id)
+	if item.is_empty():
+		item = equipment.find_item(id)
+	return item
+
+
+func assign_quick_slot(item_id: int, number: int) -> bool:
+	## Назначает оружие из сумки (или надетое) на быстрый слот 3..9.
+	if number < 3 or number > 9 or bag == null or equipment == null:
+		return false
+	var item: Dictionary = bag.get_item(item_id)
+	if item.is_empty():
+		item = equipment.find_item(item_id)
+	if item.is_empty():
+		return false
+	var slot_type: String = str(item.get("slot_type", ""))
+	if slot_type != "melee" and slot_type != "ranged":
+		return false
+	for key in quick_slots.keys():
+		if int(quick_slots[key]) == item_id:
+			quick_slots.erase(key)
+	quick_slots[number] = item_id
+	inventory_changed.emit()
+	return true
+
+
+func clear_quick_slot(number: int) -> void:
+	if quick_slots.has(number):
+		quick_slots.erase(number)
+		inventory_changed.emit()
+
+
+func use_quick_slot(number: int) -> bool:
+	## Экипирует оружие из быстрого слота в его слот (с обменом) и делает активным.
+	if number < 3 or number > 9 or bag == null or equipment == null or is_dead:
+		return false
+	if not quick_slots.has(number):
+		return false
+	var id: int = int(quick_slots.get(number, -1))
+	var item: Dictionary = bag.get_item(id)
+	if item.is_empty():
+		item = equipment.find_item(id)
+		if item.is_empty():
+			quick_slots.erase(number)
+			inventory_changed.emit()
+			return false
+		return request_active_slot(str(item.get("slot_type", "")))
+	var slot_type: String = str(item.get("slot_type", ""))
+	if slot_type != "melee" and slot_type != "ranged":
+		return false
+	if not equipment.equip(id):
+		return false
+	return request_active_slot(slot_type)
+
+
+func request_active_slot(slot: String) -> bool:
+	## Переключает активное оружие. Во время WINDUP/ACTIVE смена откладывается
+	## до конца RECOVERY; минимальный интервал между сменами — 0.15 с.
+	if is_dead or equipment == null:
+		return false
+	if slot != "melee" and slot != "ranged":
+		return false
+	if equipment.get_slot(slot).is_empty():
+		return false
+	if equipment.active_weapon_slot == slot and _pending_weapon_slot == "":
+		return true
+	if _attack_phase == AttackPhase.WINDUP or _attack_phase == AttackPhase.ACTIVE:
+		_pending_weapon_slot = slot
+		return true
+	if _weapon_switch_lock > 0.0:
+		return false
+	return _apply_active_slot(slot)
+
+
+func _apply_active_slot(slot: String) -> bool:
+	if equipment == null or equipment.get_slot(slot).is_empty():
+		return false
+	_weapon_switch_lock = 0.15
+	_pending_weapon_slot = ""
+	if _attack_phase != AttackPhase.IDLE:
+		_cancel_attack()
+	var ok: bool = equipment.set_active_slot(slot)
+	if ok:
+		active_slot_changed.emit(slot)
+		_refresh_active_weapon()
+	return ok
+
+
+func toggle_active_weapon() -> bool:
+	if equipment == null:
+		return false
+	var target: String = "ranged" if equipment.active_weapon_slot == "melee" else "melee"
+	return request_active_slot(target)
 
 
 func request_attack() -> void:
@@ -162,11 +425,44 @@ func get_attack_progress() -> float:
 	return clampf(_attack_elapsed / _attack_total, 0.0, 1.0)
 
 
+func _active_cooldown_left() -> float:
+	if equipment == null:
+		return 0.0
+	var item: Dictionary = equipment.get_active_item()
+	if item.is_empty():
+		return 0.0
+	return maxf(float(item.get("cooldown_left", 0.0)), 0.0)
+
+
+func get_attack_cooldown_left() -> float:
+	return _active_cooldown_left()
+
+
 func get_attack_cooldown_ratio() -> float:
 	if not has_weapon():
 		return 0.0
 	var cooldown: float = maxf(float(_weapon_data.get("cooldown", 0.1)), 0.01)
-	return clampf(_attack_cooldown_left / cooldown, 0.0, 1.0)
+	return clampf(_active_cooldown_left() / cooldown, 0.0, 1.0)
+
+
+func _tick_weapon_cooldowns(delta: float) -> void:
+	## Перезарядка хранится у предмета: идёт, даже пока оружие не в руках.
+	if equipment == null or bag == null:
+		return
+	for slot in Equipment.SLOTS:
+		var item: Dictionary = equipment.get_slot(str(slot))
+		if item.is_empty():
+			continue
+		var id: int = int(item.get("id", -1))
+		if item.has("cooldown_left"):
+			var left: float = maxf(float(item.get("cooldown_left", 0.0)) - delta, 0.0)
+			item["cooldown_left"] = left
+	for item in bag.items():
+		if not (item is Dictionary):
+			continue
+		var bag_item: Dictionary = item
+		if bag_item.has("cooldown_left"):
+			bag_item["cooldown_left"] = maxf(float(bag_item.get("cooldown_left", 0.0)) - delta, 0.0)
 
 
 func is_attacking() -> bool:
@@ -189,14 +485,33 @@ func reset_for_room(spawn_position: Vector2, grant_iframes: float = 0.35) -> voi
 	_cancel_attack()
 	_attack_buffer_left = 0.0
 	_attack_cooldown_left = 0.0
+	_pending_weapon_slot = ""
+	_weapon_switch_lock = 0.0
 	_air_jumps_left = 1 if double_jump_enabled else 0
 	if grant_iframes > 0.0:
 		_iframes_left = maxf(_iframes_left, grant_iframes)
 
 
+func clear_inventory() -> void:
+	## Полная очистка сумки и экипировки (рестарт забега).
+	_ensure_inventory()
+	quick_slots.clear()
+	_pending_weapon_slot = ""
+	_weapon_switch_lock = 0.0
+	_attack_buffer_left = 0.0
+	_cancel_attack()
+	bag.clear()
+	equipment.clear()
+	_refresh_active_weapon()
+	inventory_changed.emit()
+
+
 func revive(spawn_position: Vector2) -> void:
-	## Полное возрождение для рестарта забега.
+	## Полное возрождение для рестарта забега: сумка и экипировка очищаются.
+	_ensure_inventory()
+	clear_inventory()
 	is_dead = false
+	_apply_stats(PlayerStats.compute(equipment, _base_walk_speed, _base_jump_height), false)
 	hp = max_hp
 	_iframes_left = GameConfig.INVULNERABILITY_TIME
 	modulate.a = 1.0
@@ -258,6 +573,7 @@ func _physics_process(delta: float) -> void:
 		want_jump = Input.is_action_just_pressed("jump")
 		want_dash = Input.is_action_just_pressed("dash")
 		want_attack = Input.is_action_just_pressed("attack")
+		_handle_weapon_input()
 	var jump_held: bool = _input_enabled and Input.is_action_pressed("jump")
 
 	# Койот-тайм и запас воздушных прыжков обновляются, пока игрок на опоре.
@@ -342,6 +658,12 @@ func _physics_process(delta: float) -> void:
 	if _dash_left > 0.0:
 		_ctx_call("fx_play", ["dash_trail", position])
 
+	if bool(_stats.get("coin_magnet", false)):
+		_magnet_timer -= delta
+		if _magnet_timer <= 0.0:
+			_magnet_timer = 0.12
+			_ctx_call("on_coin_magnet", [position])
+
 	_update_attack(delta, want_attack)
 
 	if ctx != null and ctx.has_method("on_player_hazard"):
@@ -353,7 +675,35 @@ func _physics_process(delta: float) -> void:
 	_check_fall()
 
 
+func _just_pressed_action(action: StringName) -> bool:
+	return InputMap.has_action(action) and Input.is_action_just_pressed(action)
+
+
+func _handle_weapon_input() -> void:
+	if _just_pressed_action("weapon_slot_1"):
+		request_active_slot("melee")
+	if _just_pressed_action("weapon_slot_2"):
+		request_active_slot("ranged")
+	for number in range(3, 10):
+		if _just_pressed_action(StringName("weapon_slot_%d" % number)):
+			use_quick_slot(number)
+	if _just_pressed_action("weapon_prev") or _just_pressed_action("weapon_next") or _just_pressed_action("switch_weapon"):
+		toggle_active_weapon()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _input_enabled or is_dead:
+		return
+	if event is InputEventMouseButton:
+		var mouse: InputEventMouseButton = event
+		if mouse.pressed and (mouse.button_index == MOUSE_BUTTON_WHEEL_UP or mouse.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			toggle_active_weapon()
+			get_viewport().set_input_as_handled()
+
+
 func _tick_timers(delta: float) -> void:
+	_weapon_switch_lock = maxf(0.0, _weapon_switch_lock - delta)
+	_tick_weapon_cooldowns(delta)
 	_coyote_left = maxf(0.0, _coyote_left - delta)
 	_jump_buffer_left = maxf(0.0, _jump_buffer_left - delta)
 	_dash_cooldown_left = maxf(0.0, _dash_cooldown_left - delta)
@@ -366,13 +716,12 @@ func _tick_timers(delta: float) -> void:
 
 
 func _update_attack(delta: float, want_attack: bool) -> void:
-	_attack_cooldown_left = maxf(0.0, _attack_cooldown_left - delta)
 	if want_attack:
 		_attack_buffer_left = ATTACK_BUFFER_TIME
 	else:
 		_attack_buffer_left = maxf(0.0, _attack_buffer_left - delta)
 	if _attack_phase == AttackPhase.IDLE:
-		if _attack_buffer_left > 0.0 and _attack_cooldown_left <= 0.0 and not is_dashing() and has_weapon() and not is_dead:
+		if _attack_buffer_left > 0.0 and _active_cooldown_left() <= 0.0 and not is_dashing() and has_weapon() and not is_dead:
 			_start_attack()
 		return
 	_attack_elapsed += delta
@@ -399,6 +748,10 @@ func _start_attack() -> void:
 	_attack_total = maxf(float(_weapon_data.get("total_time", 0.4)), 0.05)
 	_attack_buffer_left = 0.0
 	_attack_cooldown_left = maxf(float(_weapon_data.get("cooldown", 0.3)), 0.05)
+	if equipment != null:
+		var active_item: Dictionary = equipment.get_active_item()
+		if not active_item.is_empty():
+			active_item["cooldown_left"] = _attack_cooldown_left
 	_attack_hit_ids.clear()
 	_attack_hit_count = 0
 	_arrow_shot_done = false
@@ -435,6 +788,12 @@ func _finish_attack() -> void:
 	if was_phase != AttackPhase.IDLE:
 		attack_finished.emit()
 	queue_redraw()
+	# Отложенная смена оружия выполняется сразу после завершения атаки.
+	if _pending_weapon_slot != "":
+		var pending: String = _pending_weapon_slot
+		_pending_weapon_slot = ""
+		if equipment != null and equipment.can_activate(pending):
+			_apply_active_slot(pending)
 
 
 func _cancel_attack() -> void:
@@ -487,7 +846,13 @@ func _process_melee_hits() -> void:
 		_attack_hit_count += 1
 		var enemy: EnemyWalker = body
 		var hit_pos: Vector2 = enemy.position
-		enemy.take_damage(int(_weapon_data.get("damage", 1)), position)
+		var hit_damage: int = int(_weapon_data.get("damage", 1))
+		var is_crit: bool = _crit_rng.randf() < float(_stats.get("crit_chance", 0.0))
+		if is_crit:
+			hit_damage = maxi(hit_damage + 1, int(ceil(float(hit_damage) * 1.5)))
+		enemy.take_damage(hit_damage, position)
+		if is_crit:
+			_ctx_call("on_weapon_crit", [hit_pos])
 		if is_instance_valid(enemy) and enemy.has_method("apply_knockback"):
 			var kb: float = float(_weapon_data.get("knockback", 0.0))
 			enemy.apply_knockback(Vector2(float(facing) * kb, -kb * 0.25))
@@ -513,6 +878,11 @@ func _ctx_call(method: String, args: Array = []) -> void:
 func _start_dash(move_dir: float) -> void:
 	_cancel_attack()
 	_attack_buffer_left = 0.0
+	if _pending_weapon_slot != "":
+		var pending: String = _pending_weapon_slot
+		_pending_weapon_slot = ""
+		if equipment != null and equipment.can_activate(pending):
+			_apply_active_slot(pending)
 	_dash_direction = int(signf(move_dir)) if absf(move_dir) > 0.1 else facing
 	facing = _dash_direction
 	_dash_left = GameConfig.DASH_TIME
@@ -543,8 +913,13 @@ func _check_fall() -> void:
 # ---------------------------------------------------------------------------
 
 func take_damage(amount: int, source_pos: Vector2 = Vector2.ZERO, knockback: bool = true) -> bool:
-	## Возвращает true, если урон реально применён (не в i-frames).
+	## Возвращает true, если урон реально применён (не в i-frames и не блок).
 	if is_dead or amount <= 0 or _iframes_left > 0.0:
+		return false
+	var block_chance: float = float(_stats.get("block_chance", 0.0))
+	if block_chance > 0.0 and _block_rng.randf() < block_chance:
+		# Блок: урон не проходит, i-frames не выдаются, показываем эффект «блок».
+		_ctx_call("on_player_block", [position, source_pos])
 		return false
 	hp = maxi(0, hp - amount)
 	_iframes_left = GameConfig.INVULNERABILITY_TIME
@@ -558,7 +933,9 @@ func take_damage(amount: int, source_pos: Vector2 = Vector2.ZERO, knockback: boo
 	if away == 0.0:
 		away = -float(facing)
 	if knockback:
-		velocity = Vector2(away * GameConfig.KNOCKBACK_X, -GameConfig.KNOCKBACK_Y)
+		var resist: float = clampf(float(_stats.get("knockback_resist", 0.0)), 0.0, 1.0)
+		var kb_scale: float = 1.0 - resist
+		velocity = Vector2(away * GameConfig.KNOCKBACK_X * kb_scale, -GameConfig.KNOCKBACK_Y * kb_scale)
 
 	hp_changed.emit(hp, max_hp)
 	damaged.emit(amount, hp)

@@ -71,8 +71,9 @@ const FIELDS: Array = [
 	{"section": "spawn", "key": "elite_pool", "label": "Пул элиты (JSON)", "type": "array", "default": []},
 	# loot
 	{"section": "loot", "key": "drop_chance", "label": "Шанс дропа", "type": "float", "min": 0.0, "max": 1.0, "step": 0.05, "default": 0.0},
-	{"section": "loot", "key": "drop_kind", "label": "Вид дропа", "type": "enum", "options": ["none", "coin", "heart", "weapon"], "labels": ["Нет", "Монета", "Сердце", "Оружие"], "default": "none"},
-	{"section": "loot", "key": "weapon_pool", "label": "Пул оружия (JSON)", "type": "array", "default": ["sword", "spear", "bow"]},
+	{"section": "loot", "key": "drop_kind", "label": "Вид дропа", "type": "enum", "options": ["none", "coin", "heart", "gear"], "labels": ["Нет", "Монета", "Сердце", "Экипировка"], "default": "none"},
+	{"section": "loot", "key": "gear_pool", "label": "Пул экипировки (JSON)", "type": "array", "default": ["melee", "ranged", "helmet", "chest", "gloves", "boots", "ring", "artifact"]},
+	{"section": "loot", "key": "weapon_pool", "label": "Пул оружия (JSON, устар.)", "type": "array", "default": ["sword", "spear", "bow"]},
 ]
 
 const SECTION_TITLES: Dictionary = {
@@ -236,8 +237,12 @@ static func coerce_field(path: String, raw: Variant) -> Variant:
 			return fallback
 		"enum":
 			var options: Array = def.get("options", [])
+			var raw_text: String = str(raw)
+			# Совместимость старых пресетов: "weapon" теперь "gear".
+			if path == "loot.drop_kind" and raw_text == "weapon":
+				raw_text = "gear"
 			for option in options:
-				if str(option) == str(raw):
+				if str(option) == raw_text:
 					return str(option)
 			return fallback
 		"array":
@@ -279,6 +284,8 @@ static func _sanitize_array(path: String, raw: Array) -> Array:
 			low = high
 			high = tmp
 		return [low, high]
+	if path == "loot.gear_pool":
+		return GearDefs.normalize_pool(raw)
 	for item in raw:
 		if item is String or item is StringName:
 			result.append(str(item))

@@ -9,7 +9,8 @@ extends Node2D
 
 const ONE_WAY_TOP_OFFSET: float = 8.0
 const ONE_WAY_THICKNESS: float = 12.0
-const MAX_WEAPON_PICKUPS: int = 6
+const MAX_WEAPON_PICKUPS: int = 8
+const MAX_GEAR_PICKUPS: int = 8
 
 const LOOT_OFFSETS: Array = [
 	Vector2(0.0, -30.0), Vector2(-32.0, -12.0), Vector2(32.0, -12.0),
@@ -241,6 +242,7 @@ func _walker_runtime_props(entry: Dictionary) -> Dictionary:
 	var drop_chance_value: float = float(preset_loot.get("drop_chance", 0.0))
 	var drop_kind_value: String = str(preset_loot.get("drop_kind", "none"))
 	var weapon_pool_value: Variant = preset_loot.get("weapon_pool", WeaponDefs.default_weapon_pool())
+	var gear_pool_value: Variant = preset_loot.get("gear_pool", GearDefs.default_pool())
 	# Значения экземпляра в инспекторе важнее секции loot пресета, если они заданы.
 	var entry_chance: float = float(entry_props.get("drop_chance", 0.0))
 	var entry_kind: String = str(entry_props.get("drop_kind", "none"))
@@ -248,6 +250,7 @@ func _walker_runtime_props(entry: Dictionary) -> Dictionary:
 		drop_chance_value = entry_chance
 		drop_kind_value = entry_kind
 		weapon_pool_value = entry_props.get("weapon_pool", WeaponDefs.default_weapon_pool())
+		gear_pool_value = entry_props.get("gear_pool", gear_pool_value)
 	return {
 		"speed": int(round(clampf(float(physics.get("move_speed", 70.0)), 30.0, 220.0))),
 		"hp": int(clampf(float(combat.get("max_hp", 3)), 1.0, 10.0)),
@@ -260,6 +263,7 @@ func _walker_runtime_props(entry: Dictionary) -> Dictionary:
 		"drop_chance": clampf(drop_chance_value, 0.0, 1.0),
 		"drop_kind": drop_kind_value,
 		"weapon_pool": WeaponDefs.normalize_pool(weapon_pool_value),
+		"gear_pool": GearDefs.normalize_pool(gear_pool_value),
 	}
 
 
@@ -359,38 +363,62 @@ func spawn_pickup_at(kind: String, pickup_pos: Vector2, overrides: Dictionary = 
 	return node
 
 
-func count_weapon_pickups() -> int:
+func count_gear_pickups() -> int:
 	var count: int = 0
 	for child in get_children():
-		if child is WeaponPickup and not child.is_queued_for_deletion() and not bool(child.get("_taken")):
+		if child is GearPickup and not child.is_queued_for_deletion() and not bool(child.get("_taken")):
 			count += 1
 	return count
 
 
-func spawn_weapon_pickup(weapon_data: Dictionary, pickup_pos: Vector2, pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
-	## Кладёт оружие на пол. Лишние экземпляры сверх лимита не создаются.
-	if weapon_data.is_empty():
+func count_weapon_pickups() -> int:
+	return count_gear_pickups()
+
+
+func spawn_gear_pickup(item: Dictionary, pickup_pos: Vector2, pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
+	## Кладёт предмет экипировки на пол. Не более 8 предметов в комнате.
+	if item.is_empty():
 		return null
-	if count_weapon_pickups() >= MAX_WEAPON_PICKUPS:
+	if count_gear_pickups() >= MAX_GEAR_PICKUPS:
 		return null
 	var fastening_pos: Vector2 = pickup_pos
 	if _room != null:
 		var size: Vector2 = RoomRenderer.world_size(_room)
 		fastening_pos.x = clampf(fastening_pos.x, 26.0, size.x - 26.0)
 		fastening_pos.y = clampf(fastening_pos.y, 30.0, size.y - 26.0)
-	var props: Dictionary = WeaponDefs.to_props(weapon_data)
-	var entry: Dictionary = Registry.make_entry("weapon_pickup", props)
+	var props: Dictionary = GearDefs.item_to_props(item)
+	var entry: Dictionary = Registry.make_entry("gear_pickup", props)
 	if entry.is_empty():
 		return null
-	var node: Node = _instantiate_item("weapon_pickup", entry.get("props", {}), fastening_pos)
+	var node: Node = _instantiate_item("gear_pickup", entry.get("props", {}), fastening_pos)
 	if node == null:
 		return null
 	add_child(node)
 	if node.has_method("bind_context"):
 		node.bind_context(_ctx)
-	if node is WeaponPickup:
-		(node as WeaponPickup).configure_drop(pickup_delay, physics_drop)
+	if node is GearPickup:
+		var gear_node: GearPickup = node
+		gear_node.set_gear_item(item)
+		gear_node.configure_drop(pickup_delay, physics_drop)
 	return node
+
+
+func spawn_weapon_pickup(weapon_data: Dictionary, pickup_pos: Vector2, pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
+	## Совместимость: старое оружие превращается в предмет экипировки.
+	if weapon_data.is_empty():
+		return null
+	var item: Dictionary = GearDefs.from_weapon_data(weapon_data)
+	return spawn_gear_pickup(item, pickup_pos, pickup_delay, physics_drop)
+
+
+func spawn_random_gear(pickup_pos: Vector2, gear_pool: Variant = [], pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
+	var item: Dictionary = {}
+	var pool: Array = GearDefs.normalize_pool(gear_pool)
+	if _ctx != null and _ctx.has_method("roll_gear"):
+		item = _ctx.roll_gear(pool)
+	else:
+		item = GearDefs.roll(_fallback_loot_rng, pool)
+	return spawn_gear_pickup(item, pickup_pos, pickup_delay, physics_drop)
 
 
 func spawn_random_weapon(pickup_pos: Vector2, weapon_pool: Variant = [], pickup_delay: float = 0.0, physics_drop: bool = false) -> Node:
@@ -402,7 +430,21 @@ func spawn_random_weapon(pickup_pos: Vector2, weapon_pool: Variant = [], pickup_
 	return spawn_weapon_pickup(data, pickup_pos, pickup_delay, physics_drop)
 
 
-func drop_loot(kind: String, amount: int, origin: Vector2, weapon_pool: Variant = []) -> Array:
+func magnet_coins(player_pos: Vector2, radius: float = 150.0) -> void:
+	## Магнит монет: подтягивает монеты в радиусе к игроку.
+	for child in get_children():
+		if not (child is Pickup) or not (child is Node2D):
+			continue
+		var pickup: Pickup = child as Pickup
+		if pickup.kind != "coin" or pickup._taken:
+			continue
+		var node_2d: Node2D = child as Node2D
+		var distance: float = node_2d.position.distance_to(player_pos)
+		if distance <= radius and distance > 6.0:
+			node_2d.position = node_2d.position.move_toward(player_pos, 42.0)
+
+
+func drop_loot(kind: String, amount: int, origin: Vector2, gear_pool: Variant = []) -> Array:
 	## Сундук вызывает этот метод. Раскладка детерминирована, позиции
 	## обрезаются по границам комнаты, чтобы лут не улетел за экран.
 	var result: Array = []
@@ -418,9 +460,11 @@ func drop_loot(kind: String, amount: int, origin: Vector2, weapon_pool: Variant 
 			_append_loot(result, spawn_pickup_at("relic", _loot_position(origin, 0)))
 			for index in range(safe_amount - 1):
 				_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index + 1), {"value": 1}))
-		"weapon", "random":
+		"gear", "weapon", "random":
 			var chance: float = 1.0
-			if _ctx != null and _ctx.has_method("get_chest_weapon_chance"):
+			if _ctx != null and _ctx.has_method("get_chest_gear_chance"):
+				chance = clampf(float(_ctx.get_chest_gear_chance()), 0.0, 1.0)
+			elif _ctx != null and _ctx.has_method("get_chest_weapon_chance"):
 				chance = clampf(float(_ctx.get_chest_weapon_chance()), 0.0, 1.0)
 			var rolled: bool = true
 			if chance < 1.0:
@@ -429,7 +473,7 @@ func drop_loot(kind: String, amount: int, origin: Vector2, weapon_pool: Variant 
 				else:
 					rolled = _fallback_loot_rng.randf() < chance
 			if rolled:
-				_append_loot(result, spawn_random_weapon(_loot_position(origin, 0), weapon_pool, 0.0, true))
+				_append_loot(result, spawn_random_gear(_loot_position(origin, 0), gear_pool, 0.0, true))
 			else:
 				for index in range(safe_amount):
 					_append_loot(result, spawn_pickup_at("coin", _loot_position(origin, index), {"value": 1}))

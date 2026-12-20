@@ -84,6 +84,9 @@ var _status_text: String = ""
 var _run_screen: RunScreen = null
 var _run_start_weapon: String = "none"
 var _run_weapon_drop_chance: float = 1.0
+var _run_bag_capacity: int = Bag.DEFAULT_CAPACITY
+var _run_auto_equip: bool = true
+var _run_start_gear: Dictionary = {}
 var _run_dialog: Control = null
 
 # Список комнат редактора: переключение, добавление и удаление.
@@ -502,6 +505,10 @@ func _on_test_pressed() -> void:
 		"options": {
 			"start_weapon": _run_start_weapon,
 			"weapon_drop_chance": _run_weapon_drop_chance,
+			"gear_drop_chance": _run_weapon_drop_chance,
+			"bag_capacity": _run_bag_capacity,
+			"auto_equip": _run_auto_equip,
+			"starting_gear": _run_start_gear.duplicate(true),
 		},
 	}
 
@@ -963,6 +970,15 @@ func _on_modal_closed(dialog: Control) -> void:
 	_close_modal(dialog)
 
 
+func _run_start_gear_options(slot: String) -> Array:
+	if slot == "melee":
+		return [["none", "Нет"], ["sword", "Меч"], ["spear", "Копьё"]]
+	if slot == "ranged":
+		return [["none", "Нет"], ["bow", "Лук"]]
+	var slot_type: String = "ring" if (slot == "ring1" or slot == "ring2") else slot
+	return [["none", "Нет"], [slot_type, GearDefs.slot_title(slot_type)]]
+
+
 func _open_run_settings_dialog() -> void:
 	if modal_layer.visible or _run_screen != null:
 		return
@@ -977,29 +993,83 @@ func _open_run_settings_dialog() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(340.0, 0.0)
+	panel.custom_minimum_size = Vector2(390.0, 0.0)
 	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
 	center.add_child(panel)
+	var outer: VBoxContainer = VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	panel.add_child(outer)
+	outer.add_child(UiKit.label("Настройки забега", 18, GamePalette.TEXT, true))
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var viewport_height: float = get_viewport_rect().size.y
+	scroll.custom_minimum_size = Vector2(0.0, clampf(viewport_height - 190.0, 220.0, 420.0))
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(scroll)
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	panel.add_child(box)
-	box.add_child(UiKit.label("Настройки забега", 18, GamePalette.TEXT, true))
-	box.add_child(UiKit.label("Стартовое оружие", 13, GamePalette.TEXT_MUTED, true))
-	var weapon_option: OptionButton = OptionButton.new()
-	weapon_option.custom_minimum_size = Vector2(0.0, 48.0)
-	weapon_option.focus_mode = Control.FOCUS_NONE
-	var weapon_values: Array = ["none", "sword", "spear", "bow"]
-	var weapon_titles: Array = ["Нет", "Меч", "Копьё", "Лук"]
-	for index in range(weapon_values.size()):
-		weapon_option.add_item(str(weapon_titles[index]))
-		if str(weapon_values[index]) == _run_start_weapon:
-			weapon_option.select(index)
-	weapon_option.item_selected.connect(func(index: int) -> void:
-		if index >= 0 and index < weapon_values.size():
-			_run_start_weapon = str(weapon_values[index])
+	box.add_theme_constant_override("separation", 8)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+
+	# Вместимость сумки и автоэкипировка.
+	var cap_label: Label = UiKit.label("Вместимость сумки: %d" % _run_bag_capacity, 13, GamePalette.TEXT_MUTED, true)
+	box.add_child(cap_label)
+	var cap_slider: HSlider = HSlider.new()
+	cap_slider.min_value = float(Bag.MIN_CAPACITY)
+	cap_slider.max_value = float(Bag.MAX_CAPACITY)
+	cap_slider.step = 1.0
+	cap_slider.value = float(_run_bag_capacity)
+	cap_slider.custom_minimum_size = Vector2(0.0, 40.0)
+	cap_slider.value_changed.connect(func(value: float) -> void:
+		_run_bag_capacity = clampi(int(round(value)), Bag.MIN_CAPACITY, Bag.MAX_CAPACITY)
+		cap_label.text = "Вместимость сумки: %d" % _run_bag_capacity
 	)
-	box.add_child(weapon_option)
-	var chance_label: Label = UiKit.label("Шанс выпадения оружия: x%.1f" % _run_weapon_drop_chance, 13, GamePalette.TEXT_MUTED, true)
+	box.add_child(cap_slider)
+	var auto_check: CheckButton = CheckButton.new()
+	auto_check.text = "Автоэкипировка в пустой слот"
+	auto_check.button_pressed = _run_auto_equip
+	auto_check.custom_minimum_size = Vector2(0.0, 44.0)
+	auto_check.focus_mode = Control.FOCUS_NONE
+	auto_check.toggled.connect(func(pressed: bool) -> void:
+		_run_auto_equip = pressed
+	)
+	box.add_child(auto_check)
+
+	box.add_child(UiKit.separator())
+	box.add_child(UiKit.label("Стартовая экипировка", 13, GamePalette.TEXT_MUTED, true))
+	for raw_slot in Equipment.SLOTS:
+		var slot: String = str(raw_slot)
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		box.add_child(row)
+		var slot_label: Label = UiKit.label(GearDefs.slot_title(slot), 13, GamePalette.TEXT)
+		slot_label.custom_minimum_size = Vector2(150.0, 0.0)
+		row.add_child(slot_label)
+		var option: OptionButton = OptionButton.new()
+		option.custom_minimum_size = Vector2(0.0, 44.0)
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		option.focus_mode = Control.FOCUS_NONE
+		var choices: Array = _run_start_gear_options(slot)
+		var current: String = str(_run_start_gear.get(slot, "none"))
+		if current == "":
+			current = "none"
+		var selected_index: int = 0
+		for index in range(choices.size()):
+			var pair: Array = choices[index]
+			option.add_item(str(pair[1]))
+			if str(pair[0]) == current:
+				selected_index = index
+		option.select(selected_index)
+		option.item_selected.connect(func(index: int) -> void:
+			if index >= 0 and index < choices.size():
+				_run_start_gear[slot] = str((choices[index] as Array)[0])
+		)
+		row.add_child(option)
+
+	box.add_child(UiKit.separator())
+	var chance_label: Label = UiKit.label("Множитель шанса выпадения предметов: x%.1f" % _run_weapon_drop_chance, 13, GamePalette.TEXT_MUTED, true)
 	box.add_child(chance_label)
 	var chance_slider: HSlider = HSlider.new()
 	chance_slider.min_value = 0.0
@@ -1009,12 +1079,13 @@ func _open_run_settings_dialog() -> void:
 	chance_slider.custom_minimum_size = Vector2(0.0, 40.0)
 	chance_slider.value_changed.connect(func(value: float) -> void:
 		_run_weapon_drop_chance = value
-		chance_label.text = "Шанс выпадения оружия: x%.1f" % value
+		chance_label.text = "Множитель шанса выпадения предметов: x%.1f" % value
 	)
 	box.add_child(chance_slider)
+
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
-	box.add_child(buttons)
+	outer.add_child(buttons)
 	var close_button: Button = UiKit.button("Готово", true, 48)
 	close_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close_button.pressed.connect(func() -> void:

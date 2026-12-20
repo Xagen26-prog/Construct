@@ -11,8 +11,10 @@ var velocity: Vector2 = Vector2.ZERO
 var damage: int = 1
 var knockback: float = 120.0
 var pierce: int = 1
+var crit_chance: float = 0.0
 var glow_color: Color = Color("#cbd5e1")
 var active: bool = false
+var _crit_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _life: float = 0.0
 var _hit_ids: Dictionary = {}
@@ -20,6 +22,7 @@ var _hit_count: int = 0
 
 
 func _ready() -> void:
+	_crit_rng.seed = 918273
 	collision_layer = 0
 	collision_mask = GameConfig.PhysicsLayer.ENEMY | GameConfig.PhysicsLayer.WORLD
 	monitoring = false
@@ -44,6 +47,7 @@ func launch(pos: Vector2, direction: Vector2, weapon: Dictionary, p_ctx: Node) -
 	damage = maxi(1, int(weapon.get("damage", 1)))
 	knockback = maxf(float(weapon.get("knockback", 120.0)), 0.0)
 	pierce = maxi(1, int(weapon.get("pierce", 1)))
+	crit_chance = clampf(float(weapon.get("crit_chance", 0.0)), 0.0, 1.0)
 	glow_color = weapon.get("color", Color("#cbd5e1")) if weapon.get("color", null) is Color else Color("#cbd5e1")
 	_life = 0.0
 	_hit_ids.clear()
@@ -108,7 +112,13 @@ func _hit_enemy(enemy: EnemyWalker) -> void:
 		return
 	_hit_ids[id] = true
 	_hit_count += 1
-	enemy.take_damage(damage, position)
+	var hit_damage: int = damage
+	var is_crit: bool = _crit_rng.randf() < crit_chance
+	if is_crit:
+		hit_damage = maxi(hit_damage + 1, int(ceil(float(hit_damage) * 1.5)))
+	enemy.take_damage(hit_damage, position)
+	if is_crit and ctx != null and ctx.has_method("on_weapon_crit"):
+		ctx.on_weapon_crit(enemy.position)
 	if is_instance_valid(enemy) and enemy.has_method("apply_knockback"):
 		enemy.apply_knockback(Vector2(signf(velocity.x) * knockback, -knockback * 0.2))
 	if ctx != null and ctx.has_method("on_weapon_hit"):

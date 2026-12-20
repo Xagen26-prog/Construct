@@ -16,10 +16,10 @@ var ctx: Node = null
 var sprite_path: String = ""
 var scale_multiplier: float = 1.0
 var palette_override: String = ""
-## Лут врага: шанс 0..1, вид (coin|heart|weapon|none) и пул оружия.
+## Лут врага: шанс 0..1, вид (coin|heart|gear|none) и пул экипировки.
 var drop_chance: float = 0.0
 var drop_kind: String = "none"
-var weapon_pool: Array = ["sword", "spear", "bow"]
+var gear_pool: Array = ["melee", "ranged", "helmet", "chest", "gloves", "boots", "ring", "artifact"]
 var _sprite: Sprite2D = null
 
 var _dir: int = -1
@@ -82,9 +82,11 @@ func apply_props(props: Dictionary) -> void:
 	palette_override = str(props.get("palette_override", ""))
 	drop_chance = clampf(float(props.get("drop_chance", 0.0)), 0.0, 1.0)
 	drop_kind = str(props.get("drop_kind", "none"))
-	if drop_kind != "coin" and drop_kind != "heart" and drop_kind != "weapon" and drop_kind != "none":
+	if drop_kind == "weapon":
+		drop_kind = "gear"
+	if drop_kind != "coin" and drop_kind != "heart" and drop_kind != "gear" and drop_kind != "none":
 		drop_kind = "none"
-	weapon_pool = WeaponDefs.normalize_pool(props.get("weapon_pool", WeaponDefs.default_weapon_pool()))
+	gear_pool = GearDefs.normalize_pool(props.get("gear_pool", GearDefs.default_pool()))
 	_apply_visual()
 
 
@@ -181,7 +183,7 @@ func take_damage(amount: int, _from_pos: Vector2 = Vector2.ZERO) -> void:
 	if ctx != null and ctx.has_method("on_enemy_killed"):
 		ctx.on_enemy_killed(position)
 	if drop_chance > 0.0 and drop_kind != "none" and ctx != null and ctx.has_method("roll_enemy_loot"):
-		ctx.roll_enemy_loot(drop_chance, drop_kind, weapon_pool, position)
+		ctx.roll_enemy_loot(drop_chance, drop_kind, gear_pool, position)
 	queue_free()
 
 

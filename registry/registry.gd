@@ -204,10 +204,18 @@ static func sanitize_props(item_id: String, raw_props: Variant) -> Dictionary:
 		return {"props": result, "warnings": warnings}
 	if item_id == "walker":
 		raw_props = _migrate_legacy_walker(raw_props)
+	if item_id == "walker" and raw_props is Dictionary and str((raw_props as Dictionary).get("drop_kind", "")) == "weapon":
+		# Совместимость: старое оружие в дропе теперь называется экипировкой.
+		raw_props = (raw_props as Dictionary).duplicate(true)
+		raw_props["drop_kind"] = "gear"
 	if item_id == "chest" and raw_props is Dictionary and str((raw_props as Dictionary).get("loot_type", "")) == "heal":
 		# Совместимость старых комнат: loot_type "heal" теперь называется "heart".
 		raw_props = (raw_props as Dictionary).duplicate(true)
 		raw_props["loot_type"] = "heart"
+	if (item_id == "chest" or item_id == "shop_altar") and raw_props is Dictionary and str((raw_props as Dictionary).get("loot_type", "")) == "weapon":
+		# Совместимость: старый товар/лут "weapon" теперь "gear".
+		raw_props = (raw_props as Dictionary).duplicate(true)
+		raw_props["loot_type"] = "gear"
 	var schemas: Dictionary = _items[item_id].get("props_by_key", {})
 	for raw_key in raw_props.keys():
 		var key: String = str(raw_key)
@@ -218,8 +226,26 @@ static func sanitize_props(item_id: String, raw_props: Variant) -> Dictionary:
 		var coerced: Variant = _coerce_value(schema, raw_props[raw_key], "%s.%s" % [item_id, key], warnings)
 		if key == "weapon_pool":
 			coerced = _sanitize_weapon_pool(coerced, "%s.%s" % [item_id, key], warnings)
+		elif key == "gear_pool":
+			coerced = _sanitize_gear_pool(coerced, "%s.%s" % [item_id, key], warnings)
 		result[key] = coerced
 	return {"props": result, "warnings": warnings}
+
+
+static func _sanitize_gear_pool(raw: Variant, label: String, warnings: Array) -> Array:
+	if not (raw is Array):
+		return GearDefs.default_pool()
+	var result: Array = []
+	for value in (raw as Array):
+		var slot_type: String = str(value)
+		if not GearDefs.is_valid_slot_type(slot_type):
+			warnings.append("%s: неизвестный слот экипировки «%s» отброшен" % [label, slot_type])
+			continue
+		if not result.has(slot_type):
+			result.append(slot_type)
+	if result.is_empty():
+		return GearDefs.default_pool()
+	return result
 
 
 static func _sanitize_weapon_pool(raw: Variant, label: String, warnings: Array) -> Array:
