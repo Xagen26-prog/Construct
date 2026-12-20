@@ -1165,6 +1165,20 @@ func _open_hero_dialog() -> void:
 		row.add_child(UiKit.label(key, 13, GamePalette.TEXT))
 		var edit: LineEdit = LineEdit.new(); edit.text = str(colors.get(key, "")); UiKit.input_height(edit, 44); edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(edit)
 		color_edits[key] = edit
+	# Анимации (JSON): можно добавлять attack_<type> для каждого оружия.
+	box.add_child(UiKit.label("Анимации (JSON)", 13, GamePalette.TEXT_MUTED, true))
+	var anim_edit: TextEdit = TextEdit.new()
+	anim_edit.text = JSON.stringify(draft.get("animations", []), "\t")
+	anim_edit.custom_minimum_size = Vector2(0.0, 140.0)
+	anim_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(anim_edit)
+	# Текстуры оружия (JSON)
+	box.add_child(UiKit.label("Текстуры оружия (JSON)", 13, GamePalette.TEXT_MUTED, true))
+	var wt_edit: TextEdit = TextEdit.new()
+	wt_edit.text = JSON.stringify(draft.get("weapon_textures", {}), "\t")
+	wt_edit.custom_minimum_size = Vector2(0.0, 90.0)
+	wt_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(wt_edit)
 	# Кнопка сброса цветов
 	var reset_colors: Button = UiKit.button("Сбросить к стандартным цветам", false, 44)
 	reset_colors.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1188,6 +1202,14 @@ func _open_hero_dialog() -> void:
 		c["sprite_offset"] = [float(off_x.text), float(off_y.text)]
 		c["smoothing_linear"] = smooth_check.button_pressed
 		c["attack_range_scale"] = range_check.button_pressed
+		# Анимации
+		var parsed_anims: Variant = JSON.parse_string(anim_edit.text)
+		if parsed_anims is Array:
+			c["animations"] = parsed_anims
+		# Текстуры оружия
+		var parsed_wt: Variant = JSON.parse_string(wt_edit.text)
+		if parsed_wt is Dictionary:
+			c["weapon_textures"] = parsed_wt
 		var cols: Dictionary = {}
 		for key in color_edits.keys():
 			cols[str(key)] = str((color_edits[key] as LineEdit).text)
