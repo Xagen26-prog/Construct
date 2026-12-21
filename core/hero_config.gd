@@ -8,9 +8,13 @@ const USER_PATH: String = "user://hero.json"
 const PROJECT_PATH: String = "res://data/hero.json"
 
 static func defaults() -> Dictionary:
+	var attack_styles: Array = _default_attack_styles()
+	var weapon_styles: Dictionary = _default_weapon_styles()
 	return {
 		"body_sheet": "",
 		"frame_size": [96, 96],
+		"attack_styles": attack_styles,
+		"weapon_styles": weapon_styles,
 		"animations": [
 			{"name": "idle", "first": 0, "count": 1, "fps": 8.0, "loop": true},
 			{"name": "run", "first": 1, "count": 4, "fps": 10.0, "loop": true},
@@ -87,6 +91,16 @@ static func validate(config: Variant) -> Dictionary:
 		result["frame_size"] = [maxi(1, int(fs[0])), maxi(1, int(fs[1]))]
 	# smoothing
 	result["smoothing_linear"] = bool(result.get("smoothing_linear", false))
+	# attack styles
+	if not (result.get("attack_styles", []) is Array):
+		result["attack_styles"] = _default_attack_styles()
+	if not (result.get("weapon_styles", {}) is Dictionary):
+		result["weapon_styles"] = _default_weapon_styles()
+	# ensure weapon_styles covers all weapon types
+	var ws: Dictionary = result["weapon_styles"]
+	for type_id in WeaponDefs.TYPES:
+		if not ws.has(type_id):
+			ws[type_id] = str(type_id) + "_slash" if not str(type_id) in ["spear", "bow"] else ("spear_thrust" if str(type_id) == "spear" else "bow_shot")
 	# fallback colors
 	var colors: Dictionary = result.get("fallback_colors", {})
 	var default_colors: Dictionary = base.fallback_colors
@@ -143,6 +157,43 @@ static func import_from(path: String) -> Dictionary:
 		return {"ok": false, "error": "Неверный JSON."}
 	return {"ok": true, "config": load_config() if false else validate(cfg).get("config", cfg)}
 
+
+static func _default_attack_styles() -> Array:
+	var styles: Array = []
+	var style_defs: Array = [
+		{"id": "sword_slash", "name": "Удар мечом", "body_animation": "attack_sword", "air": ""},
+		{"id": "spear_thrust", "name": "Укол копьём", "body_animation": "attack_spear", "air": ""},
+		{"id": "bow_shot", "name": "Выстрел из лука", "body_animation": "attack_bow", "air": ""},
+	]
+	for sd in style_defs:
+		var d: Dictionary = sd
+		styles.append({
+			"id": str(d.id),
+			"name": str(d.name),
+			"body_animation": str(d.body_animation),
+			"body_animation_air": str(d.air),
+			"phase_frames": [1, 1, 1],
+			"pivot_keys": {
+				"windup": [{"t": 0.0, "rot": 0.0, "off": [0.0, 0.0], "scale": 1.0, "ease": "linear"}, {"t": 1.0, "rot": 0.0, "off": [0.0, 0.0], "scale": 1.0, "ease": "linear"}],
+				"active": [{"t": 0.0, "rot": 0.0, "off": [0.0, 0.0], "scale": 1.0, "ease": "linear"}, {"t": 1.0, "rot": 0.0, "off": [0.0, 0.0], "scale": 1.0, "ease": "linear"}],
+				"recovery": [{"t": 0.0, "rot": 0.0, "off": [0.0, 0.0], "scale": 1.0, "ease": "linear"}, {"t": 1.0, "rot": 0.0, "off": [0.0, 0.0], "scale": 1.0, "ease": "linear"}],
+			},
+			"effect": {},
+		})
+	return styles
+
+static func _default_weapon_styles() -> Dictionary:
+	var result: Dictionary = {}
+	for type_id in WeaponDefs.TYPES:
+		var id: String = str(type_id)
+		match id:
+			"spear":
+				result[id] = "spear_thrust"
+			"bow":
+				result[id] = "bow_shot"
+			_:
+				result[id] = "sword_slash"
+	return result
 
 static func _read_json(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):

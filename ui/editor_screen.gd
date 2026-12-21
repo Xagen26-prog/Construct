@@ -1179,6 +1179,20 @@ func _open_hero_dialog() -> void:
 	wt_edit.custom_minimum_size = Vector2(0.0, 90.0)
 	wt_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(wt_edit)
+	# Стили атаки (JSON)
+	box.add_child(UiKit.label("Стили атаки (JSON)", 13, GamePalette.TEXT_MUTED, true))
+	var styles_edit: TextEdit = TextEdit.new()
+	styles_edit.text = JSON.stringify(draft.get("attack_styles", []), "\t")
+	styles_edit.custom_minimum_size = Vector2(0.0, 140.0)
+	styles_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(styles_edit)
+	# Назначение стилей по типам оружия (JSON)
+	box.add_child(UiKit.label("Назначение стилей по типам оружия (JSON)", 13, GamePalette.TEXT_MUTED, true))
+	var ws_edit: TextEdit = TextEdit.new()
+	ws_edit.text = JSON.stringify(draft.get("weapon_styles", {}), "\t")
+	ws_edit.custom_minimum_size = Vector2(0.0, 90.0)
+	ws_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(ws_edit)
 	# Кнопка сброса цветов
 	var reset_colors: Button = UiKit.button("Сбросить к стандартным цветам", false, 44)
 	reset_colors.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1210,6 +1224,12 @@ func _open_hero_dialog() -> void:
 		var parsed_wt: Variant = JSON.parse_string(wt_edit.text)
 		if parsed_wt is Dictionary:
 			c["weapon_textures"] = parsed_wt
+		var parsed_styles: Variant = JSON.parse_string(styles_edit.text)
+		if parsed_styles is Array:
+			c["attack_styles"] = parsed_styles
+		var parsed_ws: Variant = JSON.parse_string(ws_edit.text)
+		if parsed_ws is Dictionary:
+			c["weapon_styles"] = parsed_ws
 		var cols: Dictionary = {}
 		for key in color_edits.keys():
 			cols[str(key)] = str((color_edits[key] as LineEdit).text)

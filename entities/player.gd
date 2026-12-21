@@ -73,6 +73,9 @@ var _was_in_water: bool = false
 # --- Оружие и атака ---
 var _weapon_data: Dictionary = {}
 var _attack_phase: int = AttackPhase.IDLE
+var _attack_in_air: bool = false
+var _attack_style: Dictionary = {}
+var attack_effect_spawn_count: int = 0
 var _attack_elapsed: float = 0.0
 var _attack_total: float = 0.0
 var _attack_cooldown_left: float = 0.0
@@ -284,6 +287,7 @@ func _build_effective_weapon() -> Dictionary:
 	data["recovery"] = recovery
 	data["total_time"] = windup + active_time + recovery
 	data["gear_id"] = int(item.get("id", 0))
+	data["attack_style"] = str(item.get("attack_style", ""))
 	data["gear_slot"] = equipment.active_weapon_slot
 	data["name"] = str(item.get("name", data.get("name", "")))
 	data["rarity"] = str(item.get("rarity", "common"))
@@ -749,6 +753,8 @@ func _update_attack(delta: float, want_attack: bool) -> void:
 		next_phase = AttackPhase.ACTIVE
 	if next_phase != _attack_phase:
 		_enter_attack_phase(next_phase)
+	_sync_attack_animation_frame()
+	_sync_weapon_pivot()
 	if _attack_phase == AttackPhase.ACTIVE and str(_weapon_data.get("type", "")) != "bow":
 		_process_melee_hits()
 	if _attack_elapsed >= _attack_total:
@@ -759,6 +765,9 @@ func _update_attack(delta: float, want_attack: bool) -> void:
 
 func _start_attack() -> void:
 	_attack_phase = AttackPhase.WINDUP
+	_attack_in_air = not is_on_floor()
+	_attack_style = _resolve_attack_style()
+	attack_effect_spawn_count = 0
 	_attack_elapsed = 0.0
 	_attack_total = maxf(float(_weapon_data.get("total_time", 0.4)), 0.05)
 	_attack_buffer_left = 0.0
@@ -778,6 +787,10 @@ func _start_attack() -> void:
 func _enter_attack_phase(phase: int) -> void:
 	_attack_phase = phase
 	if phase == AttackPhase.ACTIVE:
+		# Эффект создаётся один раз за удар в начале ACTIVE.
+		var effect_data: Variant = _attack_style.get("effect", {})
+		if effect_data is Dictionary and not (effect_data as Dictionary).is_empty() and attack_effect_spawn_count == 0:
+			attack_effect_spawn_count += 1
 		var type_id: String = str(_weapon_data.get("type", ""))
 		if type_id == "bow":
 			_set_hitbox_active(false)
@@ -797,9 +810,11 @@ func _enter_attack_phase(phase: int) -> void:
 func _finish_attack() -> void:
 	var was_phase: int = _attack_phase
 	_attack_phase = AttackPhase.IDLE
+	_attack_style = {}
 	_attack_elapsed = 0.0
 	_attack_total = 0.0
 	_set_hitbox_active(false)
+	_reset_weapon_pivot()
 	if was_phase != AttackPhase.IDLE:
 		attack_finished.emit()
 	queue_redraw()
@@ -813,6 +828,8 @@ func _finish_attack() -> void:
 
 func _cancel_attack() -> void:
 	_attack_phase = AttackPhase.IDLE
+	_attack_style = {}
+	_reset_weapon_pivot()
 	_attack_elapsed = 0.0
 	_attack_total = 0.0
 	_attack_hit_ids.clear()
@@ -1228,6 +1245,240 @@ func _push_out_of_walls() -> void:
 		global_position.y -= 1.0
 
 
+func _resolve_attack_style() -> Dictionary:
+	var weapon_type: String = str(_weapon_data.get("type", "sword"))
+	# Переопределение у предмета главнее типа.
+	var style_id: String = str(_weapon_data.get("attack_style", ""))
+	if style_id == "" and _weapon_data.has("gear_item"):
+		# gear_item может хранить attack_style
+		var gi: Variant = _weapon_data.get("gear_item", {})
+		if gi is Dictionary:
+			style_id = str((gi as Dictionary).get("attack_style", ""))
+	if style_id == "":
+		var ws: Dictionary = hero_config.get("weapon_styles", {})
+		style_id = str(ws.get(weapon_type, ""))
+	var styles: Array = hero_config.get("attack_styles", [])
+	for s in styles:
+		if s is Dictionary and str((s as Dictionary).get("id", "")) == style_id:
+			return (s as Dictionary).duplicate(true)
+	return {}
+
+
+func _attack_body_animation_name(in_air: bool) -> String:
+	var frames: SpriteFrames = body_sprite.sprite_frames if body_sprite != null else null
+	var weapon_type: String = str(_weapon_data.get("type", "sword"))
+	# Цепочка: body_animation стиля -> attack_<type> -> общая атака.
+	var style: Dictionary = _attack_style if not _attack_style.is_empty() else _resolve_attack_style()
+	var candidate: String = ""
+	if in_air:
+		candidate = str(style.get("body_animation_air", ""))
+	if candidate == "":
+		candidate = str(style.get("body_animation", ""))
+	if candidate != "" and frames != null and frames.has_animation(candidate):
+		return candidate
+	var specific_anim: String = "attack_" + weapon_type
+	if frames != null and frames.has_animation(specific_anim):
+		return specific_anim
+	if weapon_type == "bow" and frames != null and frames.has_animation("attack_ranged"):
+		return "attack_ranged"
+	if frames != null and frames.has_animation("attack_melee"):
+		return "attack_melee"
+	if frames != null and frames.has_animation("attack_ranged"):
+		return "attack_ranged"
+	return "idle"
+
+
+func _auto_phase_frames(total_frames: int) -> Array:
+	var base: int = int(total_frames / 3)
+	var rem: int = total_frames - base * 3
+	var w: int = base
+	var a: int = base
+	var r: int = base
+	if rem > 0:
+		a += 1
+		rem -= 1
+	if rem > 0:
+		w += 1
+		rem -= 1
+	if rem > 0:
+		r += 1
+	return [maxi(1, w), maxi(1, a), maxi(1, r)]
+
+
+func _phase_frames_for_current(anim_name: String, total_frames: int) -> Array:
+	var style: Dictionary = _attack_style if not _attack_style.is_empty() else _resolve_attack_style()
+	var pf: Variant = style.get("phase_frames", [])
+	var frames_arr: Array = pf if pf is Array else []
+	if frames_arr.size() < 3:
+		frames_arr = _auto_phase_frames(total_frames)
+	var w: int = maxi(0, int(frames_arr[0]))
+	var a: int = maxi(0, int(frames_arr[1]))
+	var r: int = maxi(0, int(frames_arr[2]))
+	if w + a + r != total_frames or (w == 0 and a == 0 and r == 0):
+		return _auto_phase_frames(total_frames)
+	# Допускается 0 кадров в фазе, но тогда корректируем минимум 1.
+	if w == 0:
+		w = 1
+	if a == 0:
+		a = 1
+	if r == 0:
+		r = 1
+	# Если после коррекции сумма не совпала, авто-разметка.
+	if w + a + r != total_frames:
+		return _auto_phase_frames(total_frames)
+	return [w, a, r]
+
+
+func _sync_attack_animation_frame() -> void:
+	if body_sprite == null or body_sprite.sprite_frames == null:
+		return
+	if _attack_phase == AttackPhase.IDLE:
+		return
+	var frames: SpriteFrames = body_sprite.sprite_frames
+	var anim_name: String = _attack_body_animation_name(_attack_in_air)
+	if not frames.has_animation(anim_name):
+		return
+	if body_sprite.animation != anim_name:
+		body_sprite.animation = anim_name
+	body_sprite.stop()
+	var total_frames: int = frames.get_frame_count(anim_name)
+	if total_frames <= 0:
+		return
+	var pf: Array = _phase_frames_for_current(anim_name, total_frames)
+	var w_frames: int = int(pf[0])
+	var a_frames: int = int(pf[1])
+	var r_frames: int = int(pf[2])
+	var windup: float = maxf(float(_weapon_data.get("windup", 0.1)), 0.001)
+	var active_time: float = maxf(float(_weapon_data.get("active_time", 0.1)), 0.001)
+	var recovery: float = maxf(float(_weapon_data.get("recovery", 0.1)), 0.001)
+	var elapsed: float = _attack_elapsed
+	var phase_index: int = 0
+	var progress: float = 0.0
+	if elapsed < windup:
+		phase_index = 0
+		progress = elapsed / windup
+	elif elapsed < windup + active_time:
+		phase_index = 1
+		progress = (elapsed - windup) / active_time
+	else:
+		phase_index = 2
+		progress = (elapsed - windup - active_time) / recovery
+	progress = clampf(progress, 0.0, 1.0)
+	var phase_counts: Array = [w_frames, a_frames, r_frames]
+	var start: int = 0
+	for i in range(phase_index):
+		start += int(phase_counts[i])
+	var count: int = maxi(1, int(phase_counts[phase_index]))
+	var local: int = clampi(int(progress * float(count)), 0, count - 1)
+	var frame_index: int = clampi(start + local, 0, total_frames - 1)
+	body_sprite.frame = frame_index
+
+
+func _ease_value(ease_name: String, t: float) -> float:
+	t = clampf(t, 0.0, 1.0)
+	match ease_name:
+		"ease_in":
+			return t * t
+		"ease_out":
+			return 1.0 - (1.0 - t) * (1.0 - t)
+		"ease_in_out":
+			if t < 0.5:
+				return 2.0 * t * t
+			else:
+				return 1.0 - pow(-2.0 * t + 2.0, 2.0) / 2.0
+		_:
+			return t
+
+
+func _interp_keys(keys: Array, progress: float) -> Dictionary:
+	# Возвращает интерполированные rot/off/scale для прогресса фазы 0..1.
+	if keys.is_empty():
+		return {"rot": 0.0, "off": Vector2.ZERO, "scale": 1.0}
+	if keys.size() == 1:
+		var k0: Dictionary = keys[0] if keys[0] is Dictionary else {}
+		return {"rot": float(k0.get("rot", 0.0)), "off": _vec2_from_variant(k0.get("off", [0.0, 0.0])), "scale": float(k0.get("scale", 1.0))}
+	# Найти соседние ключи.
+	var prev: Dictionary = keys[0] if keys[0] is Dictionary else {}
+	var next: Dictionary = keys[keys.size() - 1] if keys[keys.size() - 1] is Dictionary else {}
+	for i in range(keys.size() - 1):
+		var a: Dictionary = keys[i] if keys[i] is Dictionary else {}
+		var b: Dictionary = keys[i + 1] if keys[i + 1] is Dictionary else {}
+		var ta: float = float(a.get("t", 0.0))
+		var tb: float = float(b.get("t", 1.0))
+		if progress <= tb:
+			prev = a
+			next = b
+			break
+		if i == keys.size() - 2:
+			prev = a
+			next = b
+	var ta: float = float(prev.get("t", 0.0))
+	var tb: float = float(next.get("t", 1.0))
+	var span: float = maxf(tb - ta, 0.0001)
+	var local: float = clampf((progress - ta) / span, 0.0, 1.0)
+	var ease_name: String = str(prev.get("ease", "linear"))
+	var eased: float = _ease_value(ease_name, local)
+	var rot: float = lerpf(float(prev.get("rot", 0.0)), float(next.get("rot", 0.0)), eased)
+	var off_prev: Vector2 = _vec2_from_variant(prev.get("off", [0.0, 0.0]))
+	var off_next: Vector2 = _vec2_from_variant(next.get("off", [0.0, 0.0]))
+	var off: Vector2 = off_prev.lerp(off_next, eased)
+	var sc: float = lerpf(float(prev.get("scale", 1.0)), float(next.get("scale", 1.0)), eased)
+	return {"rot": rot, "off": off, "scale": sc}
+
+
+func _vec2_from_variant(v: Variant) -> Vector2:
+	if v is Vector2:
+		return v
+	if v is Array and (v as Array).size() >= 2:
+		return Vector2(float((v as Array)[0]), float((v as Array)[1]))
+	return Vector2.ZERO
+
+
+func _sync_weapon_pivot() -> void:
+	if weapon_pivot == null:
+		return
+	if _attack_phase == AttackPhase.IDLE:
+		_reset_weapon_pivot()
+		return
+	var style: Dictionary = _attack_style if not _attack_style.is_empty() else _resolve_attack_style()
+	var pivot_keys: Variant = style.get("pivot_keys", {})
+	if not (pivot_keys is Dictionary):
+		_reset_weapon_pivot()
+		return
+	var pk: Dictionary = pivot_keys
+	# Определяем прогресс фазы.
+	var windup: float = maxf(float(_weapon_data.get("windup", 0.1)), 0.001)
+	var active_time: float = maxf(float(_weapon_data.get("active_time", 0.1)), 0.001)
+	var recovery: float = maxf(float(_weapon_data.get("recovery", 0.1)), 0.001)
+	var elapsed: float = _attack_elapsed
+	var phase_name: String = "windup"
+	var progress: float = 0.0
+	if elapsed < windup:
+		phase_name = "windup"
+		progress = elapsed / windup
+	elif elapsed < windup + active_time:
+		phase_name = "active"
+		progress = (elapsed - windup) / active_time
+	else:
+		phase_name = "recovery"
+		progress = (elapsed - windup - active_time) / recovery
+	progress = clampf(progress, 0.0, 1.0)
+	var keys: Array = pk.get(phase_name, []) if pk.get(phase_name, []) is Array else []
+	var res: Dictionary = _interp_keys(keys, progress)
+	weapon_pivot.rotation_degrees = float(res.get("rot", 0.0))
+	weapon_pivot.position = res.get("off", Vector2.ZERO)
+	var sc: float = float(res.get("scale", 1.0))
+	weapon_pivot.scale = Vector2(sc, sc)
+
+
+func _reset_weapon_pivot() -> void:
+	if weapon_pivot == null:
+		return
+	weapon_pivot.rotation_degrees = 0.0
+	weapon_pivot.position = Vector2.ZERO
+	weapon_pivot.scale = Vector2.ONE
+
+
 func _update_body_animation() -> void:
 	if body_sprite == null or body_sprite.sprite_frames == null:
 		return
@@ -1236,18 +1487,7 @@ func _update_body_animation() -> void:
 	if is_dead:
 		desired = "death"
 	elif _attack_phase != AttackPhase.IDLE:
-		var weapon_type: String = str(_weapon_data.get("type", "sword"))
-		# Сначала ищем анимацию под конкретный тип оружия (attack_<type>),
-		# затем откатываемся к общим attack_melee / attack_ranged.
-		var specific_anim: String = "attack_" + weapon_type
-		if frames.has_animation(specific_anim):
-			desired = specific_anim
-		elif weapon_type == "bow" and frames.has_animation("attack_ranged"):
-			desired = "attack_ranged"
-		elif frames.has_animation("attack_melee"):
-			desired = "attack_melee"
-		elif frames.has_animation("attack_ranged"):
-			desired = "attack_ranged"
+		desired = _attack_body_animation_name(_attack_in_air)
 	elif is_dashing():
 		desired = "dash" if frames.has_animation("dash") else "run"
 	elif not is_on_floor():

@@ -296,6 +296,7 @@ static func resolve_props(props: Dictionary) -> Dictionary:
 		for key in WEAPON_STAT_KEYS:
 			var weapon_key: String = str(key)
 			stats[weapon_key] = weapon_data.get(weapon_key, 0)
+	var attack_style_id: String = str(props.get("attack_style", "")).strip_edges()
 	var effect_id: String = ""
 	if slot_type == "artifact":
 		var raw_effect: String = str(props.get("effect", ""))
@@ -309,6 +310,7 @@ static func resolve_props(props: Dictionary) -> Dictionary:
 		"name": custom_name if custom_name != "" else default_name(slot_type, subtype),
 		"stats": stats,
 		"effect": effect_id,
+		"attack_style": attack_style_id,
 		"weapon": weapon_data,
 	}
 	return item
@@ -379,6 +381,7 @@ static func item_to_props(item: Dictionary) -> Dictionary:
 		"rarity": str(item.get("rarity", "common")),
 		"name": str(item.get("name", "")),
 		"effect": str(item.get("effect", "")),
+		"attack_style": str(item.get("attack_style", "")),
 	}
 	for key in STAT_KEYS:
 		var stat_key: String = str(key)
