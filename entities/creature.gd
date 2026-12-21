@@ -32,6 +32,16 @@ var _attack_data: Dictionary = {}
 var _attack_phase: String = ""
 var _attack_timer: float = 0.0
 var _attack_hit_done: bool = false
+var _attack_active_started: bool = false
+var _area_center_fixed: Vector2 = Vector2.ZERO
+var _charge_dir: int = 1
+var _charge_dist: float = 0.0
+var _charge_hit_done: bool = false
+var _charge_target: Vector2 = Vector2.ZERO
+var _jump_target_x: float = 0.0
+var _jump_floor_y: float = 0.0
+var _jump_launched: bool = false
+var _jump_landed: bool = false
 var _stagger_timer: float = 0.0
 var _memory_timer: float = 0.0
 var _lost_player: bool = false
@@ -61,6 +71,7 @@ var _phase_allowed_attacks: Array = []
 var _body_shape: CollisionShape2D = null
 var _hitbox: Area2D = null
 var _visual: CreatureVisual = null
+var _attack_fx: AttackFx = null
 var _nodes_built: bool = false
 
 func _ready() -> void:
@@ -99,6 +110,11 @@ func _build_nodes() -> void:
 	_visual = CreatureVisual.new()
 	_visual.name = "Visual"
 	add_child(_visual)
+	_attack_fx = AttackFx.new()
+	_attack_fx.name = "AttackFx"
+	_attack_fx.creature = self
+	_attack_fx.owner_creature = self
+	add_child(_attack_fx)
 	_nodes_built = true
 
 func apply_props(props: Dictionary) -> void:
@@ -178,6 +194,81 @@ func _find_player() -> void:
 		if node is Player:
 			_player_ref = node
 			return
+
+func _player_rect() -> Rect2:
+	if _player_ref == null or not is_instance_valid(_player_ref):
+		return Rect2()
+	var size: Vector2 = Vector2(28.0, 60.0)
+	var offset: Vector2 = Vector2.ZERO
+	var shape_node: CollisionShape2D = null
+	if _player_ref.has_method("get_node_or_null"):
+		shape_node = _player_ref.get_node_or_null("BodyShape") as CollisionShape2D
+	if shape_node != null:
+		offset = shape_node.position
+		if shape_node.shape is RectangleShape2D:
+			size = (shape_node.shape as RectangleShape2D).size
+	return Rect2(_player_ref.global_position + offset - size * 0.5, size)
+
+func _attack_shape(attack: Dictionary) -> Dictionary:
+	var atype: String = str(attack.get("type", "melee"))
+	var result: Dictionary = {}
+	if atype == "melee":
+		var shape: Variant = attack.get("shape", {})
+		var offset: Vector2 = Vector2.ZERO
+		var size: Vector2 = Vector2(32.0, 32.0)
+		if shape is Dictionary:
+			var sd: Dictionary = shape
+			var off_arr: Variant = sd.get("offset", [0, 0])
+			if off_arr is Array and off_arr.size() >= 2:
+				offset = Vector2(float(off_arr[0]), float(off_arr[1]))
+			var size_arr: Variant = sd.get("size", [32, 32])
+			if size_arr is Array and size_arr.size() >= 2:
+				size = Vector2(float(size_arr[0]), float(size_arr[1]))
+			offset.x *= float(_facing)
+		result = {"type": "rect", "center": global_position + offset, "size": size}
+	elif atype == "area":
+		var center_mode: String = str(attack.get("center", "self"))
+		var center: Vector2 = _area_center_fixed if center_mode == "player_at_telegraph_start" else global_position
+		var shape: Variant = attack.get("shape", {})
+		var radius: float = 48.0
+		var size: Vector2 = Vector2(64.0, 64.0)
+		var offset: Vector2 = Vector2.ZERO
+		var stype: String = "circle"
+		if shape is Dictionary:
+			var sd: Dictionary = shape
+			stype = str(sd.get("type", "circle"))
+			if stype == "circle":
+				radius = float(sd.get("radius", 48.0))
+			else:
+				var sarr: Variant = sd.get("size", [64, 64])
+				if sarr is Array and sarr.size() >= 2:
+					size = Vector2(float(sarr[0]), float(sarr[1]))
+			var oarr: Variant = sd.get("offset", [0, 0])
+			if oarr is Array and oarr.size() >= 2:
+				offset = Vector2(float(oarr[0]), float(oarr[1]))
+			offset.x *= float(_facing)
+			center += offset
+		if stype == "circle":
+			result = {"type": "circle", "center": center, "radius": radius}
+		else:
+			result = {"type": "rect", "center": center, "size": size}
+	elif atype == "charge":
+		var cfg: Dictionary = attack.get("charge", {}) if attack.get("charge", {}) is Dictionary else {}
+		var max_dist: float = float(cfg.get("max_distance", attack.get("distance_max", 200.0)))
+		result = {"type": "line", "from": global_position, "to": global_position + Vector2(float(_facing) * max_dist, 0.0)}
+	elif atype == "jump_slam":
+		var shock: Variant = attack.get("shock", {})
+		var radius: float = 64.0
+		if shock is Dictionary:
+			radius = float((shock as Dictionary).get("radius", 64.0))
+		result = {"type": "circle", "center": Vector2(_jump_target_x, _jump_floor_y), "radius": radius}
+	elif atype == "projectile":
+		result = {"type": "line", "from": global_position, "to": global_position + Vector2(float(_facing) * 100.0, 0.0)}
+	elif atype == "summon":
+		result = {"type": "rect", "center": global_position, "size": Vector2(16.0, 16.0)}
+	else:
+		result = {"type": "rect", "center": global_position, "size": Vector2(32.0, 32.0)}
+	return result
 
 func _get_size() -> Vector2:
 	var stats: Dictionary = def.get("stats", {})
@@ -507,6 +598,15 @@ func _boss_ledge_ahead(direction: int) -> bool:
 	q.collision_mask = GameConfig.PhysicsLayer.WORLD
 	return get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
+func _floor_y_at(x: float, from_y: float) -> float:
+	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(Vector2(x, from_y), Vector2(x, from_y + 200.0))
+	q.collision_mask = GameConfig.PhysicsLayer.WORLD
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return from_y
+	return float((hit.get("position") as Vector2).y)
+
 func _do_chaser(delta: float, speed: float) -> void:
 	var senses: Dictionary = _get_senses()
 	var lose: float = float(senses.get("lose_range", 420.0))
@@ -625,6 +725,10 @@ func _attack_available(ad: Dictionary) -> bool:
 	if phases is Array and not (phases as Array).is_empty():
 		# Current phase id not tracked fully; allow.
 		pass
+	var gravity_on: bool = bool(_get_stat("gravity", true))
+	var atype: String = str(ad.get("type", "melee"))
+	if atype == "jump_slam" and not gravity_on:
+		return false
 	return true
 
 func _start_attack(ad: Dictionary) -> void:
@@ -634,6 +738,34 @@ func _start_attack(ad: Dictionary) -> void:
 	if _attack_timer < 0.25:
 		_attack_timer = 0.25
 	_attack_hit_done = false
+	_attack_active_started = false
+	_charge_hit_done = false
+	_charge_dist = 0.0
+	_jump_launched = false
+	_jump_landed = false
+	# Fix area center at telegraph start.
+	var atype: String = str(ad.get("type", "melee"))
+	if atype == "area":
+		var center_mode: String = str(ad.get("center", "self"))
+		if center_mode == "player_at_telegraph_start" and _player_ref != null and is_instance_valid(_player_ref):
+			_area_center_fixed = _player_ref.global_position
+		else:
+			_area_center_fixed = global_position
+	# Fix jump landing at telegraph start.
+	if atype == "jump_slam":
+		var cfg: Dictionary = ad.get("jump", {}) if ad.get("jump", {}) is Dictionary else {}
+		var max_dx: float = float(cfg.get("max_air_dx", cfg.get("max_dx", 420.0)))
+		var target_dx: float = 0.0
+		if _player_ref != null and is_instance_valid(_player_ref):
+			target_dx = _player_ref.global_position.x - global_position.x
+		_jump_target_x = global_position.x + clampf(target_dx, -max_dx, max_dx)
+		_jump_floor_y = _floor_y_at(_jump_target_x, global_position.y)
+	# Face player for charge.
+	if atype == "charge" and _player_ref != null and is_instance_valid(_player_ref):
+		_facing = 1 if _player_ref.global_position.x > global_position.x else -1
+		_charge_dir = _facing
+		var cfg: Dictionary = ad.get("charge", {}) if ad.get("charge", {}) is Dictionary else {}
+		_charge_target = global_position + Vector2(float(_charge_dir) * float(cfg.get("distance_max", cfg.get("max_distance", 200.0))), 0.0)
 	_state = State.ATTACK
 	if _visual != null:
 		var telegraph_color: Color = Color("#fbbf24")
@@ -648,16 +780,42 @@ func _start_attack(ad: Dictionary) -> void:
 func _update_attack(delta: float) -> void:
 	_attack_timer -= delta
 	if _attack_phase == "telegraph":
+		# Face player during early telegraph for charge/jump.
+		var atype0: String = str(_attack_data.get("type", "melee"))
+		if atype0 in ["charge", "jump_slam"] and _player_ref != null and is_instance_valid(_player_ref) and _attack_timer > 0.0:
+			_facing = 1 if _player_ref.global_position.x > global_position.x else -1
+			if atype0 == "charge":
+				_charge_dir = _facing
 		if _attack_timer <= 0.0:
 			_attack_phase = "active"
 			_attack_timer = float(_attack_data.get("active_time", 0.15))
-			_do_attack_active()
+			_attack_active_started = false
+			var atype: String = str(_attack_data.get("type", "melee"))
+			if atype in ["charge", "jump_slam"]:
+				pass
+			else:
+				_do_attack_active()
 		return
 	if _attack_phase == "active":
-		if _attack_timer <= 0.0:
-			_attack_phase = "recovery"
-			_attack_timer = float(_attack_data.get("recovery_time", 0.4))
-		return
+		var atype: String = str(_attack_data.get("type", "melee"))
+		if atype == "charge":
+			if _do_charge_active(delta):
+				_attack_phase = "recovery"
+				_attack_timer = float(_attack_data.get("recovery_time", 0.4))
+			return
+		elif atype == "jump_slam":
+			if _do_jump_slam_active(delta):
+				_attack_phase = "recovery"
+				_attack_timer = float(_attack_data.get("recovery_time", 0.4))
+			return
+		else:
+			if not _attack_active_started:
+				_attack_active_started = true
+				_do_attack_active()
+			if _attack_timer <= 0.0:
+				_attack_phase = "recovery"
+				_attack_timer = float(_attack_data.get("recovery_time", 0.4))
+			return
 	# recovery
 	if _attack_timer <= 0.0:
 		var cd: float = float(_attack_data.get("cooldown", 1.0))
@@ -677,9 +835,9 @@ func _do_attack_active() -> void:
 		"area":
 			_do_area_active()
 		"charge":
-			_do_charge_active()
+			pass
 		"jump_slam":
-			_do_jump_slam_active()
+			pass
 		"summon":
 			_do_summon_active()
 
@@ -702,7 +860,8 @@ func _do_melee_active() -> void:
 	offset.x *= float(_facing)
 	var center: Vector2 = global_position + offset
 	var prect: Rect2 = Rect2(center - size * 0.5, size)
-	if prect.has_point(_player_ref.global_position):
+	var player_rect: Rect2 = _player_rect()
+	if player_rect.size != Vector2.ZERO and prect.intersects(player_rect):
 		var player: Player = _player_ref
 		var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
 		var kb: Variant = _attack_data.get("knockback", [0, 0])
@@ -725,6 +884,14 @@ func _do_projectile_active() -> void:
 	var pierce: int = int(_attack_data.get("pierce", 0))
 	var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
 	var offset_arr: Variant = _attack_data.get("spawn_offset", [0, 0])
+	# Cap active projectiles.
+	var active_count: int = 0
+	if get_parent() != null:
+		for child in get_parent().get_children():
+			if child is CreatureProjectile:
+				active_count += 1
+	if active_count >= 24:
+		return
 	var offset: Vector2 = Vector2.ZERO
 	if offset_arr is Array and offset_arr.size() >= 2:
 		offset = Vector2(float(offset_arr[0]), float(offset_arr[1]))
@@ -743,15 +910,19 @@ func _do_projectile_active() -> void:
 		vel.x *= float(_facing) if aim == "facing" else 1.0
 		var proj = _ProjectileScene.instantiate()
 		proj.global_position = global_position + offset
-		proj.setup(vel, dmg, life, grav, pierce)
+		var proj_color: Color = Color("#fb923c")
+		var cvar: Variant = _attack_data.get("color", null)
+		if cvar != null:
+			proj_color = Color(str(cvar))
+		proj.setup(vel, dmg, life, grav, pierce, proj_color)
 		get_parent().add_child(proj)
 
 func _do_area_active() -> void:
 	# Telegraph already waited; apply damage now in a zone.
 	var center_mode: String = str(_attack_data.get("center", "self"))
 	var center: Vector2 = global_position
-	if center_mode == "player_at_telegraph_start" and _player_ref != null and is_instance_valid(_player_ref):
-		center = _player_ref.global_position
+	if center_mode == "player_at_telegraph_start":
+		center = _area_center_fixed
 	var shape: Variant = _attack_data.get("shape", {})
 	var radius: float = 48.0
 	var size: Vector2 = Vector2(64.0, 64.0)
@@ -772,59 +943,172 @@ func _do_area_active() -> void:
 	var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
 	if _player_ref != null and is_instance_valid(_player_ref):
 		var in_zone: bool = false
+		var player_rect: Rect2 = _player_rect()
 		if shape is Dictionary and str((shape as Dictionary).get("type", "circle")) == "circle":
-			in_zone = center.distance_to(_player_ref.global_position) <= radius
+			if player_rect.size == Vector2.ZERO:
+				in_zone = false
+			else:
+				# circle vs rect intersection
+				var closest: Vector2 = Vector2(clampf(center.x, player_rect.position.x, player_rect.end.x), clampf(center.y, player_rect.position.y, player_rect.end.y))
+				in_zone = center.distance_to(closest) <= radius
 		else:
 			var rect: Rect2 = Rect2(center - size * 0.5, size)
-			in_zone = rect.has_point(_player_ref.global_position)
+			in_zone = player_rect.size != Vector2.ZERO and rect.intersects(player_rect)
 		if in_zone:
 			var player: Player = _player_ref
 			player.take_damage(dmg, global_position)
 
-func _do_charge_active() -> void:
-	if _player_ref == null or not is_instance_valid(_player_ref):
-		return
-	var dir: int = 1 if _player_ref.global_position.x > global_position.x else -1
-	_facing = dir
-	var speed: float = float(_attack_data.get("speed", 400.0))
-	var max_dist: float = float(_attack_data.get("distance_max", 200.0))
-	var start: Vector2 = global_position
-	var target: Vector2 = start + Vector2(float(dir) * max_dist, 0.0)
-	# Stop at wall: raycast.
+func _do_charge_active(delta: float) -> bool:
+	# Returns true when charge finished.
+	var cfg: Dictionary = _attack_data.get("charge", {}) if _attack_data.get("charge", {}) is Dictionary else {}
+	var speed: float = float(cfg.get("speed", _attack_data.get("speed", 400.0)))
+	var max_dist: float = float(cfg.get("max_distance", _attack_data.get("distance_max", 200.0)))
+	var stun_on_wall: bool = bool(cfg.get("stun_on_wall", _attack_data.get("stun_on_wall", false)))
+	var stun_time: float = float(cfg.get("stun_time", _attack_data.get("stun_time", 0.8)))
+	var gravity_on: bool = bool(_get_stat("gravity", true))
+	if not gravity_on:
+		# Flyer: straight line to player (fixed target at telegraph start).
+		if _charge_dist <= 0.0:
+			_charge_target = _player_ref.global_position if (_player_ref != null and is_instance_valid(_player_ref)) else global_position + Vector2(float(_charge_dir) * max_dist, 0.0)
+		var to_target: Vector2 = _charge_target - global_position
+		var dist_left: float = to_target.length()
+		if dist_left <= 4.0 or _charge_dist >= max_dist:
+			velocity = Vector2.ZERO
+			return true
+		var step: float = minf(speed * delta, dist_left)
+		var dir_vec: Vector2 = to_target.normalized()
+		# Wall check.
+		var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+		var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(global_position, global_position + dir_vec * step)
+		q.collision_mask = GameConfig.PhysicsLayer.WORLD
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			velocity = Vector2.ZERO
+			return true
+		global_position += dir_vec * step
+		_charge_dist += step
+		# Damage on contact.
+		if not _charge_hit_done and _player_ref != null and is_instance_valid(_player_ref):
+			if not (_player_ref.is_dashing() if _player_ref.has_method("is_dashing") else false):
+				var body_rect: Rect2 = Rect2(global_position - _get_size() * 0.5, _get_size())
+				if body_rect.intersects(_player_rect()):
+					var player: Player = _player_ref
+					var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
+					player.take_damage(dmg, global_position)
+					if player.has_method("apply_knockback"):
+						var kb: Variant = _attack_data.get("knockback", [0, 0])
+						var kx: float = 0.0
+						if kb is Array and kb.size() >= 1:
+							kx = float(kb[0]) * float(_charge_dir)
+						player.apply_knockback(Vector2(kx, 0.0))
+			_charge_hit_done = true
+		velocity = dir_vec * speed
+		return false
+	# Walker: horizontal charge.
+	if _charge_dist <= 0.0:
+		_charge_dir = _facing
+	var dir: int = _charge_dir
+	var start_x: float = global_position.x
+	# Wall raycast to max distance.
 	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
-	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(start, target)
+	var target: Vector2 = global_position + Vector2(float(dir) * max_dist, 0.0)
+	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(global_position, target)
 	q.collision_mask = GameConfig.PhysicsLayer.WORLD
 	var hit: Dictionary = space.intersect_ray(q)
-	if not hit.is_empty():
-		target = hit.get("position")
-	velocity = Vector2(float(dir) * speed, 0.0)
-	# We'll handle movement in _physics_process? For simplicity move instantly to target.
-	global_position = target
-	# Damage on contact along path.
-	if _player_ref != null and is_instance_valid(_player_ref):
-		var minx: float = minf(start.x, target.x)
-		var maxx: float = maxf(start.x, target.x)
-		if _player_ref.global_position.x >= minx and _player_ref.global_position.x <= maxx and absf(_player_ref.global_position.y - global_position.y) < 48.0:
-			var player: Player = _player_ref
-			var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
-			player.take_damage(dmg, global_position)
-	if bool(_attack_data.get("stun_on_wall", false)) and hit:
-		_state = State.STAGGER
-		_stagger_timer = float(_attack_data.get("stun_time", 0.8))
+	var wall_hit: bool = not hit.is_empty()
+	var wall_x: float = target.x
+	if wall_hit:
+		wall_x = float((hit.get("position") as Vector2).x)
+	# Movement this frame.
+	var move_speed: float = speed
+	velocity.x = float(dir) * move_speed
+	velocity.y = 0.0 if is_on_floor() else minf(velocity.y + 1200.0 * delta, 800.0)
+	move_and_slide()
+	_charge_dist += absf(velocity.x) * delta
+	# Damage on contact.
+	if not _charge_hit_done and _player_ref != null and is_instance_valid(_player_ref):
+		if not (_player_ref.is_dashing() if _player_ref.has_method("is_dashing") else false):
+			var body_rect: Rect2 = Rect2(global_position - _get_size() * 0.5, _get_size())
+			if body_rect.intersects(_player_rect()):
+				var player: Player = _player_ref
+				var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
+				player.take_damage(dmg, global_position)
+				if player.has_method("apply_knockback"):
+					var kb: Variant = _attack_data.get("knockback", [0, 0])
+					var kx: float = 0.0
+					if kb is Array and kb.size() >= 1:
+						kx = float(kb[0]) * float(dir)
+					player.apply_knockback(Vector2(kx, 0.0))
+				_charge_hit_done = true
+	# End conditions.
+	var reached_wall: bool = wall_hit and absf(global_position.x - wall_x) < 8.0 and is_on_wall()
+	var ledge: bool = _boss_ledge_ahead(dir)
+	if reached_wall:
+		velocity.x = 0.0
+		if stun_on_wall:
+			_enter_stagger(stun_time)
+		return true
+	if _charge_dist >= max_dist or ledge or is_on_wall():
+		if is_on_wall() and stun_on_wall:
+			_enter_stagger(stun_time)
+			return true
+		velocity.x = 0.0
+		return true
+	return false
 
-func _do_jump_slam_active() -> void:
-	if _player_ref == null or not is_instance_valid(_player_ref):
-		return
-	var target: Vector2 = _player_ref.global_position
-	# Jump.
-	var dx: float = target.x - global_position.x
-	velocity = Vector2(clampf(dx, -300.0, 300.0), -400.0)
-	# On landing, area damage. We'll schedule via timer in recovery? Simpler: damage if near target after short delay not implemented. Damage on active landing impossible. Skip landing area for now but no stub: do immediate small area at target.
-	var radius: float = 64.0
-	if global_position.distance_to(target) <= radius:
-		var player: Player = _player_ref
-		var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
-		player.take_damage(dmg, global_position)
+func _do_jump_slam_active(delta: float) -> bool:
+	var cfg: Dictionary = _attack_data.get("jump", {}) if _attack_data.get("jump", {}) is Dictionary else {}
+	var shock: Dictionary = _attack_data.get("shock", {}) if _attack_data.get("shock", {}) is Dictionary else {}
+	var jump_speed: float = float(cfg.get("speed", 760.0))
+	var max_dx: float = float(cfg.get("max_air_dx", cfg.get("max_dx", 420.0)))
+	if not _jump_launched:
+		_jump_launched = true
+		var air_time: float = 2.0 * jump_speed / 1200.0
+		if air_time <= 0.0:
+			air_time = 0.5
+		velocity = Vector2((_jump_target_x - global_position.x) / air_time, -jump_speed)
+	# Gravity.
+	velocity.y = minf(velocity.y + 1200.0 * delta, 800.0)
+	move_and_slide()
+	# Landing check.
+	if _jump_launched and is_on_floor() and velocity.y >= 0.0:
+		# land
+		_jump_landed = true
+		var radius: float = float(shock.get("radius", 64.0))
+		var feet: Vector2 = global_position + Vector2(0.0, _get_size().y * 0.5)
+		if _player_ref != null and is_instance_valid(_player_ref):
+			if not (_player_ref.is_dashing() if _player_ref.has_method("is_dashing") else false):
+				var closest: Vector2 = Vector2(clampf(feet.x, _player_rect().position.x, _player_rect().end.x), clampf(feet.y, _player_rect().position.y, _player_rect().end.y))
+				if feet.distance_to(closest) <= radius:
+					var player: Player = _player_ref
+					var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
+					player.take_damage(dmg, global_position)
+					if player.has_method("apply_knockback"):
+						player.apply_knockback(Vector2(0.0, -120.0))
+		# Spawn waves.
+		_spawn_jump_waves(feet, shock)
+		velocity.x = 0.0
+		return true
+	return false
+
+func _spawn_jump_waves(origin: Vector2, shock: Dictionary) -> void:
+	var wave_speed: float = float(shock.get("wave_speed", 300.0))
+	var wave_damage: int = int(shock.get("wave_damage", 1))
+	var wave_life: float = float(shock.get("wave_life", 1.4))
+	var wave_size: Vector2 = Vector2(34.0, 26.0)
+	var ws: Variant = shock.get("wave_size", [34, 26])
+	if ws is Array and ws.size() >= 2:
+		wave_size = Vector2(float(ws[0]), float(ws[1]))
+	for side in [-1.0, 1.0]:
+		var proj = _ProjectileScene.instantiate()
+		proj.global_position = origin + Vector2(side * 30.0, -wave_size.y * 0.5)
+		proj.setup(Vector2(side * wave_speed, 0.0), wave_damage, wave_life, 0.0, 0)
+		# color/size not supported by CreatureProjectile yet; set if properties exist.
+		if "size" in proj:
+			proj.size = wave_size
+		if "color" in proj:
+			proj.color = Color("#fb923c")
+		get_parent().add_child(proj)
 
 func _do_summon_active() -> void:
 	var creature_id: String = str(_attack_data.get("creature_id", ""))
@@ -888,6 +1172,8 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "
 	var mults: Variant = def.get("damage_taken_mult", {})
 	if mults is Dictionary and mults.has(kind):
 		final_amount = maxi(1, int(round(float(final_amount) * float(mults[kind]))))
+	if _state == State.STAGGER:
+		final_amount = maxi(1, int(round(float(final_amount) * float(stats.get("stagger_damage_mult", 1.5)))))
 	_hp -= final_amount
 	_iframes = float(stats.get("hit_iframes", 0.1))
 	_check_phase_transition()
@@ -899,7 +1185,11 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "
 	# Stagger / poise.
 	var super_armor: bool = false
 	if _state == State.ATTACK:
-		super_armor = bool(_attack_data.get("super_armor", false))
+		var atype: String = str(_attack_data.get("type", ""))
+		if _attack_phase == "active" and (atype == "charge" or atype == "jump_slam"):
+			super_armor = true
+		else:
+			super_armor = bool(_attack_data.get("super_armor", false))
 	var poise: int = int(stats.get("poise", 0))
 	if poise > 0:
 		_poise_left -= 1

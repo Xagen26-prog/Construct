@@ -89,9 +89,6 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if owner_creature == null:
 		return
-	# Telegraph marker on floor.
-	if _telegraph_time > 0.0:
-		draw_circle(Vector2(0.0, 16.0), 24.0, Color(_telegraph_color.r, _telegraph_color.g, _telegraph_color.b, 0.35))
 	# Fallback shape if no sprite: draw a creature by code.
 	if body_sprite == null or not body_sprite.visible:
 		var color: Color = Color("#fb7185")
