@@ -29,6 +29,7 @@ var _memory_timer: float = 0.0
 var _lost_player: bool = false
 var _sleeping: bool = false
 var _elite: String = "none"
+var _activate: String = "always"
 var _hp_mult: float = 1.0
 var _damage_mult: float = 1.0
 var _patrol_range_override: int = -1
@@ -95,6 +96,7 @@ func apply_props(props: Dictionary) -> void:
 	_damage_mult = clampf(float(props.get("damage_mult", 1.0)), 0.1, 10.0)
 	_patrol_range_override = int(props.get("patrol_cells_override", -1))
 	_elite = str(props.get("elite", "none"))
+	_activate = str(props.get("activate", "always"))
 	_facing = -1 if str(props.get("facing", "auto")) in ["left", "auto"] else 1
 	if str(props.get("facing", "auto")) == "right":
 		_facing = 1
@@ -223,6 +225,15 @@ func _should_sleep() -> bool:
 	if _player_ref == null:
 		return false
 	var dist: float = global_position.distance_to(_player_ref.global_position)
+	if _activate == "near":
+		return dist > 320.0
+	if _activate == "on_screen":
+		var viewport: Viewport = get_viewport()
+		if viewport != null:
+			var rect: Rect2 = viewport.get_visible_rect()
+			var screen_pos: Vector2 = viewport.get_canvas_transform() * global_position
+			if not rect.grow(64.0).has_point(screen_pos):
+				return true
 	return dist > 1200.0
 
 func _find_player_if_needed() -> void:

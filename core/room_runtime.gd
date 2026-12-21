@@ -241,11 +241,30 @@ func _build_entities(room: RoomData) -> void:
 			var props: Dictionary = entry.get("props", {})
 			if item_id == "walker":
 				props = _walker_runtime_props(entry)
+			elif item_id == "creature":
+				props = _creature_runtime_props(entry)
 			var node: Node = _instantiate_item(item_id, props, GameConfig.cell_to_center(cell))
 			if node != null:
 				add_child(node)
 				if node.has_method("bind_context"):
 					node.bind_context(_ctx)
+
+
+func _creature_runtime_props(entry: Dictionary) -> Dictionary:
+	var props: Dictionary = entry.get("props", {})
+	var creature_id: String = str(props.get("creature_id", "walker"))
+	if creature_id == "":
+		creature_id = "walker"
+	return {
+		"creature_id": creature_id,
+		"facing": str(props.get("facing", "auto")),
+		"hp_mult": clampf(float(props.get("hp_mult", 1.0)), 0.1, 10.0),
+		"damage_mult": clampf(float(props.get("damage_mult", 1.0)), 0.1, 10.0),
+		"patrol_cells_override": int(props.get("patrol_cells_override", -1)),
+		"activate": str(props.get("activate", "always")),
+		"must_kill": bool(props.get("must_kill", false)),
+		"elite": str(props.get("elite", "none")),
+	}
 
 
 func _walker_runtime_props(entry: Dictionary) -> Dictionary:
