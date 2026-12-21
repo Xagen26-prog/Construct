@@ -84,7 +84,7 @@ func _draw() -> void:
 	# Telegraph marker on floor.
 	if _telegraph_time > 0.0:
 		draw_circle(Vector2(0.0, 16.0), 24.0, Color(_telegraph_color.r, _telegraph_color.g, _telegraph_color.b, 0.35))
-	# Fallback shape if no sprite.
+	# Fallback shape if no sprite: draw a creature by code.
 	if body_sprite == null or not body_sprite.visible:
 		var color: Color = Color("#fb7185")
 		var visual: Variant = owner_creature.def.get("visual", {})
@@ -92,5 +92,18 @@ func _draw() -> void:
 			var fb: Variant = (visual as Dictionary).get("fallback", {})
 			if fb is Dictionary:
 				color = Color(str((fb as Dictionary).get("color", "#fb7185")))
+		var facing: float = -1.0
+		if owner_creature != null and "_facing" in owner_creature:
+			facing = float(owner_creature._facing)
+		var dark: Color = color.darkened(0.45)
 		draw_circle(Vector2.ZERO, 18.0, color)
-		draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 32, Color(0.0, 0.0, 0.0, 0.6), 2.0)
+		draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 32, dark, 2.0)
+		# Eyes.
+		var eye_shift: float = 3.0 * facing
+		draw_circle(Vector2(-5.0 + eye_shift, -2.0), 4.0, Color("#fff1f2"))
+		draw_circle(Vector2(6.0 + eye_shift, -2.0), 4.0, Color("#fff1f2"))
+		draw_circle(Vector2(-4.0 + eye_shift * 1.5, -2.0), 1.8, Color("#1f2937"))
+		draw_circle(Vector2(7.0 + eye_shift * 1.5, -2.0), 1.8, Color("#1f2937"))
+		# Legs.
+		draw_rect(Rect2(Vector2(-12.0, 13.0), Vector2(7.0, 6.0)), dark)
+		draw_rect(Rect2(Vector2(5.0, 13.0), Vector2(7.0, 6.0)), dark)
