@@ -16,9 +16,9 @@
     {"id": "summon", "type": "summon", "min_range": 0, "max_range": 9999, "weight": 1, "damage": 0, "telegraph": {"time": 0.6, "color": "#a855f7"}, "active_time": 0.1, "recovery_time": 0.4, "cooldown": 7.0, "creature_id": "walker", "count": 2, "max_alive": 3, "spawn_offsets": [[-44, 0], [44, 0]]}
   ],
   "phases": [
-    {"id": "awakening", "name": "Пробуждение", "hp_below": 1.0, "attacks_enabled": ["melee", "fireball", "charge"], "speed_mult": 1.0, "telegraph_mult": 1.0, "gap_mult": 1.0, "transition_time": 0.0},
-    {"id": "rage", "name": "Ярость", "hp_below": 0.66, "attacks_enabled": ["melee", "fireball", "fan", "charge", "jump_slam", "summon"], "speed_mult": 1.2, "telegraph_mult": 0.85, "gap_mult": 0.8, "transition_time": 1.4, "summon_on_enter": {"creature_id": "walker", "count": 2, "offsets": [[-54, 0], [54, 0]]}},
-    {"id": "ash_storm", "name": "Пепельная буря", "hp_below": 0.33, "attacks_enabled": ["fireball", "fan", "charge", "jump_slam", "fire_rain", "summon"], "speed_mult": 1.35, "telegraph_mult": 0.75, "gap_mult": 0.65, "transition_time": 1.6, "summon_on_enter": {"creature_id": "walker", "count": 3, "offsets": [[-64, 0], [0, 0], [64, 0]]}}
+    {"id": "awakening", "name": "Пробуждение", "hp_below": 1.0, "attacks_enabled": ["melee", "fireball", "charge"], "speed_mult": 1.0, "telegraph_mult": 1.0, "gap_mult": 1.0, "transition_time": 0.0, "tint": "#9a8f98"},
+    {"id": "rage", "name": "Ярость", "hp_below": 0.66, "attacks_enabled": ["melee", "fireball", "fan", "charge", "jump_slam", "summon"], "speed_mult": 1.2, "telegraph_mult": 0.85, "gap_mult": 0.8, "transition_time": 1.4, "tint": "#ffd0b0", "summon_on_enter": {"creature_id": "walker", "count": 2, "offsets": [[-54, 0], [54, 0]]}},
+    {"id": "ash_storm", "name": "Пепельная буря", "hp_below": 0.33, "attacks_enabled": ["fireball", "fan", "charge", "jump_slam", "fire_rain", "summon"], "speed_mult": 1.35, "telegraph_mult": 0.75, "gap_mult": 0.65, "transition_time": 1.6, "tint": "#ffffff", "summon_on_enter": {"creature_id": "walker", "count": 3, "offsets": [[-64, 0], [0, 0], [64, 0]]}}
   ],
   "boss": {"display_name": "Пепельный страж", "show_bar": true, "arena": {"lock": true, "trigger": "on_aggro"}, "intro": {"duration": 1.4, "freeze_player": true}, "on_death": {"unlock_arena": true, "reward_coins": 15, "guaranteed_gear": {"rarity_min": "rare", "slot": "any"}, "activate_exit_portal": true}},
   "loot": {"drops": [], "guaranteed": [{"kind": "coin", "min": 15, "max": 15}]},

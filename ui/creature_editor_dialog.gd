@@ -20,6 +20,7 @@ var _phase_speed_edit: LineEdit = null
 var _phase_telegraph_edit: LineEdit = null
 var _phase_gap_edit: LineEdit = null
 var _phase_transition_edit: LineEdit = null
+var _phase_tint_edit: LineEdit = null
 var _phase_summon_edit: LineEdit = null
 var _phase_summon_count_edit: LineEdit = null
 var _phase_attacks_box: HFlowContainer = null
@@ -141,6 +142,7 @@ func _build() -> void:
 	_phase_telegraph_edit = _phase_field("Множитель предупреждения")
 	_phase_gap_edit = _phase_field("Множитель паузы")
 	_phase_transition_edit = _phase_field("Время перехода, с")
+	_phase_tint_edit = _phase_field("Цвет фазы (tint), например #ffb199")
 	_phase_summon_edit = _phase_field("Призыв: существо")
 	_phase_summon_count_edit = _phase_field("Призыв: количество")
 	_phase_attacks_box = HFlowContainer.new()
@@ -463,6 +465,7 @@ func _load_phase_fields() -> void:
 	_phase_telegraph_edit.text = str(phase.get("telegraph_mult", 1.0))
 	_phase_gap_edit.text = str(phase.get("gap_mult", 1.0))
 	_phase_transition_edit.text = str(phase.get("transition_time", phase.get("invulnerable_time", 0.0)))
+	_phase_tint_edit.text = str(phase.get("tint", ""))
 	var summon: Variant = phase.get("summon_on_enter", phase.get("summon", null))
 	if summon is Dictionary:
 		_phase_summon_edit.text = str((summon as Dictionary).get("creature_id", ""))
@@ -560,6 +563,11 @@ func _apply_phase_fields() -> void:
 	phase["telegraph_mult"] = float(_phase_telegraph_edit.text)
 	phase["gap_mult"] = float(_phase_gap_edit.text)
 	phase["transition_time"] = float(_phase_transition_edit.text)
+	var tint_text: String = _phase_tint_edit.text.strip_edges()
+	if tint_text != "":
+		phase["tint"] = tint_text
+	else:
+		phase.erase("tint")
 	# attacks
 	var enabled: Array = []
 	for aid in _phase_attack_buttons.keys():

@@ -119,6 +119,10 @@ func validate() -> Dictionary:
 				for aid in enabled:
 					if not attack_ids.has(str(aid)):
 						warnings.append("Фаза ссылается на несуществующую атаку %s." % str(aid))
+			if pd.has("tint"):
+				var tint_value: Variant = pd.get("tint")
+				if not (tint_value is String) or not Color.html_is_valid(str(tint_value)):
+					warnings.append("Фаза %s: некорректный цвет tint %s." % [str(pd.get("id", "")), str(tint_value)])
 	# Summon cycle check (basic): creature_id exists.
 	return {"errors": errors, "warnings": warnings}
 

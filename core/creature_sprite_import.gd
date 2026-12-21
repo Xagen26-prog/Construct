@@ -4,8 +4,8 @@ extends RefCounted
 ## Не читает файлы и не пишет на диск: получает имена и размеры листов.
 
 const DEFAULT_FPS: float = 8.0
-const LOOP_NAMES: Array = ["idle", "move", "alert"]
-const KNOWN_NAMES: Array = ["idle", "move", "alert", "hurt", "death", "attack"]
+const LOOP_NAMES: Array = ["idle", "move", "alert", "charge_run"]
+const KNOWN_NAMES: Array = ["idle", "move", "alert", "hurt", "death", "attack", "charge_run", "jump", "land"]
 
 
 static func normalize_name(file_name: String) -> String:

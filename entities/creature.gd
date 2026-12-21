@@ -68,6 +68,7 @@ var _phase_gap_mult: float = 1.0
 var _transition_timer: float = 0.0
 var _invulnerable: bool = false
 var _phase_allowed_attacks: Array = []
+var _phase_tint: Color = Color.WHITE
 
 var _body_shape: CollisionShape2D = null
 var _hitbox: Area2D = null
@@ -334,6 +335,10 @@ func _apply_phase(phase: Dictionary, transition: bool) -> void:
 		_phase_allowed_attacks = (allowed as Array).duplicate()
 	else:
 		_phase_allowed_attacks = []
+	var tint_raw: String = str(phase.get("tint", "#ffffff"))
+	_phase_tint = Color(tint_raw) if Color.html_is_valid(tint_raw) else Color.WHITE
+	if _visual != null:
+		_visual.set_tint(_phase_tint, 0.4)
 	if transition:
 		_transition_timer = float(phase.get("transition_time", phase.get("invulnerable_time", 0.0)))
 		if _transition_timer > 0.0:
@@ -798,9 +803,10 @@ func _update_attack(delta: float) -> void:
 			_attack_timer = float(_attack_data.get("active_time", 0.15))
 			_attack_active_started = false
 			var atype: String = str(_attack_data.get("type", "melee"))
-			if atype in ["charge", "jump_slam"]:
-				pass
-			else:
+			if atype == "charge":
+				if _visual != null:
+					_visual.play_animation("charge_run")
+			elif atype != "jump_slam":
 				_do_attack_active()
 		return
 	if _attack_phase == "active":
@@ -809,11 +815,15 @@ func _update_attack(delta: float) -> void:
 			if _do_charge_active(delta):
 				_attack_phase = "recovery"
 				_attack_timer = float(_attack_data.get("recovery_time", 0.4))
+				if _visual != null:
+					_visual.play_recovery()
 			return
 		elif atype == "jump_slam":
 			if _do_jump_slam_active(delta):
 				_attack_phase = "recovery"
 				_attack_timer = float(_attack_data.get("recovery_time", 0.4))
+				if _visual != null:
+					_visual.play_recovery()
 			return
 		else:
 			if not _attack_active_started:
@@ -822,6 +832,8 @@ func _update_attack(delta: float) -> void:
 			if _attack_timer <= 0.0:
 				_attack_phase = "recovery"
 				_attack_timer = float(_attack_data.get("recovery_time", 0.4))
+				if _visual != null:
+					_visual.play_recovery()
 			return
 	# recovery
 	if _attack_timer <= 0.0:
@@ -1069,6 +1081,8 @@ func _do_jump_slam_active(delta: float) -> bool:
 	var max_dx: float = float(cfg.get("max_air_dx", cfg.get("max_dx", 420.0)))
 	if not _jump_launched:
 		_jump_launched = true
+		if _visual != null:
+			_visual.play_animation("jump")
 		var air_time: float = 2.0 * jump_speed / 1200.0
 		if air_time <= 0.0:
 			air_time = 0.5
@@ -1080,6 +1094,8 @@ func _do_jump_slam_active(delta: float) -> bool:
 	if _jump_launched and is_on_floor() and velocity.y >= 0.0:
 		# land
 		_jump_landed = true
+		if _visual != null:
+			_visual.play_animation("land")
 		var radius: float = float(shock.get("radius", 64.0))
 		var feet: Vector2 = global_position + Vector2(0.0, _get_size().y * 0.5)
 		if _player_ref != null and is_instance_valid(_player_ref):
