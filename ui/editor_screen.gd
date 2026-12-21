@@ -1154,11 +1154,27 @@ func _open_hero_dialog() -> void:
 	var draft: Dictionary = HeroConfig.load_config()
 	# Лист тела
 	box.add_child(UiKit.label("Лист тела (res:// или user://)", 13, GamePalette.TEXT_MUTED, true))
+	var sheet_row: HBoxContainer = HBoxContainer.new(); box.add_child(sheet_row)
 	var sheet_edit: LineEdit = LineEdit.new()
 	sheet_edit.text = str(draft.get("body_sheet", ""))
 	UiKit.input_height(sheet_edit, 44)
-	UiKit.fill_width(sheet_edit)
-	box.add_child(sheet_edit)
+	sheet_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sheet_row.add_child(sheet_edit)
+	var sheet_pick: Button = UiKit.button("Загрузить", false, 44)
+	sheet_pick.pressed.connect(func() -> void:
+		var fd: FileDialog = FileDialog.new()
+		fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		fd.access = FileDialog.ACCESS_FILESYSTEM
+		fd.filters = PackedStringArray(["*.png ; PNG", "*.jpg ; JPG", "*.webp ; WebP"])
+		fd.file_selected.connect(func(path: String) -> void:
+			sheet_edit.text = path
+			fd.queue_free()
+		)
+		fd.canceled.connect(func() -> void: fd.queue_free())
+		add_child(fd)
+		fd.popup_centered(Vector2i(900, 600))
+	)
+	sheet_row.add_child(sheet_pick)
 	# Размер кадра
 	box.add_child(UiKit.label("Размер кадра (px)", 13, GamePalette.TEXT_MUTED, true))
 	var frame_row: HBoxContainer = HBoxContainer.new()
@@ -1192,13 +1208,52 @@ func _open_hero_dialog() -> void:
 		row.add_child(UiKit.label(key, 13, GamePalette.TEXT))
 		var edit: LineEdit = LineEdit.new(); edit.text = str(colors.get(key, "")); UiKit.input_height(edit, 44); edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(edit)
 		color_edits[key] = edit
-	# Анимации (JSON): можно добавлять attack_<type> для каждого оружия.
-	box.add_child(UiKit.label("Анимации (JSON)", 13, GamePalette.TEXT_MUTED, true))
-	var anim_edit: TextEdit = TextEdit.new()
-	anim_edit.text = JSON.stringify(draft.get("animations", []), "\t")
-	anim_edit.custom_minimum_size = Vector2(0.0, 140.0)
-	anim_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(anim_edit)
+	# Анимации атаки по оружию: кнопки загрузки спрайтов.
+	box.add_child(UiKit.label("Анимации атаки по оружию", 13, GamePalette.TEXT_MUTED, true))
+	var attack_sheet_edits: Dictionary = {}
+	var attack_frame_edits: Dictionary = {}
+	var existing_anims: Array = draft.get("animations", [])
+	var existing_by_name: Dictionary = {}
+	for a in existing_anims:
+		if a is Dictionary:
+			existing_by_name[str((a as Dictionary).get("name", ""))] = a
+	for type_id in WeaponDefs.TYPES:
+		var type_name: String = WeaponDefs.type_title(str(type_id))
+		var row: HBoxContainer = HBoxContainer.new(); box.add_child(row)
+		row.add_child(UiKit.label(type_name, 13, GamePalette.TEXT))
+		var path_edit: LineEdit = LineEdit.new()
+		var prev_anim: Variant = existing_by_name.get("attack_" + str(type_id), {})
+		var prev_sheet: String = ""
+		var prev_count: int = 3
+		if prev_anim is Dictionary:
+			prev_sheet = str((prev_anim as Dictionary).get("sheet", ""))
+			prev_count = int((prev_anim as Dictionary).get("count", 3))
+		path_edit.text = prev_sheet
+		UiKit.input_height(path_edit, 44)
+		path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(path_edit)
+		attack_sheet_edits[str(type_id)] = path_edit
+		var count_edit: LineEdit = LineEdit.new()
+		count_edit.text = str(prev_count)
+		count_edit.custom_minimum_size = Vector2(50.0, 0.0)
+		UiKit.input_height(count_edit, 44)
+		row.add_child(count_edit)
+		attack_frame_edits[str(type_id)] = count_edit
+		var pick_btn: Button = UiKit.button("Загрузить", false, 44)
+		pick_btn.pressed.connect(func() -> void:
+			var fd: FileDialog = FileDialog.new()
+			fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+			fd.access = FileDialog.ACCESS_FILESYSTEM
+			fd.filters = PackedStringArray(["*.png ; PNG", "*.jpg ; JPG", "*.webp ; WebP"])
+			fd.file_selected.connect(func(path: String) -> void:
+				path_edit.text = path
+				fd.queue_free()
+			)
+			fd.canceled.connect(func() -> void: fd.queue_free())
+			add_child(fd)
+			fd.popup_centered(Vector2i(900, 600))
+		)
+		row.add_child(pick_btn)
 	# Текстуры оружия (JSON)
 	box.add_child(UiKit.label("Текстуры оружия (JSON)", 13, GamePalette.TEXT_MUTED, true))
 	var wt_edit: TextEdit = TextEdit.new()
@@ -1243,10 +1298,25 @@ func _open_hero_dialog() -> void:
 		c["sprite_offset"] = [float(off_x.text), float(off_y.text)]
 		c["smoothing_linear"] = smooth_check.button_pressed
 		c["attack_range_scale"] = range_check.button_pressed
-		# Анимации
-		var parsed_anims: Variant = JSON.parse_string(anim_edit.text)
-		if parsed_anims is Array:
-			c["animations"] = parsed_anims
+		# Анимации: базовые из настроек + атаки по оружию из кнопок загрузки.
+		var anims: Array = []
+		for a in draft.get("animations", []):
+			if a is Dictionary and not str((a as Dictionary).get("name", "")).begins_with("attack_"):
+				anims.append((a as Dictionary).duplicate(true))
+		for type_id in WeaponDefs.TYPES:
+			var tid: String = str(type_id)
+			var path_edit: LineEdit = attack_sheet_edits.get(tid, null)
+			if path_edit == null:
+				continue
+			var sheet_path: String = path_edit.text.strip_edges()
+			if sheet_path == "":
+				continue
+			var count_edit: LineEdit = attack_frame_edits.get(tid, null)
+			var frame_count: int = 3
+			if count_edit != null:
+				frame_count = maxi(1, int(count_edit.text))
+			anims.append({"name": "attack_" + tid, "sheet": sheet_path, "first": 0, "count": frame_count, "fps": 12.0, "loop": false})
+		c["animations"] = anims
 		# Текстуры оружия
 		var parsed_wt: Variant = JSON.parse_string(wt_edit.text)
 		if parsed_wt is Dictionary:
