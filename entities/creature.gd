@@ -38,7 +38,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 var _body_shape: CollisionShape2D = null
 var _hitbox: Area2D = null
-var _visual: Node2D = null
+var _visual: CreatureVisual = null
 
 func _ready() -> void:
 	collision_layer = GameConfig.PhysicsLayer.ENEMY
@@ -70,6 +70,10 @@ func _build_nodes() -> void:
 	_hitbox.add_child(hit_shape)
 	add_child(_hitbox)
 	_hitbox.body_entered.connect(_on_hitbox_body_entered)
+
+	_visual = CreatureVisual.new()
+	_visual.name = "Visual"
+	add_child(_visual)
 
 func apply_props(props: Dictionary) -> void:
 	var creature_id: String = str(props.get("creature_id", "walker"))
@@ -105,6 +109,8 @@ func apply_props(props: Dictionary) -> void:
 		# Boss bar handled by screen later; keep data.
 		pass
 	# Visual nodes.
+	if _visual != null:
+		_visual.setup(self)
 	queue_redraw()
 
 func bind_context(p_ctx: Node) -> void:
@@ -169,6 +175,7 @@ func _physics_process(delta: float) -> void:
 		_attack_gap_timer = maxf(0.0, _attack_gap_timer - delta)
 	if _memory_timer > 0.0:
 		_memory_timer = maxf(0.0, _memory_timer - delta)
+	_sync_visual_animation()
 	if _state == State.STAGGER:
 		_stagger_timer = maxf(0.0, _stagger_timer - delta)
 		velocity.x = move_toward(velocity.x, 0.0, 800.0 * delta)
@@ -400,6 +407,13 @@ func _start_attack(ad: Dictionary) -> void:
 	_attack_timer = float(ad.get("telegraph", {}).get("time", 0.45))
 	_attack_hit_done = false
 	_state = State.ATTACK
+	if _visual != null:
+		var telegraph_color: Color = Color("#fbbf24")
+		var t: Variant = _attack_data.get("telegraph", {})
+		if t is Dictionary:
+			telegraph_color = Color(str((t as Dictionary).get("color", "#fbbf24")))
+		_visual.set_telegraph(float(_attack_data.get("telegraph", {}).get("time", 0.45)), telegraph_color)
+		_visual.play_animation("attack_" + str(_attack_data.get("id", "")))
 	# Movement multiplier during telegraph.
 	velocity.x *= float(ad.get("move_during", 0.0))
 
@@ -679,6 +693,8 @@ func _enter_stagger(duration: float) -> void:
 
 func _die() -> void:
 	_state = State.DEAD
+	if _visual != null:
+		_visual.play_animation("death")
 	_hp = 0
 	if ctx != null and ctx.has_method("fx_play"):
 		ctx.fx_play("enemy_death", global_position)
@@ -751,35 +767,23 @@ func _apply_elite() -> void:
 		_:
 			pass
 
+func _sync_visual_animation() -> void:
+	if _visual == null:
+		return
+	match _state:
+		State.IDLE:
+			_visual.play_animation("idle")
+		State.PATROL:
+			_visual.play_animation("move")
+		State.ALERT:
+			_visual.play_animation("alert")
+		State.STAGGER:
+			_visual.play_animation("hurt")
+		State.DEAD:
+			_visual.play_animation("death")
+
+
 func _draw() -> void:
-	# Fallback shape.
-	var stats: Dictionary = def.get("stats", {})
-	var color: Color = Color("#fb7185")
-	var visual: Variant = def.get("visual", {})
-	if visual is Dictionary:
-		var fb: Variant = (visual as Dictionary).get("fallback", {})
-		if fb is Dictionary:
-			color = Color(str((fb as Dictionary).get("color", "#fb7185")))
-	var shape: String = "knight"
-	if visual is Dictionary:
-		var fb2: Variant = (visual as Dictionary).get("fallback", {})
-		if fb2 is Dictionary:
-			shape = str((fb2 as Dictionary).get("shape", "knight"))
-	# Body.
-	match shape:
-		"blob":
-			draw_circle(Vector2.ZERO, 16.0, color)
-		"bat":
-			draw_circle(Vector2.ZERO, 14.0, color)
-			draw_rect(Rect2(-18.0, -4.0, 36.0, 8.0), color.darkened(0.2))
-		"turret":
-			draw_rect(Rect2(-16.0, -16.0, 32.0, 32.0), color)
-		"boss":
-			draw_rect(Rect2(-24.0, -32.0, 48.0, 64.0), color)
-		_:
-			draw_circle(Vector2.ZERO, 18.0, color)
-	# Facing eye.
-	draw_circle(Vector2(6.0 * float(_facing), -4.0), 3.0, Color.WHITE)
 	# HP bar if damaged.
 	if _hp < _max_hp:
 		var ratio: float = clampf(float(_hp) / float(maxi(_max_hp, 1)), 0.0, 1.0)
