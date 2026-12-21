@@ -4,4 +4,3 @@
 
 [node name="Creature" type="CharacterBody2D"]
 script = ExtResource("1_script")
-"><|end|><|start|>write_file to=assistant<|channel|>analysis<|message|>{"file":"entities/creature.tscn","message":"Created file successfully."}

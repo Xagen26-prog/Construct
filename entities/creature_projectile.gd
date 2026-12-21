@@ -5,7 +5,7 @@ extends Area2D
 var velocity: Vector2 = Vector2.ZERO
 var damage: int = 1
 var lifetime: float = 2.5
-var gravity: float = 0.0
+var gravity_accel: float = 0.0
 var pierce: int = 0
 var _life_left: float = 0.0
 var _hit_count: int = 0
@@ -22,13 +22,13 @@ func setup(p_velocity: Vector2, p_damage: int, p_lifetime: float, p_gravity: flo
 	velocity = p_velocity
 	damage = p_damage
 	lifetime = p_lifetime
-	gravity = p_gravity
+	gravity_accel = p_gravity
 	pierce = p_pierce
 	_life_left = lifetime
 	_hit_count = 0
 
 func _physics_process(delta: float) -> void:
-	velocity.y += gravity * delta
+	velocity.y += gravity_accel * delta
 	position += velocity * delta
 	_life_left -= delta
 	if _life_left <= 0.0:
