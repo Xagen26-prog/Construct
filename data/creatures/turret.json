@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "turret",
+  "name": "Турель",
+  "kind": "enemy",
+  "stats": {"hp": 4, "contact_damage": 0, "speed": 0, "armor": 1, "knockback_resist": 1.0, "poise": 99, "stompable": false, "stomp_damage": 0, "size": [32, 32], "gravity": true, "tags": ["metal"]},
+  "movement": {"type": "turret"},
+  "senses": {"aggro_range": 320, "lose_range": 480, "need_line_of_sight": true, "memory_time": 1.0},
+  "attacks": [
+    {"id": "shot", "name": "Выстрел", "type": "projectile", "weight": 1, "cooldown": 2.0, "min_range": 0, "max_range": 320,
+     "requires": {"on_floor": false, "line_of_sight": true}, "phases": [],
+     "telegraph": {"time": 0.5, "style": "flash", "color": "#fbbf24"},
+     "active_time": 0.1, "recovery_time": 0.4, "damage": 1, "knockback": [120, -80],
+     "shape": {"type": "rect", "offset": [0, 0], "size": [8, 8]},
+     "count": 1, "spread_deg": 0, "speed": 260, "gravity": false, "lifetime": 2.5, "pierce": 0, "size_px": [8, 8], "aim": "at_player", "spawn_offset": [16, -4],
+     "move_during": 0.0, "super_armor": true, "animation": "attack_shot", "apply_status": ""}
+  ],
+  "phases": [],
+  "boss": null,
+  "loot": {"drops": [{"kind": "coin", "chance": 0.4, "min": 1, "max": 2}], "guaranteed": []},
+  "visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "smoothing": "nearest", "animations": {}, "fallback": {"shape": "turret", "color": "#38bdf8"}},
+  "balance": {"hp_mult": 1.0, "damage_mult": 1.0, "elite_allowed": false}
+}

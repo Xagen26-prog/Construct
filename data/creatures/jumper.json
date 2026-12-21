@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "jumper",
+  "name": "Прыгун",
+  "kind": "enemy",
+  "stats": {"hp": 3, "contact_damage": 1, "speed": 50, "armor": 0, "knockback_resist": 0.0, "poise": 0, "stompable": true, "stomp_damage": 1, "size": [28, 36], "gravity": true, "tags": []},
+  "movement": {"type": "jumper", "jump_height": 96, "interval": 2.0, "jump_towards_player": true},
+  "senses": {"aggro_range": 240, "lose_range": 400, "need_line_of_sight": false, "memory_time": 1.5},
+  "attacks": [],
+  "phases": [],
+  "boss": null,
+  "loot": {"drops": [{"kind": "coin", "chance": 0.5, "min": 1, "max": 2}], "guaranteed": []},
+  "visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "smoothing": "nearest", "animations": {}, "fallback": {"shape": "blob", "color": "#34d399"}},
+  "balance": {"hp_mult": 1.0, "damage_mult": 1.0, "elite_allowed": true}
+}

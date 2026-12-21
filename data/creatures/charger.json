@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "charger",
+  "name": "Рывок",
+  "kind": "enemy",
+  "stats": {"hp": 4, "contact_damage": 1, "speed": 40, "armor": 0, "knockback_resist": 0.2, "poise": 1, "stompable": true, "stomp_damage": 1, "size": [34, 40], "gravity": true, "tags": []},
+  "movement": {"type": "charger"},
+  "senses": {"aggro_range": 280, "lose_range": 440, "need_line_of_sight": true, "memory_time": 2.0},
+  "attacks": [
+    {"id": "charge", "name": "Рывок", "type": "charge", "weight": 2, "cooldown": 3.0, "min_range": 60, "max_range": 260,
+     "requires": {"on_floor": true, "line_of_sight": true}, "phases": [],
+     "telegraph": {"time": 0.6, "style": "flash", "color": "#f97316"},
+     "active_time": 0.35, "recovery_time": 0.6, "damage": 2, "knockback": [260, -140],
+     "speed": 420, "distance_max": 220, "stun_on_wall": true, "stun_time": 0.8,
+     "move_during": 1.0, "super_armor": true, "animation": "attack_charge", "apply_status": ""}
+  ],
+  "phases": [],
+  "boss": null,
+  "loot": {"drops": [{"kind": "coin", "chance": 0.6, "min": 1, "max": 3}], "guaranteed": []},
+  "visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "smoothing": "nearest", "animations": {}, "fallback": {"shape": "knight", "color": "#f97316"}},
+  "balance": {"hp_mult": 1.0, "damage_mult": 1.0, "elite_allowed": true}
+}

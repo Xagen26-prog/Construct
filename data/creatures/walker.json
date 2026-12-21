@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "walker",
+  "name": "Патрульный",
+  "kind": "enemy",
+  "stats": {"hp": 3, "contact_damage": 1, "speed": 70, "armor": 0, "knockback_resist": 0.0, "poise": 0, "stompable": true, "stomp_damage": 1, "size": [30, 44], "gravity": true, "tags": []},
+  "movement": {"type": "walker", "patrol_cells": 4, "turn_at_edge": true, "turn_at_wall": true},
+  "senses": {"aggro_range": 260, "lose_range": 420, "need_line_of_sight": true, "memory_time": 2.0},
+  "attacks": [],
+  "phases": [],
+  "boss": null,
+  "loot": {"drops": [{"kind": "coin", "chance": 0.6, "min": 1, "max": 3}], "guaranteed": []},
+  "visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "smoothing": "nearest", "animations": {}, "fallback": {"shape": "knight", "color": "#fb7185"}},
+  "balance": {"hp_mult": 1.0, "damage_mult": 1.0, "elite_allowed": true}
+}

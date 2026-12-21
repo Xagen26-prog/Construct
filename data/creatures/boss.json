@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "boss",
+  "name": "Босс",
+  "kind": "boss",
+  "stats": {"hp": 20, "contact_damage": 2, "speed": 60, "armor": 1, "knockback_resist": 0.5, "poise": 5, "stompable": false, "stomp_damage": 0, "size": [48, 64], "gravity": true, "tags": ["boss"]},
+  "movement": {"type": "walker", "patrol_cells": 6, "turn_at_edge": true, "turn_at_wall": true},
+  "senses": {"aggro_range": 400, "lose_range": 1000, "need_line_of_sight": true, "memory_time": 5.0},
+  "attacks": [],
+  "phases": [],
+  "boss": {"display_name": "Босс", "show_bar": true, "arena": {"lock": true, "trigger": "on_aggro"}, "intro": {"duration": 1.0, "freeze_player": true}, "on_death": {"unlock_arena": true, "reward_coins": 10, "guaranteed_gear": {"rarity_min": "rare", "slot": "any"}, "activate_exit_portal": true}},
+  "loot": {"drops": [], "guaranteed": [{"kind": "coin", "min": 10, "max": 10}]},
+  "visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "smoothing": "nearest", "animations": {}, "fallback": {"shape": "boss", "color": "#f43f5e"}},
+  "balance": {"hp_mult": 1.0, "damage_mult": 1.0, "elite_allowed": false}
+}
