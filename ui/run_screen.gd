@@ -497,7 +497,7 @@ func _load_room(index: int, entry_side: String, revive_player: bool) -> void:
 	if _room == null:
 		_runtime.clear()
 		return
-	_runtime.build(_room, self, not _single_mode)
+	_runtime.build(_room, self, true)
 	_configure_player_from_room()
 	var entry_cell: Vector2i = _entry_cell(_room, entry_side)
 	var spawn_pos: Vector2 = Vector2(GameConfig.cell_to_center(entry_cell).x, float((entry_cell.y + 1) * GameConfig.CELL_SIZE) - GameConfig.PLAYER_SIZE.y * 0.5)
@@ -1245,9 +1245,52 @@ func on_checkpoint(local_pos: Vector2) -> void:
 	_refresh_hud()
 
 
-func try_transition(_side: String) -> void:
-	## Переходы между комнатами в тесте не используются.
-	return
+var _transition_cooldown: float = 0.0
+
+func try_transition(side: String) -> void:
+	if _finished or _paused_game or _player == null:
+		return
+	if _transition_cooldown > 0.0:
+		return
+	var opposite: String = _opposite_side(side)
+	var target_cell: Variant = _room.get_connector_cell(opposite)
+	if not (target_cell is Vector2i):
+		# Если противоположной двери нет, просто подтолкнуть игрока внутрь.
+		_target_push_inside(side)
+		return
+	var cell: Vector2i = target_cell
+	var target_pos: Vector2 = GameConfig.cell_to_center(cell)
+	# Смещение внутрь комнаты, чтобы не сработал переход сразу.
+	var inward: Vector2 = Vector2.ZERO
+	match opposite:
+		"left": inward = Vector2(GameConfig.CELL_SIZE, 0.0)
+		"right": inward = Vector2(-GameConfig.CELL_SIZE, 0.0)
+		"top": inward = Vector2(0.0, GameConfig.CELL_SIZE)
+		"bottom": inward = Vector2(0.0, -GameConfig.CELL_SIZE)
+	_player.position = target_pos + inward
+	_player.velocity = Vector2.ZERO
+	_transition_cooldown = TRANSITION_COOLDOWN
+	fx_play("pickup_coin", _player.position)
+
+
+func _opposite_side(side: String) -> String:
+	match side:
+		"left": return "right"
+		"right": return "left"
+		"top": return "bottom"
+		"bottom": return "top"
+	return side
+
+
+func _target_push_inside(side: String) -> void:
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	match side:
+		"left": _player.position.x += cell_size
+		"right": _player.position.x -= cell_size
+		"top": _player.position.y += cell_size
+		"bottom": _player.position.y -= cell_size
+	_player.velocity = Vector2.ZERO
+	_transition_cooldown = TRANSITION_COOLDOWN
 
 
 func on_exit_reached(portal: Node = null) -> void:
@@ -1469,6 +1512,8 @@ func _process(delta: float) -> void:
 	_stats["time"] = float(_stats.get("time", 0.0)) + delta
 	if _transition_lock > 0.0:
 		_transition_lock = maxf(0.0, _transition_lock - delta)
+	if _transition_cooldown > 0.0:
+		_transition_cooldown = maxf(0.0, _transition_cooldown - delta)
 	if _toast_left > 0.0:
 		_toast_left -= delta
 		if _toast_left <= 0.0 and _toast_label != null:
