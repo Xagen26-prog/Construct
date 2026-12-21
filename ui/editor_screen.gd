@@ -1593,14 +1593,19 @@ func _on_room_next_pressed() -> void:
 
 
 func _make_blank_room() -> RoomData:
-	## Новая пустая комната того же размера, что и текущая.
+	## Новая пустая комната того же размера и режима, что и текущая.
 	var width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 	var height: int = GameConfig.DEFAULT_ROOM_SIZE.y
+	var room_type: String = "combat"
+	var view_mode: String = "side"
 	if controller != null and controller.room != null:
 		width = controller.room.width
 		height = controller.room.height
-	var room: RoomData = RoomData.new(width, height, "combat")
-	room.name = GameConfig.room_type_title("combat")
+		room_type = controller.room.room_type
+		view_mode = controller.room.view_mode
+	var room: RoomData = RoomData.new(width, height, room_type)
+	room.view_mode = view_mode
+	room.name = GameConfig.room_type_title(room_type)
 	return room
 
 

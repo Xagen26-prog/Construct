@@ -19,6 +19,7 @@ var _spawn: Vector2 = Vector2.ZERO
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	set_process(true)
 	_runtime = RoomRuntime.new()
 	add_child(_runtime)
 	_player = _MapPlayerScript.new()
@@ -102,7 +103,9 @@ func _update_camera(delta: float) -> void:
 	var desired: Vector2 = _player.position
 	desired.x = clampf(desired.x, half.x, maxf(half.x, world.x - half.x))
 	desired.y = clampf(desired.y, half.y, maxf(half.y, world.y - half.y))
-	var speed: float = 1.0 - exp(-8.0 * delta)
+	var speed: float = 1.0
+	if delta > 0.0:
+		speed = 1.0 - exp(-8.0 * delta)
 	_camera_pos = _camera_pos.lerp(desired, speed)
 
 func _update_camera_limits() -> void:
