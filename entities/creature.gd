@@ -297,6 +297,9 @@ func _check_phase_transition() -> void:
 	_apply_phase(target, true)
 
 func _physics_process(delta: float) -> void:
+	# Cooldowns must tick even during intro, transitions, attacks and stagger.
+	for key in _attack_cooldowns.keys():
+		_attack_cooldowns[key] = maxf(0.0, float(_attack_cooldowns[key]) - delta)
 	if _hp <= 0:
 		return
 	# Intro timer for bosses.
