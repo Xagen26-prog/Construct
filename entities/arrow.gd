@@ -81,8 +81,8 @@ func _physics_process(delta: float) -> void:
 		var hit: Dictionary = space.intersect_ray(query)
 		if not hit.is_empty():
 			var collider: Variant = hit.get("collider", null)
-			if collider is EnemyWalker:
-				_hit_enemy(collider as EnemyWalker)
+			if _is_enemy_target(collider):
+				_hit_enemy(collider)
 				if not active:
 					return
 			elif collider is StaticBody2D or collider is TileMapLayer:
@@ -97,14 +97,40 @@ func _physics_process(delta: float) -> void:
 func _on_body_entered(body: Node) -> void:
 	if not active or body == null:
 		return
-	if body is EnemyWalker:
-		_hit_enemy(body as EnemyWalker)
+	if _is_enemy_target(body):
+		_hit_enemy(body)
 		return
 	if body is StaticBody2D or body is TileMapLayer:
 		_finish()
 
 
-func _hit_enemy(enemy: EnemyWalker) -> void:
+func _is_enemy_target(body: Variant) -> bool:
+	if not (body is Node):
+		return false
+	if not body.has_method("take_damage"):
+		return false
+	if body.is_in_group("enemies"):
+		return true
+	if body is CollisionObject2D:
+		return (body.collision_layer & GameConfig.PhysicsLayer.ENEMY) != 0
+	return false
+
+func _call_take_damage(target: Node, amount: int, from_pos: Vector2, kind: String) -> void:
+	var method_info: Dictionary = {}
+	for m in target.get_method_list():
+		if str(m.get("name", "")) == "take_damage":
+			method_info = m
+			break
+	var args: Array = method_info.get("args", [])
+	var max_args: int = args.size()
+	if max_args >= 3:
+		target.take_damage(amount, from_pos, kind)
+	elif max_args >= 2:
+		target.take_damage(amount, from_pos)
+	else:
+		target.take_damage(amount)
+
+func _hit_enemy(enemy: Node) -> void:
 	if not active or enemy == null or not is_instance_valid(enemy):
 		return
 	var id: int = enemy.get_instance_id()
@@ -116,7 +142,7 @@ func _hit_enemy(enemy: EnemyWalker) -> void:
 	var is_crit: bool = _crit_rng.randf() < crit_chance
 	if is_crit:
 		hit_damage = maxi(hit_damage + 1, int(ceil(float(hit_damage) * 1.5)))
-	enemy.take_damage(hit_damage, position)
+	_call_take_damage(enemy, hit_damage, position, "ranged")
 	if is_crit and ctx != null and ctx.has_method("on_weapon_crit"):
 		ctx.on_weapon_crit(enemy.position)
 	if is_instance_valid(enemy) and enemy.has_method("apply_knockback"):

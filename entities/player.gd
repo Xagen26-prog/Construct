@@ -860,6 +860,33 @@ func _prepare_melee_hitbox() -> void:
 	_weapon_hitbox.position = Vector2(float(facing) * (reach * 0.5 + 8.0), -4.0)
 
 
+func _is_enemy_target(body: Variant) -> bool:
+	if not (body is Node):
+		return false
+	if not body.has_method("take_damage"):
+		return false
+	if body.is_in_group("enemies"):
+		return true
+	if body is CollisionObject2D:
+		return (body.collision_layer & GameConfig.PhysicsLayer.ENEMY) != 0
+	return false
+
+func _call_take_damage(target: Node, amount: int, from_pos: Vector2, kind: String) -> void:
+	var method_info: Dictionary = {}
+	for m in target.get_method_list():
+		if str(m.get("name", "")) == "take_damage":
+			method_info = m
+			break
+	var args: Array = method_info.get("args", [])
+	var defaults: Array = method_info.get("default_args", [])
+	var max_args: int = args.size()
+	if max_args >= 3:
+		target.take_damage(amount, from_pos, kind)
+	elif max_args >= 2:
+		target.take_damage(amount, from_pos)
+	else:
+		target.take_damage(amount)
+
 func _process_melee_hits() -> void:
 	if _weapon_hitbox == null or not _weapon_hitbox.monitoring:
 		return
@@ -870,20 +897,20 @@ func _process_melee_hits() -> void:
 	for body in bodies:
 		if _attack_hit_count >= max_targets:
 			break
-		if not is_instance_valid(body) or not (body is EnemyWalker):
+		if not is_instance_valid(body) or not _is_enemy_target(body):
 			continue
 		var id: int = body.get_instance_id()
 		if _attack_hit_ids.has(id):
 			continue
 		_attack_hit_ids[id] = true
 		_attack_hit_count += 1
-		var enemy: EnemyWalker = body
+		var enemy: Node = body
 		var hit_pos: Vector2 = enemy.position
 		var hit_damage: int = int(_weapon_data.get("damage", 1))
 		var is_crit: bool = _crit_rng.randf() < float(_stats.get("crit_chance", 0.0))
 		if is_crit:
 			hit_damage = maxi(hit_damage + 1, int(ceil(float(hit_damage) * 1.5)))
-		enemy.take_damage(hit_damage, position)
+		_call_take_damage(enemy, hit_damage, position, "melee")
 		if is_crit:
 			_ctx_call("on_weapon_crit", [hit_pos])
 		if is_instance_valid(enemy) and enemy.has_method("apply_knockback"):
