@@ -77,6 +77,7 @@ func _release() -> void:
 		return
 	_released = true
 	visible = false
+	set_deferred("monitoring", false)
 	if owner_creature != null and is_instance_valid(owner_creature) and owner_creature.has_method("_release_projectile"):
 		owner_creature._release_projectile(self)
 	else:
