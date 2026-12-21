@@ -74,6 +74,7 @@ var _hitbox: Area2D = null
 var _visual: CreatureVisual = null
 var _attack_fx: AttackFx = null
 var _nodes_built: bool = false
+var _projectile_pool: ObjectPool = null
 
 func _ready() -> void:
 	collision_layer = GameConfig.PhysicsLayer.ENEMY
@@ -116,6 +117,8 @@ func _build_nodes() -> void:
 	_attack_fx.creature = self
 	_attack_fx.owner_creature = self
 	add_child(_attack_fx)
+	if _projectile_pool == null:
+		_projectile_pool = ObjectPool.new(func(): var p = _ProjectileScene.instantiate(); p.owner_creature = self; return p)
 	_nodes_built = true
 
 func apply_props(props: Dictionary) -> void:
@@ -912,7 +915,7 @@ func _do_projectile_active() -> void:
 			angle_deg += (float(i) - float(count - 1) * 0.5) * spread
 		var vel: Vector2 = Vector2.RIGHT.rotated(deg_to_rad(angle_deg)) * speed
 		vel.x *= float(_facing) if aim == "facing" else 1.0
-		var proj = _ProjectileScene.instantiate()
+		var proj = _acquire_projectile()
 		proj.global_position = global_position + offset
 		var proj_color: Color = Color("#fb923c")
 		var cvar: Variant = _attack_data.get("color", null)
@@ -1104,7 +1107,7 @@ func _spawn_jump_waves(origin: Vector2, shock: Dictionary) -> void:
 	if ws is Array and ws.size() >= 2:
 		wave_size = Vector2(float(ws[0]), float(ws[1]))
 	for side in [-1.0, 1.0]:
-		var proj = _ProjectileScene.instantiate()
+		var proj = _acquire_projectile()
 		proj.global_position = origin + Vector2(side * 30.0, -wave_size.y * 0.5)
 		proj.setup(Vector2(side * wave_speed, 0.0), wave_damage, wave_life, 0.0, 0)
 		if "size" in proj:
@@ -1114,6 +1117,30 @@ func _spawn_jump_waves(origin: Vector2, shock: Dictionary) -> void:
 		if "kind" in proj:
 			proj.kind = "wave"
 		get_parent().add_child(proj)
+
+func _acquire_projectile() -> CreatureProjectile:
+	if _projectile_pool == null:
+		_projectile_pool = ObjectPool.new(func(): var p = _ProjectileScene.instantiate(); p.owner_creature = self; return p)
+	var proj: CreatureProjectile = _projectile_pool.acquire() as CreatureProjectile
+	if proj == null:
+		proj = _ProjectileScene.instantiate()
+		proj.owner_creature = self
+	if proj.get_parent() != null and proj.get_parent() != get_parent():
+		proj.get_parent().remove_child(proj)
+	if proj.get_parent() == null and get_parent() != null:
+		get_parent().add_child(proj)
+	proj.owner_creature = self
+	return proj
+
+func _release_projectile(proj: CreatureProjectile) -> void:
+	if proj == null or not is_instance_valid(proj):
+		return
+	if proj.get_parent() != null:
+		proj.get_parent().remove_child(proj)
+	if _projectile_pool != null:
+		_projectile_pool.release(proj)
+	else:
+		proj.queue_free()
 
 func _do_summon_active() -> void:
 	var creature_id: String = str(_attack_data.get("creature_id", ""))

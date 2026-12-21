@@ -15,6 +15,8 @@ var kind: String = "bolt"
 var _life_left: float = 0.0
 var _hit_count: int = 0
 var ctx: Node = null
+var owner_creature: Node = null
+var _released: bool = false
 
 var _shape_node: CollisionShape2D = null
 
@@ -40,6 +42,7 @@ func setup(p_velocity: Vector2, p_damage: int, p_lifetime: float, p_gravity: flo
 	color = p_color
 	_life_left = lifetime
 	_hit_count = 0
+	_released = false
 	visible = true
 	_update_shape()
 
@@ -53,12 +56,12 @@ func _physics_process(delta: float) -> void:
 	q.collision_mask = GameConfig.PhysicsLayer.WORLD
 	var hit: Dictionary = space.intersect_ray(q)
 	if not hit.is_empty():
-		queue_free()
+		_release()
 		return
 	global_position = to
 	_life_left -= delta
 	if _life_left <= 0.0:
-		queue_free()
+		_release()
 
 func _on_body_entered(body: Node) -> void:
 	if not (body is Player):
@@ -67,6 +70,16 @@ func _on_body_entered(body: Node) -> void:
 	player.take_damage(damage, global_position)
 	_hit_count += 1
 	if _hit_count > pierce:
+		_release()
+
+func _release() -> void:
+	if _released:
+		return
+	_released = true
+	visible = false
+	if owner_creature != null and is_instance_valid(owner_creature) and owner_creature.has_method("_release_projectile"):
+		owner_creature._release_projectile(self)
+	else:
 		queue_free()
 
 func _update_shape() -> void:

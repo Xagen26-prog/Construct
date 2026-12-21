@@ -74,6 +74,7 @@ var _boss_phase_label: Label = null
 var _arena_locked: bool = false
 var _boss_intro_remaining: float = 0.0
 var _boss_intro_name: String = ""
+var _boss_phase_ticks: Array = []
 
 var _overlay: Control
 var _overlay_title: Label
@@ -1607,12 +1608,39 @@ func _process(delta: float) -> void:
 			var max_hp: int = maxi(int(boss_node.get("_max_hp")), 1)
 			_boss_hp_bar.max_value = float(max_hp)
 			_boss_hp_bar.value = float(hp)
+		if _boss_phase_ticks.is_empty() and _boss_hp_bar != null:
+			var phases: Variant = null
+			if "def" in boss_node:
+				var d: Variant = boss_node.get("def")
+				if d is Dictionary:
+					phases = (d as Dictionary).get("phases", [])
+			if phases is Array:
+				for p in (phases as Array):
+					if not (p is Dictionary):
+						continue
+					var hb: float = float((p as Dictionary).get("hp_below", 0.0))
+					if hb <= 0.0 or hb >= 0.999:
+						continue
+					var tick := ColorRect.new()
+					tick.color = Color(1.0, 1.0, 1.0, 0.6)
+					tick.anchor_left = hb
+					tick.anchor_right = hb
+					tick.anchor_top = 0.0
+					tick.anchor_bottom = 1.0
+					tick.offset_left = -1.0
+					tick.offset_right = 1.0
+					_boss_hp_bar.add_child(tick)
+					_boss_phase_ticks.append(tick)
 		if _boss_phase_label != null:
 			var pname: String = str(boss_node.get("_current_phase_name"))
 			if pname == "":
 				pname = str(boss_node.get("_current_phase_id"))
 			_boss_phase_label.text = "Фаза: %s" % pname
 	else:
+		for t in _boss_phase_ticks:
+			if is_instance_valid(t):
+				t.queue_free()
+		_boss_phase_ticks.clear()
 		if _boss_bar != null:
 			_boss_bar.visible = false
 		if _arena_locked and boss_node == null:
