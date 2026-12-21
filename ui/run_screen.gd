@@ -67,6 +67,13 @@ var _inventory_panel: InventoryPanel
 var _inventory_open: bool = false
 var _quick_bar: PanelContainer
 var _quick_cells: Array = []
+var _boss_bar: PanelContainer = null
+var _boss_name_label: Label = null
+var _boss_hp_bar: ProgressBar = null
+var _boss_phase_label: Label = null
+var _arena_locked: bool = false
+var _boss_intro_remaining: float = 0.0
+var _boss_intro_name: String = ""
 
 var _overlay: Control
 var _overlay_title: Label
@@ -149,6 +156,7 @@ func _ready() -> void:
 
 	_build_hud()
 	_build_quick_bar()
+	_build_boss_bar()
 
 	_inventory_panel = InventoryPanel.new()
 	_inventory_panel.name = "InventoryPanel"
@@ -320,6 +328,34 @@ func _build_quick_bar() -> void:
 	_refresh_quick_bar()
 
 
+func _build_boss_bar() -> void:
+	_boss_bar = PanelContainer.new()
+	_boss_bar.name = "BossBar"
+	_boss_bar.visible = false
+	_boss_bar.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.06, 0.08, 0.14, 0.95), 10, GamePalette.STROKE, 1, 12, 6))
+	_boss_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_boss_bar.offset_left = 120.0
+	_boss_bar.offset_right = -120.0
+	_boss_bar.offset_top = HUD_HEIGHT + 8.0
+	_boss_bar.offset_bottom = HUD_HEIGHT + 58.0
+	add_child(_boss_bar)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	_boss_bar.add_child(box)
+	_boss_name_label = UiKit.label("Босс", 16, GamePalette.TEXT, true)
+	_boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_boss_name_label)
+	_boss_hp_bar = ProgressBar.new()
+	_boss_hp_bar.custom_minimum_size = Vector2(0.0, 16.0)
+	_boss_hp_bar.min_value = 0.0
+	_boss_hp_bar.max_value = 1.0
+	_boss_hp_bar.value = 1.0
+	_boss_hp_bar.show_percentage = false
+	box.add_child(_boss_hp_bar)
+	_boss_phase_label = UiKit.label("", 12, GamePalette.TEXT_MUTED, true)
+	_boss_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_boss_phase_label)
+
 func _layout_quick_bar() -> void:
 	if _quick_bar == null:
 		return
@@ -463,6 +499,8 @@ func _reset_and_start() -> void:
 	_bg_time = 0.0
 	_finished = false
 	_paused_game = false
+	_arena_locked = false
+	_boss_intro_remaining = 0.0
 	_overlay.visible = false
 	_overlay_mode = ""
 	_stats = {"coins": 0, "relics": 0, "kills": 0, "time": 0.0}
@@ -1248,7 +1286,7 @@ func on_checkpoint(local_pos: Vector2) -> void:
 var _transition_cooldown: float = 0.0
 
 func try_transition(side: String) -> void:
-	if _finished or _paused_game or _player == null:
+	if _finished or _paused_game or _player == null or _arena_locked:
 		return
 	if _transition_cooldown > 0.0:
 		return
@@ -1294,7 +1332,7 @@ func _target_push_inside(side: String) -> void:
 
 
 func on_exit_reached(portal: Node = null) -> void:
-	if _finished or _paused_game:
+	if _finished or _paused_game or _arena_locked:
 		return
 	var exit_pos: Vector2 = _player.position if _player != null else Vector2.ZERO
 	fx_play("exit_reach", exit_pos)
@@ -1319,6 +1357,36 @@ func on_exit_reached(portal: Node = null) -> void:
 		return
 	_finish(true, "Комната пройдена!")
 
+
+func start_boss_intro(boss: Node, duration: float, display_name: String) -> void:
+	_arena_locked = true
+	_boss_intro_remaining = maxf(duration, 0.1)
+	_boss_intro_name = display_name
+	if _player != null:
+		_player.set_input_enabled(false)
+	if _touch_controls != null:
+		_touch_controls.set_active(false)
+	if _boss_bar != null:
+		_boss_bar.visible = true
+	if _boss_name_label != null:
+		_boss_name_label.text = display_name
+	notify("%s появляется!" % display_name)
+
+func on_boss_killed(_boss: Node) -> void:
+	_arena_locked = false
+	if _boss_bar != null:
+		_boss_bar.visible = false
+	if _player != null:
+		_player.set_input_enabled(true)
+	_refresh_touch_visibility()
+
+func _find_boss() -> Node:
+	if _runtime == null:
+		return null
+	for child in _runtime.get_children():
+		if child is Creature and bool(child.get("_is_boss")):
+			return child
+	return null
 
 func on_enemy_killed(local_pos: Vector2) -> void:
 	_stats["kills"] = int(_stats["kills"]) + 1
@@ -1521,6 +1589,31 @@ func _process(delta: float) -> void:
 	if _damage_flash > 0.0:
 		_damage_flash = maxf(0.0, _damage_flash - delta * 3.2)
 		queue_redraw()
+	# Boss intro countdown.
+	if _boss_intro_remaining > 0.0:
+		_boss_intro_remaining = maxf(0.0, _boss_intro_remaining - delta)
+		if _boss_intro_remaining <= 0.0 and _player != null:
+			_player.set_input_enabled(true)
+			_refresh_touch_visibility()
+	# Boss bar update.
+	var boss_node: Node = _find_boss()
+	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0:
+		if _boss_bar != null:
+			_boss_bar.visible = true
+		if _boss_name_label != null:
+			_boss_name_label.text = str(boss_node.get("_boss_name"))
+		if _boss_hp_bar != null:
+			var hp: int = int(boss_node.get("_hp"))
+			var max_hp: int = maxi(int(boss_node.get("_max_hp")), 1)
+			_boss_hp_bar.max_value = float(max_hp)
+			_boss_hp_bar.value = float(hp)
+		if _boss_phase_label != null:
+			_boss_phase_label.text = "Фаза: %s" % str(boss_node.get("_current_phase_id"))
+	else:
+		if _boss_bar != null:
+			_boss_bar.visible = false
+		if _arena_locked and boss_node == null:
+			_arena_locked = false
 	if _shake_time > 0.0 and screen_shake_enabled:
 		_shake_time = maxf(0.0, _shake_time - delta)
 		var falloff: float = _shake_time / 0.18

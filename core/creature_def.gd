@@ -110,13 +110,13 @@ func validate() -> Dictionary:
 			if not (p is Dictionary):
 				continue
 			var pd: Dictionary = p
-			var set_data: Variant = pd.get("set", {})
-			if set_data is Dictionary:
-				var enabled: Variant = (set_data as Dictionary).get("attacks_enabled", [])
-				if enabled is Array:
-					for aid in enabled:
-						if not attack_ids.has(str(aid)):
-							warnings.append("Фаза ссылается на несуществующую атаку %s." % str(aid))
+			var enabled: Variant = pd.get("attacks_enabled", [])
+			if not (enabled is Array) and pd.has("set") and pd.get("set") is Dictionary:
+				enabled = (pd.get("set") as Dictionary).get("attacks_enabled", [])
+			if enabled is Array:
+				for aid in enabled:
+					if not attack_ids.has(str(aid)):
+						warnings.append("Фаза ссылается на несуществующую атаку %s." % str(aid))
 	# Summon cycle check (basic): creature_id exists.
 	return {"errors": errors, "warnings": warnings}
 

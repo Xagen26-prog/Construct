@@ -36,6 +36,19 @@ var _patrol_range_override: int = -1
 var _attack_cooldowns: Dictionary = {}
 var _summoned_count: int = 0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+# Boss phases.
+var _is_boss: bool = false
+var _boss_name: String = ""
+var _intro_timer: float = 0.0
+var _intro_started: bool = false
+var _current_phase_id: String = ""
+var _phase_index: int = 0
+var _phase_speed_mult: float = 1.0
+var _phase_telegraph_mult: float = 1.0
+var _phase_gap_mult: float = 1.0
+var _transition_timer: float = 0.0
+var _invulnerable: bool = false
+var _phase_allowed_attacks: Array = []
 
 var _body_shape: CollisionShape2D = null
 var _hitbox: Area2D = null
@@ -100,6 +113,8 @@ func apply_props(props: Dictionary) -> void:
 	_damage_mult = clampf(float(props.get("damage_mult", 1.0)), 0.1, 10.0)
 	_patrol_range_override = int(props.get("patrol_cells_override", -1))
 	_elite = str(props.get("elite", "none"))
+	if def.get("kind", "enemy") == "boss":
+		_elite = "none"
 	_activate = str(props.get("activate", "always"))
 	_facing = -1 if str(props.get("facing", "auto")) in ["left", "auto"] else 1
 	if str(props.get("facing", "auto")) == "right":
@@ -112,8 +127,16 @@ func apply_props(props: Dictionary) -> void:
 	_hp = _max_hp
 	_poise_left = int(stats.get("poise", 0))
 	if def.get("kind", "enemy") == "boss":
-		# Boss bar handled by screen later; keep data.
-		pass
+		_is_boss = true
+		var boss_data: Variant = def.get("boss", {})
+		if boss_data is Dictionary:
+			_boss_name = str((boss_data as Dictionary).get("display_name", def.get("name", "Boss")))
+			var intro: Variant = (boss_data as Dictionary).get("intro", {})
+			if intro is Dictionary:
+				_intro_timer = float((intro as Dictionary).get("duration", 0.0))
+				if _intro_timer > 0.0:
+					_invulnerable = true
+		_init_boss_phase()
 	# Visual nodes.
 	if not _nodes_built:
 		_build_nodes()
@@ -169,9 +192,136 @@ func _get_senses() -> Dictionary:
 		return s
 	return {}
 
+func _boss_phases() -> Array:
+	var phases: Variant = def.get("phases", [])
+	if phases is Array:
+		return phases
+	return []
+
+func _init_boss_phase() -> void:
+	if not _is_boss:
+		return
+	var phases: Array = _boss_phases()
+	if phases.is_empty():
+		_current_phase_id = ""
+		_phase_allowed_attacks = []
+		return
+	# Sort by hp_below desc.
+	var sorted: Array = phases.duplicate()
+	sorted.sort_custom(func(a, b): return float((a as Dictionary).get("hp_below", 0.0)) < float((b as Dictionary).get("hp_below", 0.0)))
+	var ratio: float = 1.0
+	if _max_hp > 0:
+		ratio = float(_hp) / float(_max_hp)
+	var chosen: Dictionary = sorted[sorted.size() - 1]
+	for p in sorted:
+		if p is Dictionary and ratio <= float((p as Dictionary).get("hp_below", 0.0)):
+			chosen = p
+			break
+	_apply_phase(chosen, false)
+
+func _apply_phase(phase: Dictionary, transition: bool) -> void:
+	if not (phase is Dictionary):
+		return
+	_current_phase_id = str(phase.get("id", ""))
+	_phase_speed_mult = float(phase.get("speed_mult", 1.0))
+	_phase_telegraph_mult = float(phase.get("telegraph_mult", 1.0))
+	_phase_gap_mult = float(phase.get("gap_mult", 1.0))
+	var allowed: Variant = phase.get("attacks_enabled", phase.get("attacks", []))
+	if (not (allowed is Array)) and phase.has("set") and phase.get("set") is Dictionary:
+		allowed = (phase.get("set") as Dictionary).get("attacks_enabled", [])
+	if allowed is Array:
+		_phase_allowed_attacks = (allowed as Array).duplicate()
+	else:
+		_phase_allowed_attacks = []
+	if transition:
+		_transition_timer = float(phase.get("transition_time", phase.get("invulnerable_time", 0.0)))
+		if _transition_timer > 0.0:
+			_invulnerable = true
+		var summon: Variant = phase.get("summon_on_enter", phase.get("summon", null))
+		if summon is Dictionary:
+			_summon_phase_minions(summon as Dictionary)
+	# Boss intro handling in context.
+
+func _summon_phase_minions(data: Dictionary) -> void:
+	var creature_id: String = str(data.get("creature_id", "walker"))
+	if creature_id == "":
+		return
+	var count: int = int(data.get("count", 1))
+	var offsets: Variant = data.get("offsets", data.get("spawn_offsets", []))
+	var max_alive: int = int(data.get("max_alive", 3))
+	var alive: int = 0
+	if get_parent() != null:
+		for child in get_parent().get_children():
+			if child is Creature and child != self and str(child.def.get("id", "")) == creature_id:
+				alive += 1
+	var to_spawn: int = mini(count, maxi(0, max_alive - alive))
+	for i in range(to_spawn):
+		var off: Vector2 = Vector2(float(i * 24 - (to_spawn - 1) * 12), 0.0)
+		if offsets is Array and i < offsets.size() and offsets[i] is Array and (offsets[i] as Array).size() >= 2:
+			off = Vector2(float((offsets[i] as Array)[0]), float((offsets[i] as Array)[1]))
+		var spawn_pos: Vector2 = global_position + off
+		var new_creature = load("res://entities/creature.tscn").instantiate()
+		new_creature.global_position = spawn_pos
+		new_creature.apply_props({"creature_id": creature_id})
+		new_creature.bind_context(ctx)
+		if get_parent() != null:
+			get_parent().add_child(new_creature)
+
+func _check_phase_transition() -> void:
+	if not _is_boss or _hp <= 0:
+		return
+	var phases: Array = _boss_phases()
+	if phases.is_empty():
+		return
+	var sorted: Array = phases.duplicate()
+	sorted.sort_custom(func(a, b): return float((a as Dictionary).get("hp_below", 0.0)) < float((b as Dictionary).get("hp_below", 0.0)))
+	var ratio: float = float(_hp) / float(maxi(_max_hp, 1))
+	var target: Dictionary = sorted[sorted.size() - 1]
+	for p in sorted:
+		if p is Dictionary and ratio <= float((p as Dictionary).get("hp_below", 0.0)):
+			target = p
+			break
+	var new_id: String = str(target.get("id", ""))
+	if new_id == "" or new_id == _current_phase_id:
+		return
+	# Only move forward to lower hp phases.
+	var current_index: int = 0
+	var target_index: int = 0
+	for i in range(sorted.size()):
+		if str((sorted[i] as Dictionary).get("id", "")) == _current_phase_id:
+			current_index = i
+		if str((sorted[i] as Dictionary).get("id", "")) == new_id:
+			target_index = i
+	if target_index >= current_index:
+		return
+	_apply_phase(target, true)
+
 func _physics_process(delta: float) -> void:
 	if _hp <= 0:
 		return
+	# Intro timer for bosses.
+	if _is_boss and _intro_timer > 0.0:
+		_intro_timer = maxf(0.0, _intro_timer - delta)
+		if not _intro_started and ctx != null and ctx.has_method("start_boss_intro"):
+			_intro_started = true
+			ctx.start_boss_intro(self, _intro_timer + delta, _boss_name)
+		if _intro_timer <= 0.0:
+			_invulnerable = false
+		# Still gravity.
+		var gravity_on: bool = bool(_get_stat("gravity", true))
+		if gravity_on:
+			velocity.y = 0.0 if is_on_floor() else minf(velocity.y + 1200.0 * delta, 800.0)
+		else:
+			velocity.y = 0.0
+		move_and_slide()
+		_sync_visual_animation()
+		queue_redraw()
+		return
+	# Transition timer.
+	if _transition_timer > 0.0:
+		_transition_timer = maxf(0.0, _transition_timer - delta)
+		if _transition_timer <= 0.0:
+			_invulnerable = false
 	# Sleep if far from camera/player.
 	if _should_sleep():
 		velocity = Vector2.ZERO
@@ -373,6 +523,15 @@ func _try_start_attack() -> void:
 	var attacks: Array = def.get("attacks", [])
 	if not (attacks is Array) or attacks.is_empty():
 		return
+	# Boss phase attack filtering.
+	if _is_boss and not _phase_allowed_attacks.is_empty():
+		var filtered: Array = []
+		for a in attacks:
+			if a is Dictionary and _phase_allowed_attacks.has(str((a as Dictionary).get("id", ""))):
+				filtered.append(a)
+		attacks = filtered
+		if attacks.is_empty():
+			return
 	var available: Array = []
 	for a in attacks:
 		if not (a is Dictionary):
@@ -424,7 +583,9 @@ func _attack_available(ad: Dictionary) -> bool:
 func _start_attack(ad: Dictionary) -> void:
 	_attack_data = ad.duplicate(true)
 	_attack_phase = "telegraph"
-	_attack_timer = float(ad.get("telegraph", {}).get("time", 0.45))
+	_attack_timer = float(ad.get("telegraph", {}).get("time", 0.45)) * _phase_telegraph_mult
+	if _attack_timer < 0.25:
+		_attack_timer = 0.25
 	_attack_hit_done = false
 	_state = State.ATTACK
 	if _visual != null:
@@ -455,7 +616,7 @@ func _update_attack(delta: float) -> void:
 		var cd: float = float(_attack_data.get("cooldown", 1.0))
 		var aid: String = str(_attack_data.get("id", ""))
 		_attack_cooldowns[aid] = cd
-		_attack_gap_timer = _attack_gap
+		_attack_gap_timer = _attack_gap * _phase_gap_mult
 		_attack_data = {}
 		_state = State.PATROL
 
@@ -671,7 +832,7 @@ func _on_hitbox_body_entered(body: Node) -> void:
 		player.take_damage(contact_damage, global_position)
 
 func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "melee") -> void:
-	if _hp <= 0 or amount <= 0 or _iframes > 0.0:
+	if _hp <= 0 or amount <= 0 or _iframes > 0.0 or _invulnerable or _intro_timer > 0.0 or _transition_timer > 0.0:
 		return
 	var stats: Dictionary = def.get("stats", {})
 	var armor: int = int(stats.get("armor", 0))
@@ -682,6 +843,7 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "
 		final_amount = maxi(1, int(round(float(final_amount) * float(mults[kind]))))
 	_hp -= final_amount
 	_iframes = float(stats.get("hit_iframes", 0.1))
+	_check_phase_transition()
 	# Knockback.
 	var kb_resist: float = clampf(float(stats.get("knockback_resist", 0.0)), 0.0, 1.0)
 	var dir: float = 1.0 if from_pos.x < global_position.x else -1.0
@@ -723,6 +885,20 @@ func _die() -> void:
 	if ctx != null and ctx.has_method("on_enemy_killed"):
 		ctx.on_enemy_killed(global_position)
 	_roll_loot()
+	if _is_boss:
+		var boss_data: Variant = def.get("boss", {})
+		if boss_data is Dictionary:
+			var on_death: Variant = (boss_data as Dictionary).get("on_death", {})
+			if on_death is Dictionary:
+				var gear: Variant = (on_death as Dictionary).get("guaranteed_gear", null)
+				if gear is Dictionary and ctx != null and ctx.has_method("roll_enemy_loot"):
+					var slot: String = str((gear as Dictionary).get("slot", "any"))
+					var pool: Array = [slot]
+					if slot == "any":
+						pool = ["melee", "ranged", "helmet", "chest", "gloves", "boots", "ring", "artifact"]
+					ctx.roll_enemy_loot(1.0, "gear", pool, global_position)
+		if ctx != null and ctx.has_method("on_boss_killed"):
+			ctx.on_boss_killed(self)
 	queue_free()
 
 func _roll_loot() -> void:
