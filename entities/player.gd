@@ -1117,6 +1117,9 @@ func _build_body_frames(config: Dictionary) -> void:
 		elif fs is Array and fs.size() >= 2:
 			frame_size = Vector2i(int(fs[0]), int(fs[1]))
 	var frames: SpriteFrames = SpriteFrames.new()
+	# Удаляем пустую анимацию "default", чтобы корректно определять отсутствие спрайта.
+	if frames.has_animation("default"):
+		frames.remove_animation("default")
 	var anims: Array = config.get("animations", [])
 	if anims.is_empty():
 		# Одна анимация idle по умолчанию.

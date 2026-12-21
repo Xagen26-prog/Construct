@@ -4,6 +4,9 @@ extends RefCounted
 
 static func build_frames(sheet_path: String, frame_size: Vector2i, animations: Array, fallback_sheet_path: String = "") -> SpriteFrames:
 	var frames: SpriteFrames = SpriteFrames.new()
+	# Удаляем пустую анимацию "default", чтобы корректно определять отсутствие спрайта.
+	if frames.has_animation("default"):
+		frames.remove_animation("default")
 	var primary_path: String = sheet_path
 	var texture: Texture2D = SpriteLoader.load_texture(primary_path)
 	# Если общий лист отсутствует, но анимации задают свои, продолжаем.
