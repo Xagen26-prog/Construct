@@ -7,6 +7,7 @@ var _list: OptionButton = null
 var _text: TextEdit = null
 var _status: Label = null
 var _ids: Array = []
+var _sprite_dialog: FileDialog = null
 
 func open(root: Control) -> void:
 	_root = root
@@ -59,6 +60,16 @@ func _build() -> void:
 	_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(_text)
 
+	var sprite_row: HBoxContainer = HBoxContainer.new()
+	sprite_row.add_theme_constant_override("separation", 6)
+	box.add_child(sprite_row)
+	var sprite_button: Button = UiKit.button("Спрайт…", false, 44)
+	sprite_button.pressed.connect(_open_sprite_dialog)
+	sprite_row.add_child(sprite_button)
+	var sprite_hint: Label = UiKit.label("Пример кадра: 96×96 px. Спрайт записывается в visual.sheet.", 12, GamePalette.TEXT_MUTED, true)
+	sprite_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sprite_row.add_child(sprite_hint)
+
 	_status = UiKit.label("", 13, GamePalette.TEXT_MUTED, true)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_status)
@@ -80,6 +91,43 @@ func _build() -> void:
 	buttons.add_child(close_button)
 
 	_refresh_list()
+
+func _open_sprite_dialog() -> void:
+	if _sprite_dialog == null:
+		_sprite_dialog = FileDialog.new()
+		_sprite_dialog.title = "Спрайт существа"
+		_sprite_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_sprite_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_sprite_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP", "*.jpg, *.jpeg ; JPEG"])
+		_sprite_dialog.use_native_dialog = false
+		_sprite_dialog.file_selected.connect(_on_sprite_selected)
+		add_child(_sprite_dialog)
+	_sprite_dialog.current_dir = "user://"
+	_sprite_dialog.popup_centered_ratio(0.7)
+
+
+func _on_sprite_selected(path: String) -> void:
+	var clean: String = path.strip_edges()
+	if clean == "":
+		return
+	var parser: JSON = JSON.new()
+	if parser.parse(_text.text) != OK:
+		_status.text = "Ошибка JSON: %s" % parser.get_error_message()
+		return
+	if not (parser.data is Dictionary):
+		_status.text = "JSON должен быть объектом."
+		return
+	var data: Dictionary = parser.data
+	if not data.has("visual") or not (data["visual"] is Dictionary):
+		data["visual"] = {}
+	var visual: Dictionary = data["visual"]
+	visual["sheet"] = clean
+	if not visual.has("frame"):
+		visual["frame"] = [96, 96]
+	data["visual"] = visual
+	_text.text = JSON.stringify(data, "\t")
+	_status.text = "Спрайт выбран: %s" % clean
+
 
 func _refresh_list(select_id: String = "") -> void:
 	_ids = CreatureLibrary.list_ids()
