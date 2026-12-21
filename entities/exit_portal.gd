@@ -4,6 +4,10 @@ extends Area2D
 
 var fired: bool = false
 var ctx: Node = null
+var props: Dictionary = {}
+
+func apply_props(p_props: Dictionary) -> void:
+	props = p_props.duplicate(true)
 
 
 func _ready() -> void:
@@ -29,7 +33,7 @@ func _on_body_entered(body: Node) -> void:
 		return
 	fired = true
 	if ctx != null and ctx.has_method("on_exit_reached"):
-		ctx.on_exit_reached()
+		ctx.on_exit_reached(self)
 
 
 func _draw() -> void:

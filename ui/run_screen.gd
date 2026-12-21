@@ -10,6 +10,8 @@ extends Control
 
 signal closed
 
+var pending_transition: Dictionary = {}
+
 const HUD_HEIGHT: float = 58.0
 const TOUCH_BOTTOM_RESERVE: float = 116.0
 const TRANSITION_COOLDOWN: float = 0.35
@@ -1248,11 +1250,30 @@ func try_transition(_side: String) -> void:
 	return
 
 
-func on_exit_reached() -> void:
+func on_exit_reached(portal: Node = null) -> void:
 	if _finished or _paused_game:
 		return
 	var exit_pos: Vector2 = _player.position if _player != null else Vector2.ZERO
 	fx_play("exit_reach", exit_pos)
+	var target_type: String = "next"
+	var target_file: String = ""
+	var entry_point: String = ""
+	var completes: bool = true
+	if portal != null and ("props" in portal):
+		var p: Dictionary = portal.props
+		target_type = str(p.get("target_type", target_type))
+		target_file = str(p.get("target_file", target_file))
+		entry_point = str(p.get("entry_point", entry_point))
+		completes = bool(p.get("completes", completes))
+	if target_type == "map" or target_type == "room":
+		pending_transition = {
+			"target_type": target_type,
+			"target_file": target_file,
+			"entry_point": entry_point,
+			"completes": completes,
+		}
+		_close_to_editor()
+		return
 	_finish(true, "Комната пройдена!")
 
 

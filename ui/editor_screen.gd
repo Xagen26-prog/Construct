@@ -553,11 +553,61 @@ func _on_test_pressed() -> void:
 
 
 func _on_run_closed(run: RunScreen) -> void:
+	var transition: Dictionary = {}
 	if run != null and is_instance_valid(run):
+		transition = run.pending_transition.duplicate(true) if ("pending_transition" in run) else {}
 		run.queue_free()
 	_run_screen = null
 	visible = true
 	_set_modal_layer_visible(false)
+	_handle_transition(transition)
+
+
+func _handle_transition(transition: Dictionary) -> void:
+	if transition.is_empty():
+		return
+	var target_type: String = str(transition.get("target_type", ""))
+	var target_file: String = str(transition.get("target_file", ""))
+	if target_type == "map":
+		var room: RoomData = null
+		if target_file != "":
+			var result: Dictionary = SaveSystem.load_room(target_file)
+			if bool(result.get("ok", false)) and result.get("room") is RoomData:
+				room = result.get("room") as RoomData
+		if room == null and controller != null and controller.room != null and controller.room.view_mode == "map":
+			room = controller.room.clone()
+		if room == null:
+			_status_text = "Не удалось открыть карту: %s" % target_file
+			_refresh_info()
+			return
+		var world_map = _WorldMapScreenScript.new()
+		world_map.name = "WorldMapScreen"
+		world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_world_map_screen = world_map
+		if get_parent() != null:
+			get_parent().add_child(world_map)
+		else:
+			add_child(world_map)
+		visible = false
+		world_map.closed.connect(_on_world_map_closed.bind(world_map))
+		world_map.setup({"room": room})
+	elif target_type == "room":
+		var room_result: Dictionary = SaveSystem.load_room(target_file) if target_file != "" else {"ok": false}
+		if bool(room_result.get("ok", false)) and room_result.get("room") is RoomData:
+			var room2: RoomData = room_result.get("room") as RoomData
+			# Reuse test launch path by opening RunScreen with loaded room.
+			var payload: Dictionary = {"room": room2.clone(), "options": {}}
+			var run: RunScreen = RunScreen.new()
+			run.name = "RunScreen"
+			run.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_run_screen = run
+			if get_parent() != null:
+				get_parent().add_child(run)
+			else:
+				add_child(run)
+			visible = false
+			run.closed.connect(_on_run_closed.bind(run))
+			run.setup(payload)
 
 
 func _on_world_map_closed() -> void:
