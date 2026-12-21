@@ -42,12 +42,23 @@ func _build() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(760.0, 520.0)
+	panel.custom_minimum_size = Vector2(760.0, 0.0)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
 	center.add_child(panel)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var viewport_height: float = 600.0
+	if is_inside_tree() and get_viewport() != null:
+		viewport_height = get_viewport_rect().size.y
+	scroll.custom_minimum_size = Vector2(0.0, clampf(viewport_height - 120.0, 320.0, 620.0))
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
 	box.add_child(UiKit.label("Редактор существ", 18, GamePalette.TEXT, true))
 
 	var row: HBoxContainer = HBoxContainer.new()
