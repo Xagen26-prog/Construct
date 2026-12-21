@@ -39,6 +39,8 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 			_draw_door(canvas, center, alpha, Registry.marker_side(item_id))
 		"player_spawn":
 			_draw_spawn(canvas, center, alpha)
+		"creature":
+			_draw_creature(canvas, center, alpha, entry)
 		"coin", "heart", "relic":
 			_draw_pickup(canvas, center, alpha, item_id)
 		"chest":
@@ -392,6 +394,13 @@ static func _draw_decor(canvas: CanvasItem, center: Vector2, alpha: float, item_
 			canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(0.0, -27.0), center + Vector2(11.0, -7.0), center + Vector2(0.0, 22.0), center + Vector2(-11.0, -7.0)]), _c(gem, alpha))
 			canvas.draw_line(center + Vector2(-11.0, -7.0), center + Vector2(11.0, -7.0), _c(Color(1.0, 1.0, 1.0, 0.75), alpha), 1.5)
 			canvas.draw_rect(Rect2(center + Vector2(-20.0, 20.0), Vector2(40.0, 5.0)), _c(Color("#1e293b"), alpha))
+
+
+static func _draw_creature(canvas: CanvasItem, center: Vector2, alpha: float, entry: Dictionary) -> void:
+	var color: Color = Registry.color_of("creature")
+	canvas.draw_circle(center, 18.0, _c(color, alpha))
+	canvas.draw_arc(center, 18.0, 0.0, TAU, 32, _c(color.darkened(0.45), alpha), 2.5)
+	canvas.draw_circle(center, 5.0, _c(Color("#ffffff"), alpha))
 
 
 static func _draw_fallback(canvas: CanvasItem, center: Vector2, alpha: float, color: Color) -> void:

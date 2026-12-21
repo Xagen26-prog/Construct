@@ -194,7 +194,11 @@ func _rebuild() -> void:
 	var values: Dictionary = entry.get("props", {})
 	for schema in props:
 		if schema is Dictionary:
-			_build_prop_row(schema, values.get(str(schema.get("key", "")), schema.get("default")))
+			var schema_key: String = str(schema.get("key", ""))
+			if item_id == "creature" and schema_key == "creature_id":
+				_build_creature_id_row(values.get(schema_key, schema.get("default", "walker")))
+			else:
+				_build_prop_row(schema, values.get(schema_key, schema.get("default")))
 
 
 # ---------------------------------------------------------------------------
@@ -735,6 +739,32 @@ func _build_accent_row(cell: Vector2i) -> void:
 		option.disabled = true
 	option.item_selected.connect(_on_accent_selected.bind(cell))
 	_content.add_child(option)
+
+
+func _build_creature_id_row(current_value: Variant) -> void:
+	_content.add_child(UiKit.label("Существо", 13, GamePalette.TEXT_MUTED, true))
+	var option: OptionButton = OptionButton.new()
+	option.custom_minimum_size = Vector2(0.0, 48.0)
+	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	option.focus_mode = Control.FOCUS_NONE
+	var ids: Array = CreatureLibrary.list_ids()
+	if ids.is_empty():
+		ids = ["walker", "boss"]
+	var selected: int = 0
+	for i in range(ids.size()):
+		option.add_item(str(ids[i]))
+		if str(ids[i]) == str(current_value):
+			selected = i
+	if option.item_count > 0:
+		option.select(selected)
+	option.item_selected.connect(_on_creature_id_selected.bind(ids))
+	_content.add_child(option)
+
+
+func _on_creature_id_selected(index: int, ids: Array) -> void:
+	if controller == null or index < 0 or index >= ids.size():
+		return
+	controller.change_prop("creature_id", str(ids[index]))
 
 
 func _on_accent_selected(index: int, cell: Vector2i) -> void:

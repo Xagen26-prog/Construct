@@ -90,4 +90,5 @@ func _draw() -> void:
 			var fb: Variant = (visual as Dictionary).get("fallback", {})
 			if fb is Dictionary:
 				color = Color(str((fb as Dictionary).get("color", "#fb7185")))
-		draw_circle(Vector2.ZERO, 16.0, color)
+		draw_circle(Vector2.ZERO, 18.0, color)
+		draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 32, Color(0.0, 0.0, 0.0, 0.6), 2.0)
