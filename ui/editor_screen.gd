@@ -108,6 +108,7 @@ func _ready() -> void:
 	controller = EditorController.new()
 	_build_ui()
 	_connect_signals()
+	CreatureLibrary.migrate_enemy_presets()
 	_load_initial_room()
 	if not resized.is_connected(_schedule_layout):
 		resized.connect(_schedule_layout)
@@ -291,6 +292,9 @@ func _build_topbar() -> void:
 	var hero_button: Button = UiKit.button("Герой", false, 48, 84)
 	hero_button.pressed.connect(_open_hero_dialog)
 	row1.add_child(hero_button)
+	var creature_button: Button = UiKit.button("Существо", false, 48, 104)
+	creature_button.pressed.connect(_open_creature_dialog)
+	row1.add_child(creature_button)
 
 	# ----- Строка 2: инструменты (крупные кнопки для мыши и касаний), тип комнаты, зум -----
 	var row2: HBoxContainer = _make_scroll_row(rows)
@@ -1199,6 +1203,13 @@ func _open_run_settings_dialog() -> void:
 	)
 	buttons.add_child(close_button)
 	_open_modal(overlay)
+
+
+func _open_creature_dialog() -> void:
+	if modal_layer.visible or _run_screen != null or _world_map_screen != null:
+		return
+	var dialog: Control = load("res://ui/creature_editor_dialog.gd").new()
+	dialog.open(self)
 
 
 func _open_hero_dialog() -> void:
