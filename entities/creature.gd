@@ -40,6 +40,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _body_shape: CollisionShape2D = null
 var _hitbox: Area2D = null
 var _visual: CreatureVisual = null
+var _nodes_built: bool = false
 
 func _ready() -> void:
 	collision_layer = GameConfig.PhysicsLayer.ENEMY
@@ -47,7 +48,9 @@ func _ready() -> void:
 	floor_snap_length = 4.0
 	_home_pos = position
 	_rng.randomize()
-	_build_nodes()
+	if not _nodes_built:
+		_build_nodes()
+		_nodes_built = true
 	queue_redraw()
 
 func _build_nodes() -> void:
@@ -75,6 +78,7 @@ func _build_nodes() -> void:
 	_visual = CreatureVisual.new()
 	_visual.name = "Visual"
 	add_child(_visual)
+	_nodes_built = true
 
 func apply_props(props: Dictionary) -> void:
 	var creature_id: String = str(props.get("creature_id", "walker"))
@@ -111,6 +115,9 @@ func apply_props(props: Dictionary) -> void:
 		# Boss bar handled by screen later; keep data.
 		pass
 	# Visual nodes.
+	if not _nodes_built:
+		_build_nodes()
+		_nodes_built = true
 	if _visual != null:
 		_visual.setup(self)
 	queue_redraw()
@@ -173,6 +180,8 @@ func _physics_process(delta: float) -> void:
 	_find_player_if_needed()
 	if _iframes > 0.0:
 		_iframes = maxf(0.0, _iframes - delta)
+	if _iframes <= 0.0:
+		modulate = Color(1.0, 1.0, 1.0, 1.0)
 	if _attack_gap_timer > 0.0:
 		_attack_gap_timer = maxf(0.0, _attack_gap_timer - delta)
 	if _memory_timer > 0.0:

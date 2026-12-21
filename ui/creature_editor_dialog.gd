@@ -8,6 +8,7 @@ var _text: TextEdit = null
 var _status: Label = null
 var _ids: Array = []
 var _sprite_dialog: FileDialog = null
+var _preview: TextureRect = null
 
 func open(root: Control) -> void:
 	_root = root
@@ -59,6 +60,7 @@ func _build() -> void:
 	_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(_text)
+	_text.text_changed.connect(_update_preview)
 
 	var sprite_row: HBoxContainer = HBoxContainer.new()
 	sprite_row.add_theme_constant_override("separation", 6)
@@ -69,6 +71,17 @@ func _build() -> void:
 	var sprite_hint: Label = UiKit.label("Пример кадра: 96×96 px. Спрайт записывается в visual.sheet.", 12, GamePalette.TEXT_MUTED, true)
 	sprite_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sprite_row.add_child(sprite_hint)
+
+	var preview_row: HBoxContainer = HBoxContainer.new()
+	preview_row.add_theme_constant_override("separation", 8)
+	box.add_child(preview_row)
+	var preview_label: Label = UiKit.label("Предпросмотр", 12, GamePalette.TEXT_MUTED, false)
+	preview_row.add_child(preview_label)
+	_preview = TextureRect.new()
+	_preview.custom_minimum_size = Vector2(96.0, 96.0)
+	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview_row.add_child(_preview)
 
 	_status = UiKit.label("", 13, GamePalette.TEXT_MUTED, true)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -126,7 +139,27 @@ func _on_sprite_selected(path: String) -> void:
 		visual["frame"] = [96, 96]
 	data["visual"] = visual
 	_text.text = JSON.stringify(data, "\t")
+	_update_preview()
 	_status.text = "Спрайт выбран: %s" % clean
+
+
+func _update_preview() -> void:
+	if _preview == null:
+		return
+	var sheet: String = ""
+	var parser: JSON = JSON.new()
+	if parser.parse(_text.text) == OK and parser.data is Dictionary:
+		var visual: Variant = (parser.data as Dictionary).get("visual", {})
+		if visual is Dictionary:
+			sheet = str((visual as Dictionary).get("sheet", ""))
+	if sheet == "":
+		_preview.texture = null
+		return
+	var img: Image = Image.new()
+	if img.load(sheet) != OK:
+		_preview.texture = null
+		return
+	_preview.texture = ImageTexture.create_from_image(img)
 
 
 func _refresh_list(select_id: String = "") -> void:
@@ -150,6 +183,7 @@ func _load_selected() -> void:
 	var id: String = str(_ids[_list.selected])
 	var def: CreatureDef = CreatureLibrary.load_def(id)
 	_text.text = JSON.stringify(def.to_dict(), "\t")
+	_update_preview()
 
 func _new_def() -> void:
 	var base_id: String = "creature"
@@ -161,6 +195,7 @@ func _new_def() -> void:
 	def.data["id"] = id
 	def.data["name"] = id
 	_text.text = JSON.stringify(def.to_dict(), "\t")
+	_update_preview()
 	_status.text = "Новое существо: %s" % id
 
 func _delete_def() -> void:

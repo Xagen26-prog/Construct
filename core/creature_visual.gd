@@ -15,6 +15,7 @@ func setup(creature: Node) -> void:
 		body_sprite.name = "Body"
 		add_child(body_sprite)
 	_apply_from_def()
+	queue_redraw()
 
 func _apply_from_def() -> void:
 	if owner_creature == null:
@@ -53,6 +54,7 @@ func _apply_from_def() -> void:
 			body_sprite.texture_filter = (CanvasItem.TEXTURE_FILTER_LINEAR if smoothing == "linear" else CanvasItem.TEXTURE_FILTER_NEAREST)
 			if frames.has_animation("idle"):
 				body_sprite.play("idle")
+	queue_redraw()
 
 func play_animation(name: String) -> void:
 	if body_sprite == null or body_sprite.sprite_frames == null:

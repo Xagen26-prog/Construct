@@ -105,10 +105,8 @@ func _update_camera(delta: float) -> void:
 	var desired: Vector2 = _player.position
 	desired.x = clampf(desired.x, half.x, maxf(half.x, world.x - half.x))
 	desired.y = clampf(desired.y, half.y, maxf(half.y, world.y - half.y))
-	var speed: float = 1.0
-	if delta > 0.0:
-		speed = 1.0 - exp(-8.0 * delta)
-	_camera_pos = _camera_pos.lerp(desired, speed)
+	# Camera follows the player immediately so movement input stays responsive.
+	_camera_pos = desired
 
 func _update_camera_limits() -> void:
 	_update_camera(0.0)
