@@ -49,6 +49,8 @@ func _run() -> void:
 	var last_hp := boss._hp
 	for i in range(1500):
 		await physics_frame
+		if not is_instance_valid(boss) or boss._hp <= 0:
+			break
 		var dx: float = boss.global_position.x - player.global_position.x
 		player.facing = 1 if dx > 0 else -1
 		player._attack_buffer_left = 0.2

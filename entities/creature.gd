@@ -922,7 +922,6 @@ func _do_projectile_active() -> void:
 		if cvar != null:
 			proj_color = Color(str(cvar))
 		proj.setup(vel, dmg, life, grav, pierce, proj_color)
-		get_parent().add_child(proj)
 
 func _do_area_active() -> void:
 	# Telegraph already waited; apply damage now in a zone.
@@ -1116,7 +1115,6 @@ func _spawn_jump_waves(origin: Vector2, shock: Dictionary) -> void:
 			proj.color = Color("#fb923c")
 		if "kind" in proj:
 			proj.kind = "wave"
-		get_parent().add_child(proj)
 
 func _acquire_projectile() -> CreatureProjectile:
 	if _projectile_pool == null:
@@ -1125,8 +1123,6 @@ func _acquire_projectile() -> CreatureProjectile:
 	if proj == null:
 		proj = _ProjectileScene.instantiate()
 		proj.owner_creature = self
-	if proj.get_parent() != null and proj.get_parent() != get_parent():
-		proj.get_parent().remove_child(proj)
 	if proj.get_parent() == null and get_parent() != null:
 		get_parent().add_child(proj)
 	proj.owner_creature = self
@@ -1135,8 +1131,6 @@ func _acquire_projectile() -> CreatureProjectile:
 func _release_projectile(proj: CreatureProjectile) -> void:
 	if proj == null or not is_instance_valid(proj):
 		return
-	if proj.get_parent() != null:
-		proj.get_parent().remove_child(proj)
 	if _projectile_pool != null:
 		_projectile_pool.release(proj)
 	else:
