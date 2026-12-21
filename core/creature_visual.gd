@@ -44,15 +44,23 @@ func _apply_from_def() -> void:
 			animations = anims
 		smoothing = str(vd.get("smoothing", "nearest"))
 	var frames: SpriteFrames = SpriteSheetAnim.build_frames(sheet, frame_size, animations, "")
-	if frames.get_animation_names().is_empty():
+	# SpriteFrames always contains an empty "default" animation, so check frame counts.
+	var has_sprite: bool = false
+	if frames != null:
+		for anim_name in frames.get_animation_names():
+			if frames.get_frame_count(anim_name) > 0:
+				has_sprite = true
+				break
+	if not has_sprite:
 		if body_sprite != null:
+			body_sprite.sprite_frames = null
 			body_sprite.visible = false
 	else:
 		if body_sprite != null:
 			body_sprite.sprite_frames = frames
 			body_sprite.visible = true
 			body_sprite.texture_filter = (CanvasItem.TEXTURE_FILTER_LINEAR if smoothing == "linear" else CanvasItem.TEXTURE_FILTER_NEAREST)
-			if frames.has_animation("idle"):
+			if frames.has_animation("idle") and frames.get_frame_count("idle") > 0:
 				body_sprite.play("idle")
 	queue_redraw()
 

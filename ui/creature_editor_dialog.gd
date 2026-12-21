@@ -207,7 +207,21 @@ func _update_preview() -> void:
 		if visual is Dictionary:
 			sheet = str((visual as Dictionary).get("sheet", ""))
 	if sheet == "":
-		_preview.texture = null
+		# Fallback preview for creatures without a sprite sheet.
+		var img: Image = Image.create(96, 96, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		var color: Color = Color("#fb7185")
+		var visual: Variant = parser.data.get("visual", {}) if parser.parse(_text.text) == OK and parser.data is Dictionary else {}
+		if visual is Dictionary:
+			var fb: Variant = (visual as Dictionary).get("fallback", {})
+			if fb is Dictionary:
+				color = Color(str((fb as Dictionary).get("color", "#fb7185")))
+		var center: Vector2i = Vector2i(48, 48)
+		for y in range(96):
+			for x in range(96):
+				if Vector2(x - center.x, y - center.y).length() <= 30.0:
+					img.set_pixel(x, y, color)
+		_preview.texture = ImageTexture.create_from_image(img)
 		return
 	var img: Image = Image.new()
 	if img.load(sheet) != OK:

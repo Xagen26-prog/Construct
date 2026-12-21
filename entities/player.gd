@@ -1156,7 +1156,12 @@ func _build_body_frames(config: Dictionary) -> void:
 			atlas.atlas = anim_texture
 			atlas.region = Rect2(x, y, anim_frame_size.x, anim_frame_size.y)
 			frames.add_frame(name, atlas)
-	if frames.get_animation_names().is_empty():
+	var has_frames: bool = false
+	for anim_name in frames.get_animation_names():
+		if frames.get_frame_count(anim_name) > 0:
+			has_frames = true
+			break
+	if not has_frames:
 		body_sprite.sprite_frames = null
 		body_sprite.visible = false
 		return
