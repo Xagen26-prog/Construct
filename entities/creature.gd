@@ -18,6 +18,14 @@ var _hp: int = 3
 var _max_hp: int = 3
 var _iframes: float = 0.0
 var _poise_left: int = 0
+var _poise_regen_timer: float = 0.0
+var _stagger_immunity: float = 0.0
+
+## Через сколько секунд без ударов восстанавливается poise.
+const POISE_REGEN_DELAY: float = 2.0
+## После срыва poise существо какое-то время нельзя оглушить повторно (защита от стан-лока).
+const STAGGER_IMMUNITY_BOSS: float = 2.5
+const STAGGER_IMMUNITY_ENEMY: float = 0.8
 var _attack_gap: float = 0.4
 var _attack_gap_timer: float = 0.0
 var _attack_data: Dictionary = {}
@@ -157,6 +165,8 @@ func bind_context(p_ctx: Node) -> void:
 		_find_player()
 
 func _find_player() -> void:
+	if not is_inside_tree():
+		return
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return
@@ -297,6 +307,13 @@ func _check_phase_transition() -> void:
 	_apply_phase(target, true)
 
 func _physics_process(delta: float) -> void:
+	# Poise regeneration and stagger immunity tick in every state.
+	if _stagger_immunity > 0.0:
+		_stagger_immunity = maxf(0.0, _stagger_immunity - delta)
+	if _poise_regen_timer > 0.0:
+		_poise_regen_timer = maxf(0.0, _poise_regen_timer - delta)
+		if _poise_regen_timer <= 0.0:
+			_poise_left = int(def.get("stats", {}).get("poise", 0))
 	# Cooldowns must tick even during intro, transitions, attacks and stagger.
 	for key in _attack_cooldowns.keys():
 		_attack_cooldowns[key] = maxf(0.0, float(_attack_cooldowns[key]) - delta)
@@ -429,10 +446,13 @@ func _line_of_sight() -> bool:
 func _do_movement(delta: float) -> void:
 	var mtype: String = str(_get_movement().get("type", "walker"))
 	var stats: Dictionary = def.get("stats", {})
-	var speed: float = float(stats.get("speed", 70)) * _damage_mult
+	var speed: float = float(stats.get("speed", 70)) * _phase_speed_mult
 	match mtype:
 		"walker":
-			_do_walker(delta, speed)
+			if _is_boss and _memory_timer > 0.0:
+				_do_boss_chase(delta, speed)
+			else:
+				_do_walker(delta, speed)
 		"chaser":
 			_do_chaser(delta, speed)
 		"jumper":
@@ -462,6 +482,30 @@ func _do_walker(delta: float, speed: float) -> void:
 	# Simple: if no floor ahead, turn.
 	velocity.x = float(_facing) * speed
 	# We'll rely on is_on_wall after move; edge handled by ray below.
+
+func _do_boss_chase(delta: float, speed: float) -> void:
+	## Босс не патрулирует, пока видит игрока: идёт к нему и останавливается на дистанции ближнего боя.
+	if _player_ref == null or not is_instance_valid(_player_ref):
+		_do_walker(delta, speed)
+		return
+	var dx: float = _player_ref.global_position.x - global_position.x
+	var dir: int = 1 if dx > 0.0 else -1
+	_facing = dir
+	var stop_distance: float = 48.0
+	if absf(dx) > stop_distance and not _boss_ledge_ahead(dir):
+		velocity.x = float(dir) * speed
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, speed * delta * 8.0)
+
+func _boss_ledge_ahead(direction: int) -> bool:
+	## true, если впереди обрыв: босс не сходит с платформы.
+	if not is_on_floor():
+		return false
+	var half: Vector2 = _get_size() * 0.5
+	var probe: Vector2 = global_position + Vector2(float(direction) * (half.x + 8.0), half.y - 4.0)
+	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(probe, probe + Vector2(0.0, 40.0))
+	q.collision_mask = GameConfig.PhysicsLayer.WORLD
+	return get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
 func _do_chaser(delta: float, speed: float) -> void:
 	var senses: Dictionary = _get_senses()
@@ -859,7 +903,10 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "
 	var poise: int = int(stats.get("poise", 0))
 	if poise > 0:
 		_poise_left -= 1
-		if _poise_left <= 0 and not super_armor:
+		_poise_regen_timer = POISE_REGEN_DELAY
+		if _poise_left <= 0 and not super_armor and _stagger_immunity <= 0.0:
+			_poise_left = poise
+			_stagger_immunity = STAGGER_IMMUNITY_BOSS if _is_boss else STAGGER_IMMUNITY_ENEMY
 			_enter_stagger(0.3)
 	else:
 		if not super_armor:
@@ -872,6 +919,12 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "
 	_die()
 
 func _enter_stagger(duration: float) -> void:
+	if _state == State.ATTACK and not _attack_data.is_empty():
+		# Атака сорвана: ставим её кулдаун и паузу, чтобы после оглушения не было мусорного состояния.
+		_attack_cooldowns[str(_attack_data.get("id", ""))] = float(_attack_data.get("cooldown", 1.0))
+		_attack_gap_timer = _attack_gap * _phase_gap_mult
+		_attack_data = {}
+		_attack_phase = ""
 	_state = State.STAGGER
 	_stagger_timer = duration
 	velocity.x *= 0.3
