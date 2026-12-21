@@ -49,6 +49,7 @@ var fx_button: Button
 var background_button: Button
 var room_size_button: Button
 var room_type_option: OptionButton
+var view_mode_option: OptionButton
 var zoom_label: Label
 var hand_button: Button
 var enemy_preset_button: MenuButton
@@ -324,6 +325,13 @@ func _build_topbar() -> void:
 	room_type_option.select(0)
 	room_type_option.item_selected.connect(_on_room_type_selected)
 	row2.add_child(room_type_option)
+	view_mode_option = OptionButton.new()
+	view_mode_option.custom_minimum_size = Vector2(120.0, 48.0)
+	view_mode_option.focus_mode = Control.FOCUS_NONE
+	view_mode_option.add_item("Сторона")
+	view_mode_option.add_item("Карта")
+	view_mode_option.item_selected.connect(_on_view_mode_selected)
+	row2.add_child(view_mode_option)
 	room_size_button = UiKit.button("Размер…", false, 48, 118)
 	room_size_button.pressed.connect(_open_room_size_dialog)
 	row2.add_child(room_size_button)
@@ -603,6 +611,21 @@ func _on_room_type_selected(index: int) -> void:
 	controller.set_room_type(str(GameConfig.ROOM_TYPES[index]))
 
 
+func _on_view_mode_selected(index: int) -> void:
+	if controller == null:
+		return
+	var mode: String = "side" if index == 0 else "map"
+	controller.set_view_mode(mode)
+
+
+func _sync_view_mode_option(mode: String) -> void:
+	if view_mode_option == null:
+		return
+	var target: int = 0 if mode == "side" else 1
+	if view_mode_option.selected != target:
+		view_mode_option.select(target)
+
+
 func _sync_room_type_option(room_type: String) -> void:
 	if room_type_option == null:
 		return
@@ -664,12 +687,16 @@ func _on_enemy_preset_changed(_preset_id: String) -> void:
 
 
 func _on_data_changed() -> void:
+	if controller != null and controller.room != null:
+		_sync_view_mode_option(controller.room.view_mode)
 	_refresh_info()
 
 
 func _on_room_replaced() -> void:
 	_status_text = ""
 	_refresh_enemy_preset_menu()
+	if controller != null and controller.room != null:
+		_sync_view_mode_option(controller.room.view_mode)
 	_refresh_info()
 
 

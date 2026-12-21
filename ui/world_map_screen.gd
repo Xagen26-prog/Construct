@@ -34,6 +34,7 @@ func _process(_delta: float) -> void:
 		return
 	_update_slow()
 	_update_camera()
+	queue_redraw()
 
 func _spawn_position() -> Vector2:
 	if _room == null:
@@ -61,6 +62,15 @@ func _update_slow() -> void:
 		if Registry.effect_of(id) == "slow":
 			factor = float(entry.get("props", {}).get("speed_factor", 0.6))
 	_player.apply_slow_factor(factor)
+
+func _draw() -> void:
+	if _room == null:
+		return
+	RoomRenderer.draw_background(self, _room)
+	RoomRenderer.draw_terrain(self, _room)
+	if _player != null:
+		draw_circle(_player.position, 10.0, Color(0.18, 0.83, 0.75, 1.0))
+		draw_arc(_player.position, 10.0, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.8), 2.0)
 
 func _update_camera() -> void:
 	if _camera == null or _room == null:
