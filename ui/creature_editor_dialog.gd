@@ -8,6 +8,7 @@ var _text: TextEdit = null
 var _status: Label = null
 var _ids: Array = []
 var _sprite_dialog: FileDialog = null
+var _import_dialog: FileDialog = null
 var _preview: TextureRect = null
 var _phase_box: VBoxContainer = null
 var _phase_list: OptionButton = null
@@ -94,6 +95,9 @@ func _build() -> void:
 	var sprite_button: Button = UiKit.button("Спрайт…", false, 44)
 	sprite_button.pressed.connect(_open_sprite_dialog)
 	sprite_row.add_child(sprite_button)
+	var import_button: Button = UiKit.button("Импорт анимаций…", false, 44)
+	import_button.pressed.connect(_open_import_dialog)
+	sprite_row.add_child(import_button)
 	var sprite_hint: Label = UiKit.label("Пример кадра: 96×96 px. Спрайт записывается в visual.sheet.", 12, GamePalette.TEXT_MUTED, true)
 	sprite_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sprite_row.add_child(sprite_hint)
@@ -208,37 +212,165 @@ func _on_sprite_selected(path: String) -> void:
 	_status.text = "Спрайт выбран: %s" % clean
 
 
+func _open_import_dialog() -> void:
+	if _import_dialog == null:
+		_import_dialog = FileDialog.new()
+		_import_dialog.title = "Импорт анимаций"
+		_import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES
+		_import_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_import_dialog.filters = PackedStringArray(["*.png ; PNG", "*.webp ; WebP"])
+		_import_dialog.use_native_dialog = false
+		_import_dialog.files_selected.connect(_on_import_files_selected)
+		add_child(_import_dialog)
+	_import_dialog.current_dir = "user://"
+	_import_dialog.popup_centered_ratio(0.7)
+
+
+func _on_import_files_selected(paths: PackedStringArray) -> void:
+	if paths.is_empty():
+		return
+	var parser: JSON = JSON.new()
+	if parser.parse(_text.text) != OK:
+		_status.text = "Ошибка JSON: %s" % parser.get_error_message()
+		return
+	if not (parser.data is Dictionary):
+		_status.text = "JSON должен быть объектом."
+		return
+	var data: Dictionary = parser.data
+	var creature_id: String = str(data.get("id", "")).strip_edges()
+	if creature_id == "":
+		_status.text = "Сначала задайте id существа."
+		return
+	var folder_id: String = creature_id.replace("\\", "_").replace("/", "_").replace(":", "_").replace("..", "_")
+	var abs_dir: String = "user://sprites/%s" % folder_id
+	var dir_error: int = DirAccess.make_dir_recursive_absolute(abs_dir)
+	if dir_error != OK and dir_error != ERR_ALREADY_EXISTS:
+		_status.text = "Не удалось создать папку %s (код %d)." % [abs_dir, dir_error]
+		return
+	if not data.has("visual") or not (data["visual"] is Dictionary):
+		data["visual"] = {}
+	var visual: Dictionary = data["visual"]
+	var existing_anims: Dictionary = {}
+	if visual.get("animations", {}) is Dictionary:
+		existing_anims = visual.get("animations", {})
+	var entries: Array = []
+	var warnings: Array = []
+	for raw_path in paths:
+		var path: String = str(raw_path).strip_edges()
+		if path == "":
+			continue
+		var file_name: String = path.get_file()
+		var anim_name: String = CreatureSpriteImport.normalize_name(file_name)
+		if anim_name == "":
+			warnings.append("Файл без имени: %s" % path)
+			continue
+		var ext: String = path.get_extension().to_lower()
+		if ext != "png" and ext != "webp":
+			warnings.append("%s: поддерживаются только PNG и WebP." % file_name)
+			continue
+		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		if bytes.is_empty():
+			warnings.append("%s: не удалось прочитать файл." % file_name)
+			continue
+		var image: Image = Image.new()
+		var decode_error: int = OK
+		if ext == "png":
+			decode_error = image.load_png_from_buffer(bytes)
+		else:
+			decode_error = image.load_webp_from_buffer(bytes)
+		if decode_error != OK or image.is_empty():
+			warnings.append("%s: не удалось декодировать изображение." % file_name)
+			continue
+		# В папке существа всегда храним PNG.
+		var target_path: String = "%s/%s.png" % [abs_dir, anim_name]
+		var target_file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
+		if target_file == null:
+			warnings.append("%s: не удалось записать %s." % [file_name, target_path])
+			continue
+		target_file.store_buffer(bytes)
+		target_file.close()
+		var sheet_rel: String = "sprites/%s/%s.png" % [folder_id, anim_name]
+		if ext == "webp":
+			# Перезаписываем webp как PNG, чтобы расширение и содержимое совпадали.
+			var save_error: int = image.save_png(target_path)
+			if save_error != OK:
+				warnings.append("%s: не удалось перекодировать WebP в PNG." % file_name)
+				continue
+		entries.append({
+			"name": file_name,
+			"sheet": sheet_rel,
+			"width": image.get_width(),
+			"height": image.get_height(),
+		})
+	var frame_value: Variant = visual.get("frame", null)
+	var result: Dictionary = CreatureSpriteImport.build_animations(entries, frame_value, existing_anims)
+	visual["animations"] = result.get("animations", existing_anims)
+	data["visual"] = visual
+	_text.text = JSON.stringify(data, "\t")
+	SpriteLoader.clear_cache()
+	_update_preview()
+	_refresh_phase_ui()
+	var all_warnings: Array = warnings.duplicate()
+	all_warnings.append_array(result.get("warnings", []))
+	var lines: Array = []
+	var summary: String = str(result.get("summary", ""))
+	if summary != "":
+		lines.append("Импорт анимаций: %s" % summary)
+	else:
+		lines.append("Импорт анимаций: файлы не добавлены.")
+	if not all_warnings.is_empty():
+		lines.append("Предупреждения: %s" % "; ".join(all_warnings))
+	_status.text = "\n".join(lines)
+
+
 func _update_preview() -> void:
 	if _preview == null:
 		return
-	var sheet: String = ""
+	var data: Dictionary = {}
 	var parser: JSON = JSON.new()
 	if parser.parse(_text.text) == OK and parser.data is Dictionary:
-		var visual: Variant = (parser.data as Dictionary).get("visual", {})
-		if visual is Dictionary:
-			sheet = str((visual as Dictionary).get("sheet", ""))
+		data = parser.data
+	var sheet: String = ""
+	var frame: Vector2i = Vector2i.ZERO
+	var fallback_color: Color = Color("#fb7185")
+	var visual: Variant = data.get("visual", {})
+	if visual is Dictionary:
+		var vd: Dictionary = visual
+		sheet = str(vd.get("sheet", ""))
+		frame = CreatureSpriteImport.parse_frame(vd.get("frame", null))
+		var fb: Variant = vd.get("fallback", {})
+		if fb is Dictionary:
+			fallback_color = Color(str((fb as Dictionary).get("color", "#fb7185")))
+		if sheet == "":
+			var anims: Variant = vd.get("animations", {})
+			if anims is Dictionary:
+				for key in (anims as Dictionary).keys():
+					var entry: Variant = (anims as Dictionary)[key]
+					if entry is Dictionary and str((entry as Dictionary).get("sheet", "")) != "":
+						sheet = str((entry as Dictionary).get("sheet", ""))
+						break
 	if sheet == "":
 		# Fallback preview for creatures without a sprite sheet.
 		var img: Image = Image.create(96, 96, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0, 0, 0, 0))
-		var color: Color = Color("#fb7185")
-		var visual: Variant = parser.data.get("visual", {}) if parser.parse(_text.text) == OK and parser.data is Dictionary else {}
-		if visual is Dictionary:
-			var fb: Variant = (visual as Dictionary).get("fallback", {})
-			if fb is Dictionary:
-				color = Color(str((fb as Dictionary).get("color", "#fb7185")))
 		var center: Vector2i = Vector2i(48, 48)
 		for y in range(96):
 			for x in range(96):
 				if Vector2(x - center.x, y - center.y).length() <= 30.0:
-					img.set_pixel(x, y, color)
+					img.set_pixel(x, y, fallback_color)
 		_preview.texture = ImageTexture.create_from_image(img)
 		return
-	var img: Image = Image.new()
-	if img.load(sheet) != OK:
+	var texture: Texture2D = SpriteLoader.load_texture(sheet)
+	if texture == null:
 		_preview.texture = null
 		return
-	_preview.texture = ImageTexture.create_from_image(img)
+	if frame.x > 0 and frame.y > 0:
+		var atlas: AtlasTexture = AtlasTexture.new()
+		atlas.atlas = texture
+		atlas.region = Rect2(0.0, 0.0, minf(float(frame.x), float(texture.get_width())), minf(float(frame.y), float(texture.get_height())))
+		_preview.texture = atlas
+	else:
+		_preview.texture = texture
 
 
 func _phase_field(label_text: String) -> LineEdit:

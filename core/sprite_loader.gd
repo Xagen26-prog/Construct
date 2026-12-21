@@ -14,9 +14,25 @@ static var _checker_checked: bool = false
 const DEFAULT_ENEMY_SPRITE: String = "res://registry/icons/walker.svg"
 
 
+static func resolve_path(path: String) -> String:
+	## res://, user:// и абсолютные пути оставляем как есть.
+	## Остальные пути считаем относительными к user:// (например "sprites/boss/idle.png").
+	var clean: String = path.strip_edges()
+	if clean == "":
+		return ""
+	if clean.begins_with("res://") or clean.begins_with("user://"):
+		return clean
+	if clean.is_absolute_path():
+		return clean
+	clean = clean.replace("\\", "/")
+	while clean.begins_with("./"):
+		clean = clean.substr(2)
+	return "user://" + clean
+
+
 static func load_texture(path: String) -> Texture2D:
 	## Возвращает Texture2D или null. Ничего не пишет в консоль при ошибке.
-	var clean: String = path.strip_edges()
+	var clean: String = resolve_path(path)
 	if clean == "":
 		return null
 	if _cache.has(clean):
