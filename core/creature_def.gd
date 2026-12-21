@@ -100,6 +100,8 @@ func validate() -> Dictionary:
 			if t_time < 0.25 and not bool(ad.get("unfair_ok", false)):
 				warnings.append("Предупреждение короче минимума у атаки %s." % str(ad.get("id", "")))
 	var phases: Variant = data.get("phases", [])
+	if kind == "boss" and (not (phases is Array) or (phases as Array).is_empty()):
+		warnings.append("У босса нет фаз: он не будет менять поведение по ходу боя.")
 	if phases is Array:
 		var attack_ids: Array = []
 		if attacks is Array:

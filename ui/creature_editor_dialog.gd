@@ -266,6 +266,8 @@ func _refresh_phase_ui() -> void:
 	var phases: Array = []
 	if data.get("phases", []) is Array:
 		phases = data.get("phases", [])
+	if phases.is_empty() and _status != null:
+		_status.text = "Внимание: у босса нет фаз. Добавьте их кнопкой «+ Фаза»."
 	if _selected_phase_id == "" and not phases.is_empty() and phases[0] is Dictionary:
 		_selected_phase_id = str((phases[0] as Dictionary).get("id", ""))
 	# Rebuild phase list.

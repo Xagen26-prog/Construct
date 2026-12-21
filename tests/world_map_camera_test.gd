@@ -9,6 +9,7 @@ func _check(c: bool, m: String) -> void:
 func _initialize() -> void:
 	call_deferred("_run")
 func _run() -> void:
+	App.register_input_actions()
 	await process_frame
 	var room: RoomData = RoomData.new(40, 30, "combat", "map")
 	var screen = load("res://ui/world_map_screen.gd").new()
