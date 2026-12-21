@@ -162,6 +162,42 @@ const ITEMS: Array = [
 			{"key": "weapon_pool", "label": "Пул оружия (устар.)", "type": "array", "default": ["sword", "spear", "bow"]},
 		],
 	},
+	{
+		"id": "creature", "name": "Существо", "category": "enemies", "layer": "objects",
+		"scene": "res://entities/creature.tscn", "icon": "res://registry/icons/walker.svg",
+		"color": "#a78bfa",
+		"props": [
+			{"key": "creature_id", "label": "Существо", "type": "string", "max_len": 64, "default": "walker"},
+			{
+				"key": "facing", "label": "Направление", "type": "enum", "default": "auto",
+				"options": [
+					{"value": "auto", "label": "Авто"},
+					{"value": "left", "label": "Влево"},
+					{"value": "right", "label": "Вправо"},
+				],
+			},
+			{"key": "hp_mult", "label": "Множитель HP", "type": "float", "min": 0.1, "max": 10.0, "step": 0.1, "default": 1.0},
+			{"key": "damage_mult", "label": "Множитель урона", "type": "float", "min": 0.1, "max": 10.0, "step": 0.1, "default": 1.0},
+			{"key": "patrol_cells_override", "label": "Патруль (клеток, -1=по умолч.)", "type": "int", "min": -1, "max": 16, "step": 1, "default": -1},
+			{
+				"key": "activate", "label": "Активация", "type": "enum", "default": "always",
+				"options": [
+					{"value": "always", "label": "Всегда"},
+					{"value": "on_screen", "label": "На экране"},
+					{"value": "near", "label": "Рядом"},
+			],
+			},
+			{"key": "must_kill", "label": "Нужно убить", "type": "bool", "default": false},
+			{
+				"key": "elite", "label": "Элита", "type": "enum", "default": "none",
+				"options": [
+					{"value": "none", "label": "Нет"},
+					{"value": "fast", "label": "Быстрый"},
+					{"value": "armored", "label": "Бронированный"},
+				],
+			},
+		],
+	},
 
 	# ======================= ИНТЕРАКТИВ =======================
 	{
