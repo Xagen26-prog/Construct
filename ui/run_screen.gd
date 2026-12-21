@@ -1608,7 +1608,10 @@ func _process(delta: float) -> void:
 			_boss_hp_bar.max_value = float(max_hp)
 			_boss_hp_bar.value = float(hp)
 		if _boss_phase_label != null:
-			_boss_phase_label.text = "Фаза: %s" % str(boss_node.get("_current_phase_id"))
+			var pname: String = str(boss_node.get("_current_phase_name"))
+			if pname == "":
+				pname = str(boss_node.get("_current_phase_id"))
+			_boss_phase_label.text = "Фаза: %s" % pname
 	else:
 		if _boss_bar != null:
 			_boss_bar.visible = false

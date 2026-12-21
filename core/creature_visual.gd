@@ -81,10 +81,15 @@ func set_telegraph(time: float, color: Color) -> void:
 	_telegraph_color = color
 
 func _process(delta: float) -> void:
+	var needs_redraw: bool = false
 	if _telegraph_time > 0.0:
 		_telegraph_time = maxf(0.0, _telegraph_time - delta)
+		needs_redraw = true
 	_flash = maxf(0.0, _flash - delta)
-	queue_redraw()
+	if _flash > 0.0:
+		needs_redraw = true
+	if needs_redraw:
+		queue_redraw()
 
 func _draw() -> void:
 	if owner_creature == null:

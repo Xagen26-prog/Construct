@@ -60,6 +60,7 @@ var _boss_name: String = ""
 var _intro_timer: float = 0.0
 var _intro_started: bool = false
 var _current_phase_id: String = ""
+var _current_phase_name: String = ""
 var _phase_index: int = 0
 var _phase_speed_mult: float = 1.0
 var _phase_telegraph_mult: float = 1.0
@@ -121,12 +122,7 @@ func apply_props(props: Dictionary) -> void:
 	var creature_id: String = str(props.get("creature_id", "walker"))
 	if creature_id == "":
 		creature_id = "walker"
-	var loaded: Variant = CreatureLibrary.load_def(creature_id) if false else null
-	# CreatureLibrary is a global class in project; call through preload fallback.
-	if loaded == null:
-		var lib = load("res://core/creature_library.gd")
-		if lib != null:
-			loaded = lib.load_def(creature_id)
+	var loaded: Variant = CreatureLibrary.load_def(creature_id)
 	if loaded != null and (loaded is RefCounted) and loaded.has_method("to_dict"):
 		def = loaded.to_dict()
 	else:
@@ -324,6 +320,7 @@ func _apply_phase(phase: Dictionary, transition: bool) -> void:
 	if not (phase is Dictionary):
 		return
 	_current_phase_id = str(phase.get("id", ""))
+	_current_phase_name = str(phase.get("name", _current_phase_id))
 	_phase_speed_mult = float(phase.get("speed_mult", 1.0))
 	_phase_telegraph_mult = float(phase.get("telegraph_mult", 1.0))
 	_phase_gap_mult = float(phase.get("gap_mult", 1.0))
@@ -568,9 +565,16 @@ func _do_walker(delta: float, speed: float) -> void:
 		_facing = 1
 	elif global_position.x >= right_limit:
 		_facing = -1
-	# Ledge check.
-	var ledge_ok: bool = true
-	# Simple: if no floor ahead, turn.
+	# Ledge check: turn before walking off an edge.
+	if is_on_floor():
+		var size: Vector2 = _get_size()
+		var probe_x: float = global_position.x + float(_facing) * (size.x * 0.5 + 6.0)
+		var probe_y: float = global_position.y + size.y * 0.5 - 2.0
+		var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+		var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(Vector2(probe_x, probe_y), Vector2(probe_x, probe_y + 32.0))
+		q.collision_mask = GameConfig.PhysicsLayer.WORLD
+		if space.intersect_ray(q).is_empty():
+			_facing = -_facing
 	velocity.x = float(_facing) * speed
 	# We'll rely on is_on_wall after move; edge handled by ray below.
 
@@ -723,8 +727,8 @@ func _attack_available(ad: Dictionary) -> bool:
 			return false
 	var phases: Variant = ad.get("phases", [])
 	if phases is Array and not (phases as Array).is_empty():
-		# Current phase id not tracked fully; allow.
-		pass
+		if not (phases as Array).has(_current_phase_id):
+			return false
 	var gravity_on: bool = bool(_get_stat("gravity", true))
 	var atype: String = str(ad.get("type", "melee"))
 	if atype == "jump_slam" and not gravity_on:
@@ -1103,11 +1107,12 @@ func _spawn_jump_waves(origin: Vector2, shock: Dictionary) -> void:
 		var proj = _ProjectileScene.instantiate()
 		proj.global_position = origin + Vector2(side * 30.0, -wave_size.y * 0.5)
 		proj.setup(Vector2(side * wave_speed, 0.0), wave_damage, wave_life, 0.0, 0)
-		# color/size not supported by CreatureProjectile yet; set if properties exist.
 		if "size" in proj:
 			proj.size = wave_size
 		if "color" in proj:
 			proj.color = Color("#fb923c")
+		if "kind" in proj:
+			proj.kind = "wave"
 		get_parent().add_child(proj)
 
 func _do_summon_active() -> void:
