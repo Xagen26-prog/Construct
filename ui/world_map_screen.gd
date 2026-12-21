@@ -6,14 +6,15 @@ signal closed
 
 var _room: RoomData = null
 var _runtime: RoomRuntime = null
-var _player: MapPlayer = null
+var _player = null
+const _MapPlayerScript = preload("res://entities/map_player.gd")
 var _camera: Camera2D = null
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_runtime = RoomRuntime.new()
 	add_child(_runtime)
-	_player = MapPlayer.new()
+	_player = _MapPlayerScript.new()
 	add_child(_player)
 	_camera = Camera2D.new()
 	_player.add_child(_camera)

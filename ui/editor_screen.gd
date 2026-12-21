@@ -83,6 +83,8 @@ var _gen_error_label: Label = null
 var _gen_tool_before: String = ""
 var _status_text: String = ""
 var _run_screen: RunScreen = null
+var _world_map_screen = null
+const _WorldMapScreenScript = preload("res://ui/world_map_screen.gd")
 var _run_start_weapon: String = "none"
 var _run_weapon_drop_chance: float = 1.0
 var _run_bag_capacity: int = Bag.DEFAULT_CAPACITY
@@ -502,7 +504,7 @@ func _on_narrow_tab_pressed(index: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_test_pressed() -> void:
-	if modal_layer.visible or _run_screen != null or controller.room == null:
+	if modal_layer.visible or _run_screen != null or _world_map_screen != null or controller.room == null:
 		return
 	# Резервный автосейв перед тестом: текущая комната всегда восстановима.
 	var autosave_result: Dictionary = SaveSystem.autosave(controller.room)
@@ -523,6 +525,20 @@ func _on_test_pressed() -> void:
 		},
 	}
 
+	if controller.room.view_mode == "map":
+		var world_map = _WorldMapScreenScript.new()
+		world_map.name = "WorldMapScreen"
+		world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_world_map_screen = world_map
+		if get_parent() != null:
+			get_parent().add_child(world_map)
+		else:
+			add_child(world_map)
+		visible = false
+		world_map.closed.connect(_on_world_map_closed.bind(world_map))
+		world_map.setup({"room": controller.room.clone()})
+		return
+
 	var run: RunScreen = RunScreen.new()
 	run.name = "RunScreen"
 	run.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -540,6 +556,14 @@ func _on_run_closed(run: RunScreen) -> void:
 	if run != null and is_instance_valid(run):
 		run.queue_free()
 	_run_screen = null
+	visible = true
+	_set_modal_layer_visible(false)
+
+
+func _on_world_map_closed() -> void:
+	if _world_map_screen != null and is_instance_valid(_world_map_screen):
+		_world_map_screen.queue_free()
+	_world_map_screen = null
 	visible = true
 	_set_modal_layer_visible(false)
 	_status_text = "Возврат в редактор. Правки на месте."
@@ -1373,7 +1397,7 @@ func _open_hero_dialog() -> void:
 
 
 func _open_room_size_dialog() -> void:
-	if modal_layer.visible or _run_screen != null or controller.room == null:
+	if modal_layer.visible or _run_screen != null or _world_map_screen != null or controller.room == null:
 		return
 	var dialog: RoomSizeDialog = RoomSizeDialog.new()
 	dialog.initial_width = controller.room.width
@@ -1550,7 +1574,7 @@ func _on_room_delete_pressed() -> void:
 # ---------------------------------------------------------------------------
 
 func _open_background_dialog() -> void:
-	if modal_layer.visible or _run_screen != null or controller.room == null:
+	if modal_layer.visible or _run_screen != null or _world_map_screen != null or controller.room == null:
 		return
 	var dialog: BackgroundDialog = BackgroundDialog.new(controller.room)
 	dialog.background_config_applied.connect(_on_background_config_applied.bind(dialog))

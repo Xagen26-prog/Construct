@@ -43,6 +43,8 @@ static func register_input_actions() -> void:
 	## Input Map задаётся кодом, чтобы не зависеть от ручного текста project.godot.
 	_add_key_action("move_left", [KEY_A, KEY_LEFT])
 	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
+	_add_key_action("move_up", [KEY_W, KEY_UP])
+	_add_key_action("move_down", [KEY_S, KEY_DOWN])
 	_add_key_action("jump", [KEY_SPACE, KEY_W, KEY_UP, KEY_Z])
 	_add_key_action("dash", [KEY_SHIFT, KEY_X, KEY_K])
 	_add_key_action("attack", [KEY_J])
