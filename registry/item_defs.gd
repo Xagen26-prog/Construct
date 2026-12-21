@@ -245,22 +245,22 @@ const ITEMS: Array = [
 	{
 		"id": "door_left", "name": "Дверь влево", "category": "connectors", "layer": "objects",
 		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_left.svg",
-		"color": "#60a5fa", "single": true, "props": [],
+		"color": "#60a5fa", "single": true, "modes": ["side", "map"], "props": [],
 	},
 	{
 		"id": "door_right", "name": "Дверь вправо", "category": "connectors", "layer": "objects",
 		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_right.svg",
-		"color": "#60a5fa", "single": true, "props": [],
+		"color": "#60a5fa", "single": true, "modes": ["side", "map"], "props": [],
 	},
 	{
 		"id": "door_top", "name": "Дверь вверх", "category": "connectors", "layer": "objects",
 		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_top.svg",
-		"color": "#60a5fa", "single": true, "props": [],
+		"color": "#60a5fa", "single": true, "modes": ["side", "map"], "props": [],
 	},
 	{
 		"id": "door_bottom", "name": "Дверь вниз", "category": "connectors", "layer": "objects",
 		"scene": "res://entities/connector_marker.tscn", "icon": "res://registry/icons/door_bottom.svg",
-		"color": "#60a5fa", "single": true, "props": [],
+		"color": "#60a5fa", "single": true, "modes": ["side", "map"], "props": [],
 	},
 
 	# ======================= ЛУТ И СПАВН =======================

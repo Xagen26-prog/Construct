@@ -19,6 +19,7 @@ var _spawn: Vector2 = Vector2.ZERO
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	set_process_mode(Node.PROCESS_MODE_ALWAYS)
 	set_process(true)
 	_runtime = RoomRuntime.new()
 	add_child(_runtime)
@@ -37,6 +38,7 @@ func setup(payload: Dictionary) -> void:
 	_player.position = _spawn_position()
 	_spawn = _player.position
 	_camera_pos = _player.position
+	_update_camera(0.0)
 	if _room_label != null and _room != null:
 		_room_label.text = str(_room.name)
 
