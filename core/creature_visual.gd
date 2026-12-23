@@ -14,6 +14,13 @@ var _scale: float = 1.0
 ## Последняя запрошенная атака attack_<id> для отката charge_run, jump, land.
 var _attack_anim: String = ""
 var _tint_tween: Tween = null
+## Процедурная анимация-обёртка (если есть).
+var proc_anim: ProcAnim = null
+
+func bind_proc_anim(proc: ProcAnim) -> void:
+	proc_anim = proc
+	if proc != null:
+		proc.bind_sprite(body_sprite)
 
 func setup(creature: Node) -> void:
 	owner_creature = creature

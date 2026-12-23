@@ -47,6 +47,7 @@ var facing: int = 1
 var is_dead: bool = false
 ## Внешность героя: узлы создаются в _ready, если их нет в сцене.
 var visual: Node2D = null
+var _proc_anim: ProcAnim = null
 var body_sprite: AnimatedSprite2D = null
 var weapon_pivot: Node2D = null
 var weapon_sprite: Sprite2D = null
@@ -549,6 +550,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = minf(velocity.y + GameConfig.GRAVITY * delta, GameConfig.MAX_FALL_SPEED)
 		move_and_slide()
 		_update_body_animation()
+		_update_proc_anim()
 		return
 
 	_tick_timers(delta)
@@ -657,6 +659,8 @@ func _physics_process(delta: float) -> void:
 	var on_floor_now: bool = is_on_floor()
 	if on_floor_now and not _was_on_floor and fall_speed_before > 120.0:
 		_ctx_call("on_player_landed", [position, fall_speed_before])
+		if _proc_anim != null:
+			_proc_anim.trigger("land")
 	_was_on_floor = on_floor_now
 	if on_floor_now and absf(velocity.x) > 90.0:
 		_step_timer -= delta
@@ -690,6 +694,7 @@ func _physics_process(delta: float) -> void:
 			ctx.on_player_hazard("acid", position)
 
 	_update_body_animation()
+	_update_proc_anim()
 
 	_check_fall()
 
@@ -927,6 +932,8 @@ func _perform_jump(impulse: float, is_air_jump: bool, spawn_fx: bool = true) -> 
 	_dash_left = 0.0
 	if not is_air_jump and spawn_fx:
 		_ctx_call("on_player_jump", [position])
+	if is_air_jump and _proc_anim != null:
+		_proc_anim.trigger("flip")
 	jumped.emit(is_air_jump)
 
 
@@ -981,6 +988,8 @@ func take_damage(amount: int, source_pos: Vector2 = Vector2.ZERO, knockback: boo
 		# Блок: урон не проходит, i-frames не выдаются, показываем эффект «блок».
 		_ctx_call("on_player_block", [position, source_pos])
 		return false
+	if _proc_anim != null:
+		_proc_anim.trigger("hurt")
 	hp = maxi(0, hp - amount)
 	_iframes_left = GameConfig.INVULNERABILITY_TIME
 	_dash_left = 0.0
@@ -1017,6 +1026,8 @@ func heal(amount: int) -> bool:
 	if next_hp == hp:
 		return false
 	hp = next_hp
+	if _proc_anim != null:
+		_proc_anim.trigger("heal")
 	hp_changed.emit(hp, max_hp)
 	return true
 
@@ -1052,12 +1063,23 @@ func get_dash_cooldown_ratio() -> float:
 # ---------------------------------------------------------------------------
 
 func _ensure_visual_nodes() -> void:
-	if get_node_or_null("Visual") == null:
+	if _proc_anim == null:
+		_proc_anim = get_node_or_null("ProcAnim") as ProcAnim
+		if _proc_anim == null:
+			_proc_anim = ProcAnim.new()
+			_proc_anim.name = "ProcAnim"
+			add_child(_proc_anim)
+	var existing_visual: Node = get_node_or_null("Visual")
+	if existing_visual == null:
+		existing_visual = _proc_anim.get_node_or_null("Visual")
+	if existing_visual == null:
 		visual = Node2D.new()
 		visual.name = "Visual"
-		add_child(visual)
+		_proc_anim.add_child(visual)
 	else:
-		visual = get_node("Visual") as Node2D
+		visual = existing_visual as Node2D
+		if visual.get_parent() != _proc_anim:
+			visual.reparent(_proc_anim)
 	if visual.get_node_or_null("Body") == null:
 		body_sprite = AnimatedSprite2D.new()
 		body_sprite.name = "Body"
@@ -1084,6 +1106,8 @@ func _ensure_visual_nodes() -> void:
 		body_sprite.visible = false
 	if weapon_sprite != null:
 		weapon_sprite.visible = false
+	if _proc_anim != null:
+		_proc_anim.bind_sprite(body_sprite)
 
 
 func apply_hero_config(config: Dictionary) -> void:
@@ -1512,6 +1536,48 @@ func _reset_weapon_pivot() -> void:
 	weapon_pivot.rotation_degrees = 0.0
 	weapon_pivot.position = Vector2.ZERO
 	weapon_pivot.scale = Vector2.ONE
+
+
+func _update_proc_anim() -> void:
+	## Передаёт состояние героя в ProcAnim (только визуал, физика не меняется).
+	if _proc_anim == null:
+		return
+	_proc_anim.kind = "hero"
+	_proc_anim.facing = facing
+	_proc_anim.grounded = is_on_floor()
+	_proc_anim.move_speed = absf(velocity.x)
+	_proc_anim.attack_type = ""
+	_proc_anim.attack_phase = ""
+	if is_dead:
+		_proc_anim.action = "death"
+		return
+	if _attack_phase != AttackPhase.IDLE:
+		var wtype: String = str(_weapon_data.get("type", "sword"))
+		var windup: float = maxf(float(_weapon_data.get("windup", 0.1)), 0.001)
+		var active_time: float = maxf(float(_weapon_data.get("active_time", 0.1)), 0.001)
+		var recovery: float = maxf(float(_weapon_data.get("recovery", 0.1)), 0.001)
+		var elapsed: float = _attack_elapsed
+		_proc_anim.action = "attack"
+		_proc_anim.attack_type = "projectile" if wtype == "bow" else "melee"
+		if _attack_phase == AttackPhase.WINDUP:
+			_proc_anim.attack_phase = "telegraph"
+			_proc_anim.attack_progress = clampf(elapsed / windup, 0.0, 1.0)
+			_proc_anim.attack_duration = windup
+		elif _attack_phase == AttackPhase.ACTIVE:
+			_proc_anim.attack_phase = "active"
+			_proc_anim.attack_progress = clampf((elapsed - windup) / active_time, 0.0, 1.0)
+			_proc_anim.attack_duration = active_time
+		else:
+			_proc_anim.attack_phase = "recovery"
+			_proc_anim.attack_progress = clampf((elapsed - windup - active_time) / recovery, 0.0, 1.0)
+			_proc_anim.attack_duration = recovery
+		return
+	if not is_on_floor():
+		_proc_anim.action = "jump" if velocity.y < 0.0 else "fall"
+	elif absf(velocity.x) > 10.0:
+		_proc_anim.action = "move"
+	else:
+		_proc_anim.action = "idle"
 
 
 func _update_body_animation() -> void:

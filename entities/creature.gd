@@ -73,6 +73,8 @@ var _phase_tint: Color = Color.WHITE
 var _body_shape: CollisionShape2D = null
 var _hitbox: Area2D = null
 var _visual: CreatureVisual = null
+var _proc_anim: ProcAnim = null
+var _proc_was_air: bool = false
 var _attack_fx: AttackFx = null
 var _nodes_built: bool = false
 var _projectile_pool: ObjectPool = null
@@ -110,9 +112,12 @@ func _build_nodes() -> void:
 	add_child(_hitbox)
 	_hitbox.body_entered.connect(_on_hitbox_body_entered)
 
+	_proc_anim = ProcAnim.new()
+	_proc_anim.name = "ProcAnim"
+	add_child(_proc_anim)
 	_visual = CreatureVisual.new()
 	_visual.name = "Visual"
-	add_child(_visual)
+	_proc_anim.add_child(_visual)
 	_attack_fx = AttackFx.new()
 	_attack_fx.name = "AttackFx"
 	_attack_fx.creature = self
@@ -167,6 +172,10 @@ func apply_props(props: Dictionary) -> void:
 		_nodes_built = true
 	if _visual != null:
 		_visual.setup(self)
+		_visual.bind_proc_anim(_proc_anim)
+	_setup_proc_kind()
+	if _proc_anim != null:
+		_proc_anim.trigger("spawn")
 	queue_redraw()
 
 func bind_context(p_ctx: Node) -> void:
@@ -340,6 +349,8 @@ func _apply_phase(phase: Dictionary, transition: bool) -> void:
 	if _visual != null:
 		_visual.set_tint(_phase_tint, 0.4)
 	if transition:
+		if _proc_anim != null:
+			_proc_anim.trigger("roar")
 		_transition_timer = float(phase.get("transition_time", phase.get("invulnerable_time", 0.0)))
 		if _transition_timer > 0.0:
 			_invulnerable = true
@@ -430,6 +441,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.y = 0.0
 		move_and_slide()
+		_update_proc_visibility()
 		_sync_visual_animation()
 		queue_redraw()
 		return
@@ -442,6 +454,8 @@ func _physics_process(delta: float) -> void:
 	if _should_sleep():
 		velocity = Vector2.ZERO
 		move_and_slide()
+		if _proc_anim != null:
+			_proc_anim.active = false
 		return
 	_find_player_if_needed()
 	if _iframes > 0.0:
@@ -452,6 +466,7 @@ func _physics_process(delta: float) -> void:
 		_attack_gap_timer = maxf(0.0, _attack_gap_timer - delta)
 	if _memory_timer > 0.0:
 		_memory_timer = maxf(0.0, _memory_timer - delta)
+	_update_proc_visibility()
 	_sync_visual_animation()
 	if _state == State.STAGGER:
 		_stagger_timer = maxf(0.0, _stagger_timer - delta)
@@ -467,8 +482,10 @@ func _physics_process(delta: float) -> void:
 	# Perception.
 	var can_see: bool = _can_see_player()
 	if can_see:
+		# ALERT только при первом замечании игрока (до обновления таймера памяти).
+		var first_notice: bool = _memory_timer <= 0.0
 		_memory_timer = float(_get_senses().get("memory_time", 2.0))
-		if _state == State.IDLE or _state == State.PATROL:
+		if first_notice and (_state == State.IDLE or _state == State.PATROL):
 			_state = State.ALERT
 			_state_timer = 0.3
 	else:
@@ -1096,6 +1113,8 @@ func _do_jump_slam_active(delta: float) -> bool:
 		_jump_landed = true
 		if _visual != null:
 			_visual.play_animation("land")
+		if _proc_anim != null:
+			_proc_anim.trigger("land")
 		var radius: float = float(shock.get("radius", 64.0))
 		var feet: Vector2 = global_position + Vector2(0.0, _get_size().y * 0.5)
 		if _player_ref != null and is_instance_valid(_player_ref):
@@ -1245,6 +1264,8 @@ func take_damage(amount: int, from_pos: Vector2 = Vector2.ZERO, kind: String = "
 			_enter_stagger(0.2)
 	# Flash.
 	modulate = Color(1.0, 0.7, 0.7)
+	if _proc_anim != null:
+		_proc_anim.trigger("hurt")
 	queue_redraw()
 	if _hp > 0:
 		return
@@ -1260,11 +1281,15 @@ func _enter_stagger(duration: float) -> void:
 	_state = State.STAGGER
 	_stagger_timer = duration
 	velocity.x *= 0.3
+	if _proc_anim != null:
+		_proc_anim.trigger("stagger_start")
 
 func _die() -> void:
 	_state = State.DEAD
 	if _visual != null:
 		_visual.play_animation("death")
+	if _proc_anim != null:
+		_proc_anim.action = "death"
 	_hp = 0
 	if ctx != null and ctx.has_method("fx_play"):
 		ctx.fx_play("enemy_death", global_position)
@@ -1351,20 +1376,104 @@ func _apply_elite() -> void:
 		_:
 			pass
 
+func _setup_proc_kind() -> void:
+	if _proc_anim == null:
+		return
+	var mtype: String = str(_get_movement().get("type", "walker"))
+	if _is_boss:
+		_proc_anim.kind = "boss"
+	elif mtype == "flyer":
+		_proc_anim.kind = "flyer"
+	elif mtype == "turret":
+		_proc_anim.kind = "turret"
+	else:
+		_proc_anim.kind = ""
+
+func _update_proc_visibility() -> void:
+	## Анимируем только то, что на экране.
+	if _proc_anim == null:
+		return
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		_proc_anim.active = true
+		return
+	var rect: Rect2 = vp.get_visible_rect().grow(128.0)
+	var screen_pos: Vector2 = vp.get_canvas_transform() * global_position
+	_proc_anim.active = rect.has_point(screen_pos)
+
+func _feed_proc_attack(proc: ProcAnim) -> void:
+	var atype: String = str(_attack_data.get("type", "melee"))
+	var phase: String = _attack_phase
+	var duration: float = 0.3
+	var progress: float = 0.0
+	if phase == "telegraph":
+		duration = maxf(float(_attack_data.get("telegraph", {}).get("time", 0.45)) * _phase_telegraph_mult, 0.05)
+		progress = clampf(1.0 - _attack_timer / duration, 0.0, 1.0)
+		proc.action = "attack"
+	elif phase == "active":
+		if atype == "jump_slam":
+			if _jump_landed:
+				proc.action = "land"
+			elif _jump_launched and not is_on_floor():
+				proc.action = "jump" if velocity.y < 0.0 else "fall"
+			else:
+				proc.action = "attack"
+			progress = 1.0 if _jump_landed else 0.0
+			duration = maxf(float(_attack_data.get("active_time", 0.2)), 0.05)
+		elif atype == "charge":
+			var cfg: Dictionary = _attack_data.get("charge", {}) if _attack_data.get("charge", {}) is Dictionary else {}
+			duration = maxf(float(cfg.get("distance_max", _attack_data.get("distance_max", 200.0))), 1.0)
+			progress = clampf(_charge_dist / duration, 0.0, 1.0)
+			proc.action = "attack"
+		else:
+			duration = maxf(float(_attack_data.get("active_time", 0.15)), 0.05)
+			progress = clampf(1.0 - _attack_timer / duration, 0.0, 1.0)
+			proc.action = "attack"
+	else:
+		duration = maxf(float(_attack_data.get("recovery_time", 0.4)), 0.05)
+		progress = clampf(1.0 - _attack_timer / duration, 0.0, 1.0)
+		proc.action = "attack"
+	proc.attack_type = atype
+	proc.attack_phase = phase
+	proc.attack_progress = progress
+	proc.attack_duration = duration
+
 func _sync_visual_animation() -> void:
 	if _visual == null:
 		return
+	var proc: ProcAnim = _proc_anim
+	var moving: bool = absf(velocity.x) > 8.0
+	if proc != null:
+		proc.facing = _facing
+		proc.move_speed = absf(velocity.x)
+		if not is_on_floor():
+			_proc_was_air = true
+		elif _proc_was_air:
+			_proc_was_air = false
+			proc.trigger("land")
 	match _state:
 		State.IDLE:
 			_visual.play_animation("idle")
+			if proc != null:
+				proc.action = "idle"
 		State.PATROL:
-			_visual.play_animation("move")
+			_visual.play_animation("move" if moving else "idle")
+			if proc != null:
+				proc.action = "move" if moving else "idle"
 		State.ALERT:
 			_visual.play_animation("alert")
+			if proc != null:
+				proc.action = "move" if moving else "idle"
 		State.STAGGER:
 			_visual.play_animation("hurt")
+			if proc != null:
+				proc.action = "stagger"
 		State.DEAD:
 			_visual.play_animation("death")
+			if proc != null:
+				proc.action = "death"
+	if _state == State.ATTACK and proc != null:
+		_feed_proc_attack(proc)
 
 
 func _draw() -> void:
