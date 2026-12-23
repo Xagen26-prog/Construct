@@ -27,7 +27,16 @@ signal inventory_changed
 signal active_slot_changed(slot: String)
 
 const ATTACK_BUFFER_TIME: float = 0.10
+## Предел скорости падения при скольжении по стене.
+const WALL_SLIDE_MAX_FALL: float = 90.0
 enum AttackPhase { IDLE = 0, WINDUP = 1, ACTIVE = 2, RECOVERY = 3 }
+
+## Узел векторной заглушки героя: лежит под ProcAnim и анимируется вместе с ним.
+class HeroFallbackDraw extends Node2D:
+	var player: Player = null
+	func _draw() -> void:
+		if player != null:
+			player._draw_fallback(self)
 
 var ctx: Object = null
 var max_hp: int = GameConfig.PLAYER_MAX_HP
@@ -48,6 +57,8 @@ var is_dead: bool = false
 ## Внешность героя: узлы создаются в _ready, если их нет в сцене.
 var visual: Node2D = null
 var _proc_anim: ProcAnim = null
+var _fallback_draw: HeroFallbackDraw = null
+var _wall_sliding: bool = false
 var body_sprite: AnimatedSprite2D = null
 var weapon_pivot: Node2D = null
 var weapon_sprite: Sprite2D = null
@@ -499,6 +510,7 @@ func reset_for_room(spawn_position: Vector2, grant_iframes: float = 0.35) -> voi
 	_was_on_floor = false
 	_step_timer = 0.0
 	_was_in_water = false
+	_wall_sliding = false
 	_cancel_attack()
 	_attack_buffer_left = 0.0
 	_attack_cooldown_left = 0.0
@@ -546,6 +558,7 @@ func grant_iframes(duration: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		_wall_sliding = false
 		velocity.x = move_toward(velocity.x, 0.0, GameConfig.FRICTION * delta)
 		velocity.y = minf(velocity.y + GameConfig.GRAVITY * delta, GameConfig.MAX_FALL_SPEED)
 		move_and_slide()
@@ -606,6 +619,7 @@ func _physics_process(delta: float) -> void:
 	if want_dash and can_dash():
 		_start_dash(move_dir)
 
+	_wall_sliding = false
 	if _dash_left > 0.0:
 		_dash_left -= delta
 		velocity.x = float(_dash_direction) * GameConfig.DASH_SPEED
@@ -645,6 +659,12 @@ func _physics_process(delta: float) -> void:
 			_jump_cut_done = true
 
 		velocity.y = minf(velocity.y + gravity * delta, max_fall)
+		# Скольжение по стене: в воздухе у стены с зажимом к ней падаем медленнее.
+		if not in_liquid and not is_on_floor() and is_on_wall() and velocity.y > 0.0:
+			var wall_nx: float = get_wall_normal().x
+			if absf(wall_nx) > 0.5 and move_dir * wall_nx <= 0.01:
+				_wall_sliding = true
+				velocity.y = minf(velocity.y, WALL_SLIDE_MAX_FALL)
 
 	var fall_speed_before: float = maxf(velocity.y, 0.0)
 	move_and_slide()
@@ -1047,6 +1067,33 @@ func is_dashing() -> bool:
 	return _dash_left > 0.0
 
 
+func is_wall_sliding() -> bool:
+	return _wall_sliding and not is_on_floor()
+
+
+func collect_pickup(pickup: Node) -> bool:
+	## Подбор предмета героем: передаёт предмет в контекст и включает анимацию подбора.
+	if is_dead or pickup == null or not is_instance_valid(pickup) or ctx == null:
+		return false
+	if not ctx.has_method("on_pickup") and not ctx.has_method("try_pickup_gear"):
+		return false
+	var local_pos: Vector2 = pickup.position
+	var ok: bool = false
+	if ctx.has_method("try_pickup_gear") and pickup.has_method("get_gear"):
+		ok = bool(ctx.try_pickup_gear(pickup, local_pos))
+	elif ctx.has_method("on_pickup"):
+		ctx.on_pickup(pickup, local_pos)
+		ok = true
+	if ok:
+		play_pickup()
+	return ok
+
+
+func play_pickup() -> void:
+	if _proc_anim != null:
+		_proc_anim.trigger("pickup")
+
+
 func can_dash() -> bool:
 	return dash_enabled and _dash_left <= 0.0 and _dash_cooldown_left <= 0.0
 
@@ -1080,6 +1127,17 @@ func _ensure_visual_nodes() -> void:
 		visual = existing_visual as Node2D
 		if visual.get_parent() != _proc_anim:
 			visual.reparent(_proc_anim)
+	if _fallback_draw == null:
+		var fd: Node = _proc_anim.get_node_or_null("FallbackDraw")
+		if fd == null:
+			_fallback_draw = HeroFallbackDraw.new()
+			_fallback_draw.name = "FallbackDraw"
+			_fallback_draw.player = self
+			_proc_anim.add_child(_fallback_draw)
+		else:
+			_fallback_draw = fd as HeroFallbackDraw
+			_fallback_draw.player = self
+	_proc_anim.move_child(_fallback_draw, 0)
 	if visual.get_node_or_null("Body") == null:
 		body_sprite = AnimatedSprite2D.new()
 		body_sprite.name = "Body"
@@ -1266,6 +1324,11 @@ func _sync_visuals() -> void:
 
 func _process(_delta: float) -> void:
 	_sync_visuals()
+	if _fallback_draw != null:
+		var sprite_on: bool = body_sprite != null and body_sprite.visible and body_sprite.sprite_frames != null
+		var weapon_tex: bool = weapon_sprite != null and weapon_sprite.visible and weapon_sprite.texture != null
+		if not sprite_on or (has_weapon() and not weapon_tex):
+			_fallback_draw.queue_redraw()
 
 
 func _update_weapon_sprite_texture() -> void:
@@ -1573,7 +1636,10 @@ func _update_proc_anim() -> void:
 			_proc_anim.attack_duration = recovery
 		return
 	if not is_on_floor():
-		_proc_anim.action = "jump" if velocity.y < 0.0 else "fall"
+		if is_wall_sliding():
+			_proc_anim.action = "wall_slide"
+		else:
+			_proc_anim.action = "jump" if velocity.y < 0.0 else "fall"
 	elif absf(velocity.x) > 10.0:
 		_proc_anim.action = "move"
 	else:
@@ -1591,6 +1657,8 @@ func _update_body_animation() -> void:
 		desired = _attack_body_animation_name(_attack_in_air)
 	elif is_dashing():
 		desired = "dash" if frames.has_animation("dash") else "run"
+	elif is_wall_sliding() and frames.has_animation("wall_slide"):
+		desired = "wall_slide"
 	elif not is_on_floor():
 		desired = "jump" if velocity.y < 0.0 else "fall"
 	elif absf(velocity.x) > 10.0:
@@ -1614,13 +1682,14 @@ func _update_body_animation() -> void:
 
 
 func _draw() -> void:
-	var sprite_active: bool = body_sprite != null and body_sprite.visible and body_sprite.sprite_frames != null
-	# тень под ногами
+	# тень под ногами (остаётся на корне, не анимируется ProcAnim)
 	draw_circle(Vector2(0.0, GameConfig.PLAYER_SIZE.y * 0.5), 12.0, Color(0.0, 0.0, 0.0, 0.22))
-	if sprite_active:
-		# Векторное тело не рисуется поверх спрайта.
-		pass
-	else:
+
+
+func _draw_fallback(canvas: CanvasItem) -> void:
+	## Векторное тело и оружие-заглушка рисуются на узле под ProcAnim.
+	var sprite_active: bool = body_sprite != null and body_sprite.visible and body_sprite.sprite_frames != null
+	if not sprite_active:
 		var colors: Dictionary = hero_config.get("fallback_colors", {})
 		var body_color: Color = Color(str(colors.get("body", "#2dd4bf")))
 		var body_dark: Color = Color(str(colors.get("body_dark", "#0f766e")))
@@ -1628,29 +1697,32 @@ func _draw() -> void:
 		var accent: Color = Color(str(colors.get("accent", "#f59e0b")))
 		var dark: Color = Color("#0f172a")
 		# ноги
-		draw_rect(Rect2(-9, 8, 7, 13), dark)
-		draw_rect(Rect2(2, 8, 7, 13), dark)
+		canvas.draw_rect(Rect2(-9, 8, 7, 13), dark)
+		canvas.draw_rect(Rect2(2, 8, 7, 13), dark)
 		# туловище
-		draw_rect(Rect2(-12, -9, 24, 21), body_color)
-		draw_rect(Rect2(-12, 6, 24, 6), body_dark)
+		canvas.draw_rect(Rect2(-12, -9, 24, 21), body_color)
+		canvas.draw_rect(Rect2(-12, 6, 24, 6), body_dark)
 		# шарф
-		draw_rect(Rect2(-9, -9, 18, 4), accent)
+		canvas.draw_rect(Rect2(-9, -9, 18, 4), accent)
 		# голова, капюшон, глаз
-		draw_circle(Vector2(0, -16), 10.0, skin)
-		draw_arc(Vector2(0, -16), 9.0, PI, TAU, 16, accent, 5.0)
-		draw_circle(Vector2(4.0 * float(facing), -16), 1.8, dark)
+		canvas.draw_circle(Vector2(0, -16), 10.0, skin)
+		canvas.draw_arc(Vector2(0, -16), 9.0, PI, TAU, 16, accent, 5.0)
+		canvas.draw_circle(Vector2(4.0 * float(facing), -16), 1.8, dark)
 		# рука со стороны взгляда
 		if facing >= 0:
-			draw_rect(Rect2(11, -4, 5, 9), skin)
+			canvas.draw_rect(Rect2(11, -4, 5, 9), skin)
 		else:
-			draw_rect(Rect2(-16, -4, 5, 9), skin)
+			canvas.draw_rect(Rect2(-16, -4, 5, 9), skin)
 	# Векторное оружие рисуется только если нет текстуры оружия.
 	var weapon_texture_active: bool = weapon_sprite != null and weapon_sprite.visible and weapon_sprite.texture != null
 	if not weapon_texture_active:
-		_draw_weapon(get_attack_progress(), _attack_phase)
+		_draw_weapon(get_attack_progress(), _attack_phase, canvas)
 
 
-func _draw_weapon(progress: float, phase: int) -> void:
+func _draw_weapon(progress: float, phase: int, canvas: CanvasItem = null) -> void:
+	if canvas == null:
+		canvas = self
+
 	## Векторная отрисовка оружия и анимации удара. Не влияет на урон.
 	if _weapon_data.is_empty():
 		return
@@ -1685,13 +1757,13 @@ func _draw_weapon(progress: float, phase: int) -> void:
 			var dir: Vector2 = Vector2(facing_f, 0.0)
 			var tip: Vector2 = hand + dir * (reach * 0.55 + thrust)
 			var butt: Vector2 = hand - dir * (14.0 - thrust * 0.2)
-			draw_line(butt, tip, Color(glow.r, glow.g, glow.b, 0.35), 8.0)
-			draw_line(butt, tip, wood, 3.0)
+			canvas.draw_line(butt, tip, Color(glow.r, glow.g, glow.b, 0.35), 8.0)
+			canvas.draw_line(butt, tip, wood, 3.0)
 			var perp: Vector2 = Vector2(0.0, 1.0)
-			draw_colored_polygon(PackedVector2Array([tip + dir * 14.0, tip + perp * 5.0, tip - perp * 5.0]), ink)
-			draw_line(tip + dir * 14.0, tip, glow, 1.5)
+			canvas.draw_colored_polygon(PackedVector2Array([tip + dir * 14.0, tip + perp * 5.0, tip - perp * 5.0]), ink)
+			canvas.draw_line(tip + dir * 14.0, tip, glow, 1.5)
 			if phase == AttackPhase.ACTIVE:
-				draw_line(tip, tip + dir * 20.0, Color(glow.r, glow.g, glow.b, 0.55), 4.0)
+				canvas.draw_line(tip, tip + dir * 20.0, Color(glow.r, glow.g, glow.b, 0.55), 4.0)
 		"bow":
 			var pull: float = 0.0
 			if phase == AttackPhase.WINDUP:
@@ -1703,14 +1775,14 @@ func _draw_weapon(progress: float, phase: int) -> void:
 			var bottom: Vector2 = center + Vector2(0.0, 20.0)
 			var start_angle: float = -1.35 if facing >= 0 else PI - 1.35
 			var end_angle: float = 1.35 if facing >= 0 else PI + 1.35
-			draw_arc(center, 20.0, start_angle, end_angle, 18, Color(glow.r, glow.g, glow.b, 0.35), 7.0)
-			draw_arc(center, 20.0, start_angle, end_angle, 18, wood, 3.5)
+			canvas.draw_arc(center, 20.0, start_angle, end_angle, 18, Color(glow.r, glow.g, glow.b, 0.35), 7.0)
+			canvas.draw_arc(center, 20.0, start_angle, end_angle, 18, wood, 3.5)
 			var pull_point: Vector2 = hand - Vector2(facing_f * (4.0 + pull), 0.0)
-			draw_line(top, pull_point, ink, 1.5)
-			draw_line(bottom, pull_point, ink, 1.5)
+			canvas.draw_line(top, pull_point, ink, 1.5)
+			canvas.draw_line(bottom, pull_point, ink, 1.5)
 			if phase == AttackPhase.WINDUP:
-				draw_line(pull_point, hand + Vector2(facing_f * (22.0 + pull), 0.0), ink, 2.0)
-				draw_colored_polygon(PackedVector2Array([hand + Vector2(facing_f * (26.0 + pull), 0.0), hand + Vector2(facing_f * (20.0 + pull), -3.0), hand + Vector2(facing_f * (20.0 + pull), 3.0)]), ink)
+				canvas.draw_line(pull_point, hand + Vector2(facing_f * (22.0 + pull), 0.0), ink, 2.0)
+				canvas.draw_colored_polygon(PackedVector2Array([hand + Vector2(facing_f * (26.0 + pull), 0.0), hand + Vector2(facing_f * (20.0 + pull), -3.0), hand + Vector2(facing_f * (20.0 + pull), 3.0)]), ink)
 		_:
 			var angle: float = deg_to_rad(-38.0)
 			if phase == AttackPhase.WINDUP:
@@ -1724,11 +1796,11 @@ func _draw_weapon(progress: float, phase: int) -> void:
 			var base: Vector2 = hand + dir * 7.0
 			var tip: Vector2 = hand + dir * blade_len
 			var perp: Vector2 = dir.rotated(PI * 0.5)
-			draw_line(base, tip, Color(glow.r, glow.g, glow.b, 0.35), 9.0)
-			draw_line(base, tip, ink, 4.0)
-			draw_line(base, tip, glow, 1.6)
-			draw_line(hand - dir * 9.0, hand + dir * 2.0, wood, 4.5)
-			draw_line(base - perp * 6.0, base + perp * 6.0, Color("#f59e0b"), 3.0)
+			canvas.draw_line(base, tip, Color(glow.r, glow.g, glow.b, 0.35), 9.0)
+			canvas.draw_line(base, tip, ink, 4.0)
+			canvas.draw_line(base, tip, glow, 1.6)
+			canvas.draw_line(hand - dir * 9.0, hand + dir * 2.0, wood, 4.5)
+			canvas.draw_line(base - perp * 6.0, base + perp * 6.0, Color("#f59e0b"), 3.0)
 			if phase == AttackPhase.ACTIVE:
 				var swing_start: float = -118.0
 				var swing_now: float = lerpf(-118.0, 62.0, phase_local)
@@ -1739,4 +1811,4 @@ func _draw_weapon(progress: float, phase: int) -> void:
 				if facing < 0:
 					arc_a = end_vec.angle()
 					arc_b = start_vec.angle()
-				draw_arc(hand, blade_len * 0.86, arc_a, arc_b, 14, Color(glow.r, glow.g, glow.b, 0.55), 5.0)
+				canvas.draw_arc(hand, blade_len * 0.86, arc_a, arc_b, 14, Color(glow.r, glow.g, glow.b, 0.55), 5.0)

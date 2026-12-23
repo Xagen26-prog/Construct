@@ -14,6 +14,14 @@ func _check(condition: bool, message: String) -> void:
 func _initialize() -> void:
 	call_deferred("_run_all")
 
+class PickCtx extends Node:
+	var picked: int = 0
+	func on_pickup(_pickup: Node, _pos: Vector2) -> void:
+		picked += 1
+
+class FakePickup extends Area2D:
+	pass
+
 func _make_frames(names: Array, count: int = 2) -> SpriteFrames:
 	var frames: SpriteFrames = SpriteFrames.new()
 	if frames.has_animation("default"):
@@ -196,6 +204,7 @@ func _test_hero() -> void:
 	_check(p._proc_anim != null, "player has ProcAnim")
 	_check(p._proc_anim.active, "player ProcAnim active")
 	_check(p.visual.get_parent() == p._proc_anim, "player Visual wrapped by ProcAnim")
+	_check(p._fallback_draw != null and p._fallback_draw.get_parent() == p._proc_anim, "hero fallback draw under ProcAnim")
 	_check(p.visual.position.is_equal_approx(p.hero_sprite_offset), "player visual offset preserved")
 	var proc: ProcAnim = p._proc_anim
 	var p0: Vector2 = proc.position
@@ -212,5 +221,37 @@ func _test_hero() -> void:
 	_check(not proc.modulate.is_equal_approx(Color.WHITE), "heal highlights hero")
 	await _wait_physics(30)
 	_check(p.visual.position.is_equal_approx(p.hero_sprite_offset), "player visual offset intact after animations")
+	# Скольжение по стене: стена справа, герой падает вдоль неё.
+	var wall: StaticBody2D = StaticBody2D.new()
+	wall.collision_layer = GameConfig.PhysicsLayer.WORLD
+	wall.collision_mask = 0
+	wall.position = Vector2(250.0, 150.0)
+	var wshape: RectangleShape2D = RectangleShape2D.new()
+	wshape.size = Vector2(20.0, 300.0)
+	var wcs: CollisionShape2D = CollisionShape2D.new()
+	wcs.shape = wshape
+	wall.add_child(wcs)
+	get_root().add_child(wall)
+	p.global_position = Vector2(226.0, 100.0)
+	p.velocity = Vector2.ZERO
+	await _wait_physics(12)
+	_check(p.is_wall_sliding(), "hero wall slides near wall")
+	_check(p.velocity.y <= Player.WALL_SLIDE_MAX_FALL + 1.0, "wall slide caps fall speed")
+	_check(proc.action == "wall_slide", "wall slide action fed to ProcAnim")
+	wall.queue_free()
+	p.global_position = Vector2(160.0, 270.0)
+	p.velocity = Vector2.ZERO
+	await _wait_physics(3)
+	# Подбор предмета: анимация и передача в контекст.
+	var pctx: PickCtx = PickCtx.new()
+	get_root().add_child(pctx)
+	p.bind_context(pctx)
+	var pk: FakePickup = FakePickup.new()
+	p.add_child(pk)
+	var ok: bool = p.collect_pickup(pk)
+	_check(ok and pctx.picked == 1, "collect_pickup forwards to ctx")
+	await _wait_physics(2)
+	_check(not proc.modulate.is_equal_approx(Color.WHITE), "pickup highlights hero")
 	p.queue_free()
+	pctx.queue_free()
 	await process_frame

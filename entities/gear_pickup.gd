@@ -98,6 +98,7 @@ func _try_take(player: Player) -> bool:
 		var accepted: bool = bool(run_ctx.try_pickup_gear(self, position))
 		if accepted:
 			_taken = true
+			player.play_pickup()
 			queue_free()
 			return true
 		_highlight_left = minf(_highlight_left, 0.2)
@@ -105,6 +106,7 @@ func _try_take(player: Player) -> bool:
 	if run_ctx.has_method("on_pickup"):
 		_taken = true
 		run_ctx.on_pickup(self, position)
+		player.play_pickup()
 		queue_free()
 		return true
 	return false

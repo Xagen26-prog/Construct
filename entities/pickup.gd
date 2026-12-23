@@ -37,7 +37,11 @@ func _on_body_entered(body: Node) -> void:
 	if run_ctx == null or not run_ctx.has_method("on_pickup"):
 		return
 	_taken = true
-	run_ctx.on_pickup(self, position)
+	if player.ctx != null and player.has_method("collect_pickup"):
+		player.collect_pickup(self)
+	else:
+		run_ctx.on_pickup(self, position)
+		player.play_pickup()
 	queue_free()
 
 

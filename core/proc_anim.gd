@@ -13,6 +13,7 @@ const HEAL_TIME: float = 0.4
 const SPAWN_TIME: float = 0.35
 const RECOIL_TIME: float = 0.18
 const STAGGER_TIME: float = 0.4
+const PICKUP_TIME: float = 0.3
 const DEATH_TIME: float = 0.5
 const MAX_PARTICLES: int = 72
 
@@ -45,6 +46,7 @@ var _heal_t: float = 0.0
 var _spawn_t: float = 0.0
 var _recoil_t: float = 0.0
 var _stagger_t: float = 0.0
+var _pickup_t: float = 0.0
 var _emit: Dictionary = {}
 var _particles: Array = []
 var _had_particles: bool = false
@@ -78,6 +80,9 @@ func trigger(effect: String) -> void:
 		"stagger_start":
 			_stagger_t = STAGGER_TIME
 			_spawn_stars(4)
+		"pickup":
+			_pickup_t = PICKUP_TIME
+			_burst(Color(1.0, 0.92, 0.55, 0.9), 6, -1.5, 20.0)
 		_:
 			pass
 
@@ -175,6 +180,7 @@ func _process(delta: float) -> void:
 	_spawn_t = maxf(0.0, _spawn_t - delta)
 	_recoil_t = maxf(0.0, _recoil_t - delta)
 	_stagger_t = maxf(0.0, _stagger_t - delta)
+	_pickup_t = maxf(0.0, _pickup_t - delta)
 	var f: float = float(facing if facing != 0 else 1)
 	# Разворот: короткое сплющивание при смене направления.
 	if _last_facing == 0:
@@ -235,6 +241,10 @@ func _process(delta: float) -> void:
 			"stagger":
 				pos.x = sin(_t * 46.0) * 2.0
 				rot = sin(_t * 38.0) * 0.06
+			"wall_slide":
+				scl = Vector2(0.94, 1.04)
+				pos = Vector2(-f * 2.0, 1.0 + 0.6 * sin(_t * 18.0))
+				rot = f * 0.06
 			"attack":
 				var ap: float = clampf(attack_progress, 0.0, 1.0)
 				match attack_type:
@@ -314,6 +324,11 @@ func _process(delta: float) -> void:
 			var sk: float = lerpf(0.35, 1.0, clampf(sp * 1.15, 0.0, 1.0))
 			scl *= Vector2(sk, sk)
 			mod.a = minf(mod.a, lerpf(0.25, 1.0, sp))
+		if _pickup_t > 0.0:
+			var pk: float = sin((1.0 - _pickup_t / PICKUP_TIME) * PI)
+			scl.x *= 1.0 + 0.08 * pk
+			scl.y *= 1.0 - 0.10 * pk
+			pos.y += 3.0 * pk
 
 	# Вспышка урона, рёв и подсветка остаются даже при своей анимации спрайта.
 	if _hurt_t > 0.0:
@@ -324,6 +339,8 @@ func _process(delta: float) -> void:
 		mod = mod.lerp(Color(1.7, 1.55, 1.4, 1.0), rk)
 	if _heal_t > 0.0:
 		mod = mod.lerp(Color(0.7, 1.0, 0.75, 1.0), _heal_t / HEAL_TIME)
+	if _pickup_t > 0.0:
+		mod = mod.lerp(Color(1.0, 0.95, 0.75, 1.0), _pickup_t / PICKUP_TIME)
 	if act == "attack":
 		if attack_type == "summon":
 			var glow: float = 0.55 + 0.25 * sin(_t * 20.0)
@@ -340,6 +357,18 @@ func _process(delta: float) -> void:
 	_update_particles(delta)
 
 func _emit_effects(act: String, delta: float) -> void:
+	if act == "wall_slide" and _due("wall", 0.09, delta):
+		_add_particle({
+			"pos": Vector2(-float(facing) * 10.0, _rng.randf_range(-4.0, 12.0)),
+			"vel": Vector2(-float(facing) * 12.0, -22.0),
+			"life": 0.3, "max_life": 0.3, "color": Color(0.78, 0.78, 0.82, 0.8),
+			"size": 3.0, "grav": 30.0, "kind": "smoke"})
+	if _pickup_t > 0.0 and _due("pickup", 0.05, delta):
+		_add_particle({
+			"pos": Vector2(_rng.randf_range(-10.0, 10.0), _rng.randf_range(-8.0, 10.0)),
+			"vel": Vector2(0.0, -28.0),
+			"life": 0.35, "max_life": 0.35, "color": Color(1.0, 0.92, 0.55, 0.9),
+			"size": 3.0, "grav": 0.0, "kind": "glow"})
 	if _spawn_t > 0.0 and _due("spawn", 0.06, delta):
 		_add_particle({
 			"pos": Vector2(_rng.randf_range(-14.0, 14.0), _rng.randf_range(-14.0, 10.0)),
