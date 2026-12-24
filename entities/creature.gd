@@ -1246,14 +1246,14 @@ func _spawn_summon(creature_id: String, x_offset: float) -> void:
 	if not point_hits.is_empty():
 		return
 	var new_creature = load("res://entities/creature.tscn").instantiate()
+	if get_parent() != null:
+		get_parent().add_child(new_creature)
 	new_creature.global_position = Vector2(x, spawn_y)
 	new_creature.apply_props({"creature_id": creature_id})
 	if summoned_no_loot_def:
 		if new_creature.def is Dictionary:
 			new_creature.def["loot"] = {"drops": [], "guaranteed": []}
 	new_creature.bind_context(ctx)
-	if get_parent() != null:
-		get_parent().add_child(new_creature)
 
 func _on_hitbox_body_entered(body: Node) -> void:
 	if _hp <= 0 or not (body is Player):
@@ -1345,15 +1345,15 @@ func _die() -> void:
 		_proc_anim.action = "death"
 	_hp = 0
 	if ctx != null and ctx.has_method("fx_play"):
-		ctx.fx_play("enemy_death", global_position)
+		ctx.fx_play("enemy_death", position)
 	elif ctx != null and ctx.has_method("fx_burst"):
-		ctx.fx_burst(global_position, Color("#fb7185"), 10)
+		ctx.fx_burst(position, Color("#fb7185"), 10)
 	if ctx != null and ctx.has_method("on_enemy_killed"):
-		ctx.on_enemy_killed(global_position)
-	var drop_pos: Vector2 = global_position
+		ctx.on_enemy_killed(position)
+	var drop_pos: Vector2 = position
 	if _is_boss:
 		var hb: Vector2 = _get_size()
-		drop_pos = Vector2(global_position.x, global_position.y + hb.y / 2.0 - 24.0)
+		drop_pos = Vector2(position.x, position.y + hb.y / 2.0 - 24.0)
 	_roll_loot(drop_pos)
 	if _is_boss:
 		var boss_data: Variant = def.get("boss", {})
@@ -1371,7 +1371,7 @@ func _die() -> void:
 			ctx.on_boss_killed(self)
 	queue_free()
 
-func _roll_loot(origin: Vector2 = global_position) -> void:
+func _roll_loot(origin: Vector2 = position) -> void:
 	var loot: Variant = def.get("loot", {})
 	if not (loot is Dictionary):
 		return

@@ -346,7 +346,7 @@ func _build_boss_bar() -> void:
 	_boss_bar.offset_left = 24.0
 	_boss_bar.offset_right = -24.0
 	_boss_bar.offset_top = HUD_HEIGHT + 8.0
-	_boss_bar.offset_bottom = HUD_HEIGHT + 8.0 + 74.0
+	_boss_bar.offset_bottom = HUD_HEIGHT + 8.0 + 100.0
 	add_child(_boss_bar)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
@@ -354,7 +354,10 @@ func _build_boss_bar() -> void:
 	_boss_name_label = UiKit.label("Босс", 22, GamePalette.TEXT, true)
 	_boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_boss_name_label)
-	# Tail (delayed damage).
+	# Tail (delayed damage) as underlay behind main bar: one bar, two layers.
+	var hp_stack: Control = Control.new()
+	hp_stack.custom_minimum_size = Vector2(0.0, 28.0)
+	box.add_child(hp_stack)
 	_boss_hp_tail = ProgressBar.new()
 	_boss_hp_tail.custom_minimum_size = Vector2(0.0, 28.0)
 	_boss_hp_tail.min_value = 0.0
@@ -362,14 +365,16 @@ func _build_boss_bar() -> void:
 	_boss_hp_tail.value = 1.0
 	_boss_hp_tail.show_percentage = false
 	_boss_hp_tail.modulate = Color(1.0, 0.9, 0.6, 0.7)
-	box.add_child(_boss_hp_tail)
+	_boss_hp_tail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hp_stack.add_child(_boss_hp_tail)
 	_boss_hp_bar = ProgressBar.new()
 	_boss_hp_bar.custom_minimum_size = Vector2(0.0, 28.0)
 	_boss_hp_bar.min_value = 0.0
 	_boss_hp_bar.max_value = 1.0
 	_boss_hp_bar.value = 1.0
 	_boss_hp_bar.show_percentage = false
-	box.add_child(_boss_hp_bar)
+	_boss_hp_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hp_stack.add_child(_boss_hp_bar)
 	_boss_phase_label = UiKit.label("", 13, GamePalette.TEXT_MUTED, true)
 	_boss_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_boss_phase_label)
@@ -1411,9 +1416,9 @@ func start_boss_intro(boss: Node, duration: float, display_name: String) -> void
 		_player.set_input_enabled(false)
 	if _touch_controls != null:
 		_touch_controls.set_active(false)
-	if _boss_show_bar:
-		if _boss_bar != null:
-			_boss_bar.visible = true
+	# Bar is shown only after intro ends; keep hidden during intro.
+	if _boss_bar != null:
+		_boss_bar.visible = false
 	if _boss_name_label != null:
 		_boss_name_label.text = display_name
 	notify("%s появляется!" % display_name)
@@ -1586,13 +1591,10 @@ func _layout_room() -> void:
 func _update_view(snap: bool, delta: float = 0.0) -> void:
 	if _room == null:
 		return
-	var zoom: float = _zoom_current
-	if zoom <= 0.0:
-		zoom = 1.0
-	var world: Vector2 = RoomRenderer.world_size(_room) * zoom
+	var world: Vector2 = RoomRenderer.world_size(_room)
 	var target: Vector2 = world * 0.5
 	if _player != null and is_instance_valid(_player):
-		target = _player.position * zoom
+		target = _player.position
 	var target_origin: Vector2 = Vector2.ZERO
 	if world.x <= _view_area.size.x:
 		target_origin.x = _view_area.position.x + (_view_area.size.x - world.x) * 0.5
@@ -1614,7 +1616,7 @@ func _update_view(snap: bool, delta: float = 0.0) -> void:
 		if layer_node != null:
 			var node_2d: Node2D = layer_node
 			node_2d.position = render_origin
-			node_2d.scale = Vector2(zoom, zoom)
+			node_2d.scale = Vector2.ONE
 	if changed:
 		queue_redraw()
 
@@ -1666,7 +1668,8 @@ func _process(delta: float) -> void:
 					if arena is Dictionary:
 						_boss_camera_zoom = float((arena as Dictionary).get("camera_zoom", 1.0))
 		_zoom_target = _boss_camera_zoom
-	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0 and _boss_show_bar:
+	var intro_done: bool = _boss_intro_remaining <= 0.0
+	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0 and _boss_show_bar and intro_done:
 		if _boss_bar != null:
 			_boss_bar.visible = true
 		if _boss_name_label != null:

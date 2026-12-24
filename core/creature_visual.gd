@@ -62,8 +62,6 @@ func _apply_from_def() -> void:
 		var sc: Variant = vd.get("scale", 1.0)
 		if sc is float or sc is int:
 			_scale = float(sc)
-	if owner_creature != null and owner_creature.has_method("get_size_mult"):
-		_size_mult = float(owner_creature.get_size_mult())
 		var anims: Variant = vd.get("animations", {})
 		if anims is Dictionary:
 			# Convert dict of name -> {first,count,fps,loop} to array.
@@ -76,6 +74,8 @@ func _apply_from_def() -> void:
 		elif anims is Array:
 			animations = anims
 		smoothing = str(vd.get("smoothing", "nearest"))
+	if owner_creature != null and owner_creature.has_method("get_size_mult"):
+		_size_mult = float(owner_creature.get_size_mult())
 	var frames: SpriteFrames = SpriteSheetAnim.build_frames(sheet, frame_size, animations, "")
 	# SpriteFrames always contains an empty "default" animation, so check frame counts.
 	var has_sprite: bool = false
