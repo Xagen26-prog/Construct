@@ -10,6 +10,7 @@ var _ids: Array = []
 var _sprite_dialog: FileDialog = null
 var _import_dialog: FileDialog = null
 var _preview: TextureRect = null
+var _size_info: Label = null
 var _phase_box: VBoxContainer = null
 var _phase_list: OptionButton = null
 var _selected_phase_id: String = ""
@@ -113,6 +114,9 @@ func _build() -> void:
 	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	preview_row.add_child(_preview)
+	_size_info = UiKit.label("", 12, GamePalette.TEXT_MUTED, true)
+	_size_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preview_row.add_child(_size_info)
 
 	_phase_box = VBoxContainer.new()
 	_phase_box.add_theme_constant_override("separation", 6)
@@ -328,6 +332,11 @@ func _on_import_files_selected(paths: PackedStringArray) -> void:
 func _update_preview() -> void:
 	if _preview == null:
 		return
+	var _pi_parser: JSON = JSON.new()
+	var _pi_data: Dictionary = {}
+	if _pi_parser.parse(_text.text) == OK and _pi_parser.data is Dictionary:
+		_pi_data = _pi_parser.data
+	_refresh_size_info(_pi_data)
 	var data: Dictionary = {}
 	var parser: JSON = JSON.new()
 	if parser.parse(_text.text) == OK and parser.data is Dictionary:
@@ -374,6 +383,28 @@ func _update_preview() -> void:
 	else:
 		_preview.texture = texture
 
+
+func _refresh_size_info(data: Dictionary) -> void:
+	if _size_info == null:
+		return
+	var stats: Dictionary = data.get("stats", {}) if data.get("stats", {}) is Dictionary else {}
+	var size_arr: Variant = stats.get("size", [30, 44])
+	var base_w: float = 30.0
+	var base_h: float = 44.0
+	if size_arr is Array and size_arr.size() >= 2:
+		base_w = float(size_arr[0])
+		base_h = float(size_arr[1])
+	var sm: float = float(stats.get("size_mult", 1.0))
+	var hb_w: float = base_w * sm
+	var hb_h: float = base_h * sm
+	var visual: Dictionary = data.get("visual", {}) if data.get("visual", {}) is Dictionary else {}
+	var frame: Vector2i = Vector2i(96, 96)
+	var fs: Variant = visual.get("frame", [96, 96])
+	if fs is Array and fs.size() >= 2:
+		frame = Vector2i(int(fs[0]), int(fs[1]))
+	var sc: float = float(visual.get("scale", 1.0))
+	var visible_h: float = float(frame.y) * sc * sm
+	_size_info.text = "Множитель размера: слайдер 0.5..6. Итог: хитбокс %dx%d, видимая высота ~%d px" % [int(round(hb_w)), int(round(hb_h)), int(round(visible_h))]
 
 func _phase_field(label_text: String) -> LineEdit:
 	_phase_box.add_child(UiKit.label(label_text, 12, GamePalette.TEXT_MUTED, true))

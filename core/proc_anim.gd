@@ -29,6 +29,7 @@ var grounded: bool = true
 var facing: int = 1
 ## Особый тип: "", "flyer", "turret", "boss", "hero".
 var kind: String = ""
+var size_mult: float = 1.0
 ## Спрайт для проверки собственных анимаций с 2+ кадрами.
 var sprite: AnimatedSprite2D = null
 
@@ -348,7 +349,7 @@ func _process(delta: float) -> void:
 		elif attack_type == "projectile" and attack_phase == "telegraph":
 			mod = mod.lerp(Color(1.0, 0.95, 0.75, 1.0), 0.3 + 0.25 * attack_progress)
 
-	position = pos
+	position = pos * size_mult
 	rotation = rot
 	scale = scl
 	modulate = mod

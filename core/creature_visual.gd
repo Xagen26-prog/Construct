@@ -11,6 +11,9 @@ var _telegraph_time: float = 0.0
 var _flash: float = 0.0
 var _offset: Vector2 = Vector2.ZERO
 var _scale: float = 1.0
+var _size_mult: float = 1.0
+var _frame_size: Vector2i = Vector2i(96, 96)
+var _feet_row: int = 0
 ## Последняя запрошенная атака attack_<id> для отката charge_run, jump, land.
 var _attack_anim: String = ""
 var _tint_tween: Tween = null
@@ -49,12 +52,18 @@ func _apply_from_def() -> void:
 		var fs: Variant = vd.get("frame", [96, 96])
 		if fs is Array and fs.size() >= 2:
 			frame_size = Vector2i(int(fs[0]), int(fs[1]))
+		_frame_size = frame_size
+		var fr: Variant = vd.get("feet_row", 0)
+		if fr is int or fr is float:
+			_feet_row = int(fr)
 		var off: Variant = vd.get("offset", [0, 0])
 		if off is Array and off.size() >= 2:
 			_offset = Vector2(float(off[0]), float(off[1]))
 		var sc: Variant = vd.get("scale", 1.0)
 		if sc is float or sc is int:
 			_scale = float(sc)
+	if owner_creature != null and owner_creature.has_method("get_size_mult"):
+		_size_mult = float(owner_creature.get_size_mult())
 		var anims: Variant = vd.get("animations", {})
 		if anims is Dictionary:
 			# Convert dict of name -> {first,count,fps,loop} to array.
@@ -92,13 +101,22 @@ func _apply_from_def() -> void:
 func _sync_body_transform() -> void:
 	if body_sprite == null:
 		return
+	if owner_creature != null and owner_creature.has_method("get_size_mult"):
+		_size_mult = float(owner_creature.get_size_mult())
 	var facing: float = -1.0
 	if owner_creature != null and "_facing" in owner_creature:
 		facing = float(owner_creature._facing)
 	var facing_left: bool = facing < 0.0
 	body_sprite.flip_h = facing_left
-	body_sprite.position = Vector2(-_offset.x if facing_left else _offset.x, _offset.y)
-	body_sprite.scale = Vector2(_scale, _scale)
+	var effective_scale: float = _scale * _size_mult
+	var frame_h: float = float(_frame_size.y) if _frame_size.y > 0 else 96.0
+	var feet_row: float = float(_feet_row) if _feet_row > 0 else frame_h
+	var hitbox_h: float = 44.0
+	if owner_creature != null and owner_creature.has_method("_get_size"):
+		hitbox_h = float(owner_creature._get_size().y)
+	var y_pos: float = hitbox_h / 2.0 - (feet_row - frame_h / 2.0) * effective_scale + _offset.y
+	body_sprite.position = Vector2(-_offset.x if facing_left else _offset.x, y_pos)
+	body_sprite.scale = Vector2(effective_scale, effective_scale)
 
 func play_animation(name: String) -> void:
 	if body_sprite == null or body_sprite.sprite_frames == null:
@@ -175,14 +193,8 @@ func _draw() -> void:
 		if owner_creature != null and "_facing" in owner_creature:
 			facing = float(owner_creature._facing)
 		var dark: Color = color.darkened(0.45)
-		draw_circle(Vector2.ZERO, 18.0, color)
-		draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 32, dark, 2.0)
-		# Eyes.
-		var eye_shift: float = 3.0 * facing
-		draw_circle(Vector2(-5.0 + eye_shift, -2.0), 4.0, Color("#fff1f2"))
-		draw_circle(Vector2(6.0 + eye_shift, -2.0), 4.0, Color("#fff1f2"))
-		draw_circle(Vector2(-4.0 + eye_shift * 1.5, -2.0), 1.8, Color("#1f2937"))
-		draw_circle(Vector2(7.0 + eye_shift * 1.5, -2.0), 1.8, Color("#1f2937"))
-		# Legs.
-		draw_rect(Rect2(Vector2(-12.0, 13.0), Vector2(7.0, 6.0)), dark)
-		draw_rect(Rect2(Vector2(5.0, 13.0), Vector2(7.0, 6.0)), dark)
+		var hb: Vector2 = Vector2(30.0, 44.0)
+		if owner_creature != null and owner_creature.has_method("_get_size"):
+			hb = owner_creature._get_size()
+		draw_rect(Rect2(-hb * 0.5, hb), color)
+		draw_rect(Rect2(-hb * 0.5, hb), dark, false, 2.0)

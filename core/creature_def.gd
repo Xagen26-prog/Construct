@@ -24,7 +24,7 @@ static func default_data() -> Dictionary:
 		"phases": [],
 		"boss": null,
 		"loot": {"drops": [], "guaranteed": []},
-		"visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "smoothing": "nearest", "animations": {}, "fallback": {"shape": "knight", "color": "#fb7185"}},
+		"visual": {"sheet": "", "frame": [96, 96], "scale": 1.0, "offset": [0, 0], "feet_row": 0, "smoothing": "nearest", "animations": {}, "fallback": {"shape": "knight", "color": "#fb7185"}},
 		"balance": {"hp_mult": 1.0, "damage_mult": 1.0, "elite_allowed": true},
 	}
 
@@ -79,6 +79,17 @@ func validate() -> Dictionary:
 	var stats: Variant = data.get("stats", {})
 	if not (stats is Dictionary):
 		errors.append("stats должен быть объектом.")
+	else:
+		var sd: Dictionary = stats
+		var sm: float = float(sd.get("size_mult", 1.0))
+		if sm < 0.5 or sm > 6.0:
+			errors.append("size_mult вне диапазона 0.5..6.0.")
+		var size_arr: Variant = sd.get("size", [30, 44])
+		var hb_h: float = 44.0
+		if size_arr is Array and size_arr.size() >= 2:
+			hb_h = float(size_arr[1]) * sm
+		if hb_h > 4.0 * 48.0:
+			warnings.append("Итоговая высота хитбокса больше 4 клеток.")
 	var attacks: Variant = data.get("attacks", [])
 	if not (attacks is Array):
 		errors.append("attacks должен быть массивом.")

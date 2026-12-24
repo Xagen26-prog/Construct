@@ -70,11 +70,19 @@ var _quick_cells: Array = []
 var _boss_bar: PanelContainer = null
 var _boss_name_label: Label = null
 var _boss_hp_bar: ProgressBar = null
+var _boss_hp_tail: ProgressBar = null
 var _boss_phase_label: Label = null
 var _arena_locked: bool = false
 var _boss_intro_remaining: float = 0.0
 var _boss_intro_name: String = ""
 var _boss_phase_ticks: Array = []
+var _boss_tail_hp: float = 1.0
+var _boss_flash_timer: float = 0.0
+var _boss_last_phase: String = ""
+var _boss_show_bar: bool = true
+var _boss_camera_zoom: float = 1.0
+var _zoom_target: float = 1.0
+var _zoom_current: float = 1.0
 
 var _overlay: Control
 var _overlay_title: Label
@@ -335,25 +343,34 @@ func _build_boss_bar() -> void:
 	_boss_bar.visible = false
 	_boss_bar.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.06, 0.08, 0.14, 0.95), 10, GamePalette.STROKE, 1, 12, 6))
 	_boss_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_boss_bar.offset_left = 120.0
-	_boss_bar.offset_right = -120.0
+	_boss_bar.offset_left = 24.0
+	_boss_bar.offset_right = -24.0
 	_boss_bar.offset_top = HUD_HEIGHT + 8.0
-	_boss_bar.offset_bottom = HUD_HEIGHT + 58.0
+	_boss_bar.offset_bottom = HUD_HEIGHT + 8.0 + 74.0
 	add_child(_boss_bar)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
 	_boss_bar.add_child(box)
-	_boss_name_label = UiKit.label("Босс", 16, GamePalette.TEXT, true)
+	_boss_name_label = UiKit.label("Босс", 22, GamePalette.TEXT, true)
 	_boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_boss_name_label)
+	# Tail (delayed damage).
+	_boss_hp_tail = ProgressBar.new()
+	_boss_hp_tail.custom_minimum_size = Vector2(0.0, 28.0)
+	_boss_hp_tail.min_value = 0.0
+	_boss_hp_tail.max_value = 1.0
+	_boss_hp_tail.value = 1.0
+	_boss_hp_tail.show_percentage = false
+	_boss_hp_tail.modulate = Color(1.0, 0.9, 0.6, 0.7)
+	box.add_child(_boss_hp_tail)
 	_boss_hp_bar = ProgressBar.new()
-	_boss_hp_bar.custom_minimum_size = Vector2(0.0, 16.0)
+	_boss_hp_bar.custom_minimum_size = Vector2(0.0, 28.0)
 	_boss_hp_bar.min_value = 0.0
 	_boss_hp_bar.max_value = 1.0
 	_boss_hp_bar.value = 1.0
 	_boss_hp_bar.show_percentage = false
 	box.add_child(_boss_hp_bar)
-	_boss_phase_label = UiKit.label("", 12, GamePalette.TEXT_MUTED, true)
+	_boss_phase_label = UiKit.label("", 13, GamePalette.TEXT_MUTED, true)
 	_boss_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_boss_phase_label)
 
@@ -701,7 +718,7 @@ func get_chest_weapon_chance() -> float:
 	return get_chest_gear_chance()
 
 
-func roll_enemy_loot(drop_chance: float, drop_kind: String, gear_pool: Array, local_pos: Vector2) -> void:
+func roll_enemy_loot(drop_chance: float, drop_kind: String, gear_pool: Array, local_pos: Vector2, amount: int = 1, boss_drop: bool = false) -> void:
 	if _finished or _paused_game or _runtime == null:
 		return
 	var chance: float = clampf(drop_chance * _weapon_drop_chance, 0.0, 1.0)
@@ -709,13 +726,21 @@ func roll_enemy_loot(drop_chance: float, drop_kind: String, gear_pool: Array, lo
 		return
 	if not loot_chance_roll(chance):
 		return
+	var offset: Vector2 = Vector2(0.0, 18.0)
+	if boss_drop:
+		offset = Vector2.ZERO
 	match drop_kind:
 		"gear", "weapon":
-			_runtime.spawn_random_gear(local_pos + Vector2(0.0, 18.0), gear_pool, 0.0, true)
+			_runtime.spawn_random_gear(local_pos + offset, gear_pool, 0.0, true)
 		"heart":
-			_runtime.spawn_pickup_at("heart", local_pos + Vector2(0.0, 18.0), {"heal": 1})
+			_runtime.spawn_pickup_at("heart", local_pos + offset, {"heal": 1})
 		"coin":
-			_runtime.spawn_pickup_at("coin", local_pos + Vector2(0.0, 18.0), {"value": 1})
+			var count: int = maxi(1, amount)
+			for i in range(count):
+				var spread_x: float = 0.0
+				if count > 1:
+					spread_x = float(i - (count - 1) / 2.0) * 12.0
+				_runtime.spawn_pickup_at("coin", local_pos + offset + Vector2(spread_x, 0.0), {"value": 1})
 
 
 func on_weapon_hit(local_pos: Vector2) -> void:
@@ -1361,14 +1386,34 @@ func on_exit_reached(portal: Node = null) -> void:
 
 func start_boss_intro(boss: Node, duration: float, display_name: String) -> void:
 	_arena_locked = true
+	_boss_show_bar = true
+	# min_size check.
+	if boss != null and "def" in boss:
+		var d0: Variant = boss.get("def")
+		if d0 is Dictionary:
+			var bd0: Variant = (d0 as Dictionary).get("boss", {})
+			if bd0 is Dictionary:
+				var arena0: Variant = (bd0 as Dictionary).get("arena", {})
+				if arena0 is Dictionary:
+					var min_size: Variant = (arena0 as Dictionary).get("min_size", [0, 0])
+					if min_size is Array and min_size.size() >= 2 and _room != null:
+						if _room.width < int(min_size[0]) or _room.height < int(min_size[1]):
+							push_warning("Boss arena room smaller than min_size %s" % str(min_size))
+	if boss != null and "def" in boss:
+		var d: Variant = boss.get("def")
+		if d is Dictionary:
+			var bd: Variant = (d as Dictionary).get("boss", {})
+			if bd is Dictionary:
+				_boss_show_bar = bool((bd as Dictionary).get("show_bar", true))
 	_boss_intro_remaining = maxf(duration, 0.1)
 	_boss_intro_name = display_name
 	if _player != null:
 		_player.set_input_enabled(false)
 	if _touch_controls != null:
 		_touch_controls.set_active(false)
-	if _boss_bar != null:
-		_boss_bar.visible = true
+	if _boss_show_bar:
+		if _boss_bar != null:
+			_boss_bar.visible = true
 	if _boss_name_label != null:
 		_boss_name_label.text = display_name
 	notify("%s появляется!" % display_name)
@@ -1541,10 +1586,13 @@ func _layout_room() -> void:
 func _update_view(snap: bool, delta: float = 0.0) -> void:
 	if _room == null:
 		return
-	var world: Vector2 = RoomRenderer.world_size(_room)
+	var zoom: float = _zoom_current
+	if zoom <= 0.0:
+		zoom = 1.0
+	var world: Vector2 = RoomRenderer.world_size(_room) * zoom
 	var target: Vector2 = world * 0.5
 	if _player != null and is_instance_valid(_player):
-		target = _player.position
+		target = _player.position * zoom
 	var target_origin: Vector2 = Vector2.ZERO
 	if world.x <= _view_area.size.x:
 		target_origin.x = _view_area.position.x + (_view_area.size.x - world.x) * 0.5
@@ -1566,7 +1614,7 @@ func _update_view(snap: bool, delta: float = 0.0) -> void:
 		if layer_node != null:
 			var node_2d: Node2D = layer_node
 			node_2d.position = render_origin
-			node_2d.scale = Vector2.ONE
+			node_2d.scale = Vector2(zoom, zoom)
 	if changed:
 		queue_redraw()
 
@@ -1598,7 +1646,27 @@ func _process(delta: float) -> void:
 			_refresh_touch_visibility()
 	# Boss bar update.
 	var boss_node: Node = _find_boss()
+	# show_bar check.
+	_boss_show_bar = true
+	if boss_node != null and is_instance_valid(boss_node) and "def" in boss_node:
+		var d: Variant = boss_node.get("def")
+		if d is Dictionary:
+			var boss_data: Variant = (d as Dictionary).get("boss", {})
+			if boss_data is Dictionary:
+				_boss_show_bar = bool((boss_data as Dictionary).get("show_bar", true))
 	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0:
+		# camera zoom from arena.
+		_boss_camera_zoom = 1.0
+		if "def" in boss_node:
+			var dd: Variant = boss_node.get("def")
+			if dd is Dictionary:
+				var bd: Variant = (dd as Dictionary).get("boss", {})
+				if bd is Dictionary:
+					var arena: Variant = (bd as Dictionary).get("arena", {})
+					if arena is Dictionary:
+						_boss_camera_zoom = float((arena as Dictionary).get("camera_zoom", 1.0))
+		_zoom_target = _boss_camera_zoom
+	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0 and _boss_show_bar:
 		if _boss_bar != null:
 			_boss_bar.visible = true
 		if _boss_name_label != null:
@@ -1608,12 +1676,42 @@ func _process(delta: float) -> void:
 			var max_hp: int = maxi(int(boss_node.get("_max_hp")), 1)
 			_boss_hp_bar.max_value = float(max_hp)
 			_boss_hp_bar.value = float(hp)
+			if _boss_hp_tail != null:
+				_boss_hp_tail.max_value = float(max_hp)
+				# tail lags behind.
+				var target_tail: float = float(hp)
+				if _boss_tail_hp < target_tail:
+					_boss_tail_hp = target_tail
+				else:
+					_boss_tail_hp = lerpf(_boss_tail_hp, target_tail, clampf(delta * 2.0, 0.0, 1.0))
+				_boss_hp_tail.value = _boss_tail_hp
+		# Phase change flash.
+		var cur_phase: String = str(boss_node.get("_current_phase_id"))
+		if _boss_last_phase != "" and cur_phase != _boss_last_phase:
+			_boss_flash_timer = 0.4
+		_boss_last_phase = cur_phase
+		if _boss_flash_timer > 0.0:
+			_boss_flash_timer = maxf(0.0, _boss_flash_timer - delta)
+			var flash: float = _boss_flash_timer / 0.4
+			if _boss_hp_bar != null:
+				_boss_hp_bar.modulate = Color(1.0, 1.0 - 0.3 * flash, 1.0 - 0.3 * flash, 1.0)
+		else:
+			if _boss_hp_bar != null:
+				_boss_hp_bar.modulate = Color.WHITE
+		# Fill color from phase tint.
+		if _boss_hp_bar != null:
+			var tint: Color = Color.WHITE
+			if "_phase_tint" in boss_node:
+				tint = boss_node.get("_phase_tint")
+			_boss_hp_bar.modulate = _boss_hp_bar.modulate * Color(1,1,1,1)  # keep flash
+			# set bar fill color via theme? Use self_modulate? Instead set modulate tint base.
+			_boss_hp_bar.self_modulate = tint
 		if _boss_phase_ticks.is_empty() and _boss_hp_bar != null:
 			var phases: Variant = null
 			if "def" in boss_node:
-				var d: Variant = boss_node.get("def")
-				if d is Dictionary:
-					phases = (d as Dictionary).get("phases", [])
+				var d2: Variant = boss_node.get("def")
+				if d2 is Dictionary:
+					phases = (d2 as Dictionary).get("phases", [])
 			if phases is Array:
 				for p in (phases as Array):
 					if not (p is Dictionary):
@@ -1622,15 +1720,29 @@ func _process(delta: float) -> void:
 					if hb <= 0.0 or hb >= 0.999:
 						continue
 					var tick := ColorRect.new()
-					tick.color = Color(1.0, 1.0, 1.0, 0.6)
+					tick.color = Color(1.0, 1.0, 1.0, 0.8)
 					tick.anchor_left = hb
 					tick.anchor_right = hb
 					tick.anchor_top = 0.0
 					tick.anchor_bottom = 1.0
-					tick.offset_left = -1.0
-					tick.offset_right = 1.0
+					tick.offset_left = -1.5
+					tick.offset_right = 1.5
 					_boss_hp_bar.add_child(tick)
 					_boss_phase_ticks.append(tick)
+					# short phase name under tick.
+					var pname_tick: String = str((p as Dictionary).get("name", (p as Dictionary).get("id", "")))
+					var tlabel: Label = UiKit.label(pname_tick, 10, GamePalette.TEXT_MUTED, true)
+					tlabel.anchor_left = hb
+					tlabel.anchor_right = hb
+					tlabel.anchor_top = 1.0
+					tlabel.anchor_bottom = 1.0
+					tlabel.offset_left = -40.0
+					tlabel.offset_right = 40.0
+					tlabel.offset_top = 2.0
+					tlabel.offset_bottom = 16.0
+					tlabel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					_boss_hp_bar.add_child(tlabel)
+					_boss_phase_ticks.append(tlabel)
 		if _boss_phase_label != null:
 			var pname: String = str(boss_node.get("_current_phase_name"))
 			if pname == "":
@@ -1643,6 +1755,9 @@ func _process(delta: float) -> void:
 		_boss_phase_ticks.clear()
 		if _boss_bar != null:
 			_boss_bar.visible = false
+		_boss_tail_hp = 1.0
+		_boss_last_phase = ""
+		_zoom_target = 1.0
 		if _arena_locked and boss_node == null:
 			_arena_locked = false
 	if _shake_time > 0.0 and screen_shake_enabled:
@@ -1654,6 +1769,7 @@ func _process(delta: float) -> void:
 		_shake_strength = 0.0
 	if _room != null and _player != null and is_instance_valid(_player):
 		_bg_time += delta
+		_zoom_current = lerpf(_zoom_current, _zoom_target, clampf(delta * 3.0, 0.0, 1.0))
 		_update_view(false, delta)
 		_tick_fx(delta)
 		_refresh_weapon_hud()

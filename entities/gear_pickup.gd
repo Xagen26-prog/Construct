@@ -145,6 +145,15 @@ func _physics_process(delta: float) -> void:
 			_falling = false
 		else:
 			position.y += step
+		# Insurance: if dropped below room + 200, teleport to player.
+		var room_height_px: float = 900.0
+		if ctx != null and "_room" in ctx and ctx._room != null:
+			room_height_px = float(ctx._room.height * GameConfig.CELL_SIZE)
+		if position.y > room_height_px + 200.0:
+			if ctx != null and "_player" in ctx and ctx._player != null:
+				position = (ctx._player as Node2D).position + Vector2(0.0, -24.0)
+				_falling = false
+				_fall_velocity_y = 0.0
 		if position.y > 2400.0:
 			_falling = false
 

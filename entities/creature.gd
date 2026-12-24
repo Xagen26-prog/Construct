@@ -175,6 +175,7 @@ func apply_props(props: Dictionary) -> void:
 		_visual.bind_proc_anim(_proc_anim)
 	_setup_proc_kind()
 	if _proc_anim != null:
+		_proc_anim.size_mult = get_size_mult()
 		_proc_anim.trigger("spawn")
 	queue_redraw()
 
@@ -227,12 +228,13 @@ func _attack_shape(attack: Dictionary) -> Dictionary:
 		var size: Vector2 = Vector2(32.0, 32.0)
 		if shape is Dictionary:
 			var sd: Dictionary = shape
-			var off_arr: Variant = sd.get("offset", [0, 0])
+			var sm: float = get_size_mult()
+		var off_arr: Variant = sd.get("offset", [0, 0])
 			if off_arr is Array and off_arr.size() >= 2:
-				offset = Vector2(float(off_arr[0]), float(off_arr[1]))
+				offset = Vector2(float(off_arr[0]), float(off_arr[1])) * sm
 			var size_arr: Variant = sd.get("size", [32, 32])
 			if size_arr is Array and size_arr.size() >= 2:
-				size = Vector2(float(size_arr[0]), float(size_arr[1]))
+				size = Vector2(float(size_arr[0]), float(size_arr[1])) * sm
 			offset.x *= float(_facing)
 		result = {"type": "rect", "center": global_position + offset, "size": size}
 	elif atype == "area":
@@ -243,18 +245,19 @@ func _attack_shape(attack: Dictionary) -> Dictionary:
 		var size: Vector2 = Vector2(64.0, 64.0)
 		var offset: Vector2 = Vector2.ZERO
 		var stype: String = "circle"
+		var sm_area: float = get_size_mult()
 		if shape is Dictionary:
 			var sd: Dictionary = shape
 			stype = str(sd.get("type", "circle"))
 			if stype == "circle":
-				radius = float(sd.get("radius", 48.0))
+				radius = float(sd.get("radius", 48.0)) * sm_area
 			else:
 				var sarr: Variant = sd.get("size", [64, 64])
 				if sarr is Array and sarr.size() >= 2:
-					size = Vector2(float(sarr[0]), float(sarr[1]))
+					size = Vector2(float(sarr[0]), float(sarr[1])) * sm_area
 			var oarr: Variant = sd.get("offset", [0, 0])
 			if oarr is Array and oarr.size() >= 2:
-				offset = Vector2(float(oarr[0]), float(oarr[1]))
+				offset = Vector2(float(oarr[0]), float(oarr[1])) * sm_area
 			offset.x *= float(_facing)
 			center += offset
 		if stype == "circle":
@@ -263,13 +266,13 @@ func _attack_shape(attack: Dictionary) -> Dictionary:
 			result = {"type": "rect", "center": center, "size": size}
 	elif atype == "charge":
 		var cfg: Dictionary = attack.get("charge", {}) if attack.get("charge", {}) is Dictionary else {}
-		var max_dist: float = float(cfg.get("max_distance", attack.get("distance_max", 200.0)))
+		var max_dist: float = float(cfg.get("max_distance", attack.get("distance_max", 200.0))) * get_size_mult()
 		result = {"type": "line", "from": global_position, "to": global_position + Vector2(float(_facing) * max_dist, 0.0)}
 	elif atype == "jump_slam":
 		var shock: Variant = attack.get("shock", {})
 		var radius: float = 64.0
 		if shock is Dictionary:
-			radius = float((shock as Dictionary).get("radius", 64.0))
+			radius = float((shock as Dictionary).get("radius", 64.0)) * get_size_mult()
 		result = {"type": "circle", "center": Vector2(_jump_target_x, _jump_floor_y), "radius": radius}
 	elif atype == "projectile":
 		result = {"type": "line", "from": global_position, "to": global_position + Vector2(float(_facing) * 100.0, 0.0)}
@@ -378,16 +381,10 @@ func _summon_phase_minions(data: Dictionary) -> void:
 				alive += 1
 	var to_spawn: int = mini(count, maxi(0, max_alive - alive))
 	for i in range(to_spawn):
-		var off: Vector2 = Vector2(float(i * 24 - (to_spawn - 1) * 12), 0.0)
-		if offsets is Array and i < offsets.size() and offsets[i] is Array and (offsets[i] as Array).size() >= 2:
-			off = Vector2(float((offsets[i] as Array)[0]), float((offsets[i] as Array)[1]))
-		var spawn_pos: Vector2 = global_position + off
-		var new_creature = load("res://entities/creature.tscn").instantiate()
-		new_creature.global_position = spawn_pos
-		new_creature.apply_props({"creature_id": creature_id})
-		new_creature.bind_context(ctx)
-		if get_parent() != null:
-			get_parent().add_child(new_creature)
+		var x_offset: float = float(i * 24 - (to_spawn - 1) * 12)
+		if offsets is Array and i < offsets.size() and offsets[i] is Array and (offsets[i] as Array).size() >= 1:
+			x_offset = float((offsets[i] as Array)[0])
+		_spawn_summon(creature_id, x_offset)
 
 func _check_phase_transition() -> void:
 	if not _is_boss or _hp <= 0:
@@ -597,11 +594,12 @@ func _do_walker(delta: float, speed: float) -> void:
 		_facing = -1
 	# Ledge check: turn before walking off an edge.
 	if is_on_floor():
+		var sm: float = get_size_mult()
 		var size: Vector2 = _get_size()
-		var probe_x: float = global_position.x + float(_facing) * (size.x * 0.5 + 6.0)
-		var probe_y: float = global_position.y + size.y * 0.5 - 2.0
+		var probe_x: float = global_position.x + float(_facing) * (size.x * 0.5 + 6.0 * sm)
+		var probe_y: float = global_position.y + size.y * 0.5 - 2.0 * sm
 		var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
-		var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(Vector2(probe_x, probe_y), Vector2(probe_x, probe_y + 32.0))
+		var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(Vector2(probe_x, probe_y), Vector2(probe_x, probe_y + 32.0 * sm))
 		q.collision_mask = GameConfig.PhysicsLayer.WORLD
 		if space.intersect_ray(q).is_empty():
 			_facing = -_facing
@@ -626,9 +624,10 @@ func _boss_ledge_ahead(direction: int) -> bool:
 	## true, если впереди обрыв: босс не сходит с платформы.
 	if not is_on_floor():
 		return false
+	var sm: float = get_size_mult()
 	var half: Vector2 = _get_size() * 0.5
-	var probe: Vector2 = global_position + Vector2(float(direction) * (half.x + 8.0), half.y - 4.0)
-	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(probe, probe + Vector2(0.0, 40.0))
+	var probe: Vector2 = global_position + Vector2(float(direction) * (half.x + 8.0 * sm), half.y - 4.0 * sm)
+	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(probe, probe + Vector2(0.0, 40.0 * sm))
 	q.collision_mask = GameConfig.PhysicsLayer.WORLD
 	return get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
@@ -744,8 +743,9 @@ func _attack_available(ad: Dictionary) -> bool:
 	if player == null or not is_instance_valid(player):
 		return false
 	var dist: float = global_position.distance_to(player.global_position)
-	var min_r: float = float(ad.get("min_range", 0))
-	var max_r: float = float(ad.get("max_range", 9999))
+	var sm: float = get_size_mult()
+	var min_r: float = float(ad.get("min_range", 0)) * sm
+	var max_r: float = float(ad.get("max_range", 9999)) * sm
 	if dist < min_r or dist > max_r:
 		return false
 	var requires: Variant = ad.get("requires", {})
@@ -763,6 +763,14 @@ func _attack_available(ad: Dictionary) -> bool:
 	var atype: String = str(ad.get("type", "melee"))
 	if atype == "jump_slam" and not gravity_on:
 		return false
+	if atype == "jump_slam":
+		var need: float = _get_size().y + 2.0 * float(GameConfig.CELL_SIZE)
+		var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+		var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(global_position, global_position + Vector2(0.0, -need))
+		q.collision_mask = GameConfig.PhysicsLayer.WORLD
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			return false
 	return true
 
 func _start_attack(ad: Dictionary) -> void:
@@ -788,7 +796,7 @@ func _start_attack(ad: Dictionary) -> void:
 	# Fix jump landing at telegraph start.
 	if atype == "jump_slam":
 		var cfg: Dictionary = ad.get("jump", {}) if ad.get("jump", {}) is Dictionary else {}
-		var max_dx: float = float(cfg.get("max_air_dx", cfg.get("max_dx", 420.0)))
+		var max_dx: float = float(cfg.get("max_air_dx", cfg.get("max_dx", 420.0))) * get_size_mult()
 		var target_dx: float = 0.0
 		if _player_ref != null and is_instance_valid(_player_ref):
 			target_dx = _player_ref.global_position.x - global_position.x
@@ -799,7 +807,7 @@ func _start_attack(ad: Dictionary) -> void:
 		_facing = 1 if _player_ref.global_position.x > global_position.x else -1
 		_charge_dir = _facing
 		var cfg: Dictionary = ad.get("charge", {}) if ad.get("charge", {}) is Dictionary else {}
-		_charge_target = global_position + Vector2(float(_charge_dir) * float(cfg.get("distance_max", cfg.get("max_distance", 200.0))), 0.0)
+		_charge_target = global_position + Vector2(float(_charge_dir) * float(cfg.get("distance_max", cfg.get("max_distance", 200.0))) * get_size_mult(), 0.0)
 	_state = State.ATTACK
 	if _visual != null:
 		var telegraph_color: Color = Color("#fbbf24")
@@ -888,16 +896,17 @@ func _do_melee_active() -> void:
 	if _player_ref == null or not is_instance_valid(_player_ref):
 		return
 	var shape: Variant = _attack_data.get("shape", {})
+	var sm: float = get_size_mult()
 	var offset: Vector2 = Vector2.ZERO
 	var size: Vector2 = Vector2(32.0, 32.0)
 	if shape is Dictionary:
 		var sd: Dictionary = shape
 		var off_arr: Variant = sd.get("offset", [0, 0])
 		if off_arr is Array and off_arr.size() >= 2:
-			offset = Vector2(float(off_arr[0]), float(off_arr[1]))
+			offset = Vector2(float(off_arr[0]), float(off_arr[1])) * sm
 		var size_arr: Variant = sd.get("size", [32, 32])
 		if size_arr is Array and size_arr.size() >= 2:
-			size = Vector2(float(size_arr[0]), float(size_arr[1]))
+			size = Vector2(float(size_arr[0]), float(size_arr[1])) * sm
 	offset.x *= float(_facing)
 	var center: Vector2 = global_position + offset
 	var prect: Rect2 = Rect2(center - size * 0.5, size)
@@ -933,9 +942,10 @@ func _do_projectile_active() -> void:
 				active_count += 1
 	if active_count >= 24:
 		return
+	var sm: float = get_size_mult()
 	var offset: Vector2 = Vector2.ZERO
 	if offset_arr is Array and offset_arr.size() >= 2:
-		offset = Vector2(float(offset_arr[0]), float(offset_arr[1]))
+		offset = Vector2(float(offset_arr[0]), float(offset_arr[1])) * sm
 	offset.x *= float(_facing)
 	var aim: String = str(_attack_data.get("aim", "facing"))
 	for i in range(count):
@@ -951,6 +961,7 @@ func _do_projectile_active() -> void:
 		vel.x *= float(_facing) if aim == "facing" else 1.0
 		var proj = _acquire_projectile()
 		proj.global_position = global_position + offset
+		proj.size = Vector2(12.0, 12.0) * get_size_mult()
 		var proj_color: Color = Color("#fb923c")
 		var cvar: Variant = _attack_data.get("color", null)
 		if cvar != null:
@@ -964,20 +975,21 @@ func _do_area_active() -> void:
 	if center_mode == "player_at_telegraph_start":
 		center = _area_center_fixed
 	var shape: Variant = _attack_data.get("shape", {})
+	var sm: float = get_size_mult()
 	var radius: float = 48.0
 	var size: Vector2 = Vector2(64.0, 64.0)
 	var offset: Vector2 = Vector2.ZERO
 	if shape is Dictionary:
 		var sd: Dictionary = shape
 		if str(sd.get("type", "circle")) == "circle":
-			radius = float(sd.get("radius", 48.0))
+			radius = float(sd.get("radius", 48.0)) * sm
 		else:
 			var sarr: Variant = sd.get("size", [64, 64])
 			if sarr is Array and sarr.size() >= 2:
-				size = Vector2(float(sarr[0]), float(sarr[1]))
+				size = Vector2(float(sarr[0]), float(sarr[1])) * sm
 		var oarr: Variant = sd.get("offset", [0, 0])
 		if oarr is Array and oarr.size() >= 2:
-			offset = Vector2(float(oarr[0]), float(oarr[1]))
+			offset = Vector2(float(oarr[0]), float(oarr[1])) * sm
 	offset.x *= float(_facing)
 	center += offset
 	var dmg: int = int(round(float(_attack_data.get("damage", 1)) * _damage_mult))
@@ -1002,7 +1014,7 @@ func _do_charge_active(delta: float) -> bool:
 	# Returns true when charge finished.
 	var cfg: Dictionary = _attack_data.get("charge", {}) if _attack_data.get("charge", {}) is Dictionary else {}
 	var speed: float = float(cfg.get("speed", _attack_data.get("speed", 400.0)))
-	var max_dist: float = float(cfg.get("max_distance", _attack_data.get("distance_max", 200.0)))
+	var max_dist: float = float(cfg.get("max_distance", _attack_data.get("distance_max", 200.0))) * get_size_mult()
 	var stun_on_wall: bool = bool(cfg.get("stun_on_wall", _attack_data.get("stun_on_wall", false)))
 	var stun_time: float = float(cfg.get("stun_time", _attack_data.get("stun_time", 0.8)))
 	var gravity_on: bool = bool(_get_stat("gravity", true))
@@ -1120,7 +1132,7 @@ func _do_jump_slam_active(delta: float) -> bool:
 			_visual.play_animation("land")
 		if _proc_anim != null:
 			_proc_anim.trigger("land")
-		var radius: float = float(shock.get("radius", 64.0))
+		var radius: float = float(shock.get("radius", 64.0)) * get_size_mult()
 		var feet: Vector2 = global_position + Vector2(0.0, _get_size().y * 0.5)
 		if _player_ref != null and is_instance_valid(_player_ref):
 			if not (_player_ref.is_dashing() if _player_ref.has_method("is_dashing") else false):
@@ -1141,13 +1153,13 @@ func _spawn_jump_waves(origin: Vector2, shock: Dictionary) -> void:
 	var wave_speed: float = float(shock.get("wave_speed", 300.0))
 	var wave_damage: int = int(shock.get("wave_damage", 1))
 	var wave_life: float = float(shock.get("wave_life", 1.4))
-	var wave_size: Vector2 = Vector2(34.0, 26.0)
+	var wave_size: Vector2 = Vector2(34.0, 26.0) * get_size_mult()
 	var ws: Variant = shock.get("wave_size", [34, 26])
 	if ws is Array and ws.size() >= 2:
-		wave_size = Vector2(float(ws[0]), float(ws[1]))
+		wave_size = Vector2(float(ws[0]), float(ws[1])) * get_size_mult()
 	for side in [-1.0, 1.0]:
 		var proj = _acquire_projectile()
-		proj.global_position = origin + Vector2(side * 30.0, -wave_size.y * 0.5)
+		proj.global_position = origin + Vector2(side * 30.0 * get_size_mult(), -wave_size.y * 0.5)
 		proj.setup(Vector2(side * wave_speed, 0.0), wave_damage, wave_life, 0.0, 0)
 		if "size" in proj:
 			proj.size = wave_size
@@ -1190,21 +1202,57 @@ func _do_summon_active() -> void:
 	var to_spawn: int = mini(count, maxi(0, max_alive - alive))
 	var offsets: Variant = _attack_data.get("spawn_offsets", [])
 	for i in range(to_spawn):
-		var off: Vector2 = Vector2(float(i * 24 - (to_spawn - 1) * 12), 0.0)
-		if offsets is Array and i < offsets.size() and offsets[i] is Array and (offsets[i] as Array).size() >= 2:
-			off = Vector2(float((offsets[i] as Array)[0]), float((offsets[i] as Array)[1]))
-		var spawn_pos: Vector2 = global_position + off
-		# Avoid spawning in wall: simple check.
-		var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
-		var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(spawn_pos + Vector2(0, -16), spawn_pos + Vector2(0, 16))
-		q.collision_mask = GameConfig.PhysicsLayer.WORLD
-		var hit: Dictionary = space.intersect_ray(q)
-		if not hit.is_empty():
-			continue
-		var new_creature = load("res://entities/creature.tscn").instantiate()
-		new_creature.global_position = spawn_pos
-		new_creature.apply_props({"creature_id": creature_id})
-		new_creature.bind_context(ctx)
+		var x_offset: float = float(i * 24 - (to_spawn - 1) * 12)
+		if offsets is Array and i < offsets.size() and offsets[i] is Array and (offsets[i] as Array).size() >= 1:
+			x_offset = float((offsets[i] as Array)[0])
+		_spawn_summon(creature_id, x_offset)
+
+func _spawn_summon(creature_id: String, x_offset: float) -> void:
+	var sm: float = get_size_mult()
+	var x: float = global_position.x + x_offset * sm
+	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+	var from_y: float = global_position.y - _get_size().y * 0.5
+	var q: PhysicsRayQueryParameters2D = PhysicsRayQueryParameters2D.create(Vector2(x, from_y), Vector2(x, from_y + 800.0))
+	q.collision_mask = GameConfig.PhysicsLayer.WORLD
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var hit_y: float = float((hit.get("position") as Vector2).y)
+	# Mob size from its def.
+	var mob_size: Vector2 = Vector2(30.0, 44.0)
+	var mob_sm: float = 1.0
+	var summoned_no_loot_def: bool = false
+	var loaded: Variant = CreatureLibrary.load_def(creature_id)
+	if loaded != null and loaded.has_method("to_dict"):
+		var dd: Dictionary = loaded.to_dict()
+		var stats: Dictionary = dd.get("stats", {}) if dd.get("stats", {}) is Dictionary else {}
+		var size_arr: Variant = stats.get("size", [30, 44])
+		if size_arr is Array and size_arr.size() >= 2:
+			mob_size = Vector2(float(size_arr[0]), float(size_arr[1]))
+		if stats.has("size_mult"):
+			mob_sm = clampf(float(stats.get("size_mult", 1.0)), 0.5, 6.0)
+		mob_size = mob_size * mob_sm
+		if bool(dd.get("summoned_no_loot", false)):
+			summoned_no_loot_def = true
+	if bool(def.get("summoned_no_loot", false)):
+		summoned_no_loot_def = true
+	var mob_hitbox_h: float = mob_size.y
+	var spawn_y: float = hit_y - mob_hitbox_h / 2.0 - 1.0
+	# Inside wall check.
+	var pq: PhysicsPointQueryParameters2D = PhysicsPointQueryParameters2D.new()
+	pq.position = Vector2(x, spawn_y)
+	pq.collision_mask = GameConfig.PhysicsLayer.WORLD
+	var point_hits: Array = space.intersect_point(pq)
+	if not point_hits.is_empty():
+		return
+	var new_creature = load("res://entities/creature.tscn").instantiate()
+	new_creature.global_position = Vector2(x, spawn_y)
+	new_creature.apply_props({"creature_id": creature_id})
+	if summoned_no_loot_def:
+		if new_creature.def is Dictionary:
+			new_creature.def["loot"] = {"drops": [], "guaranteed": []}
+	new_creature.bind_context(ctx)
+	if get_parent() != null:
 		get_parent().add_child(new_creature)
 
 func _on_hitbox_body_entered(body: Node) -> void:
@@ -1302,7 +1350,11 @@ func _die() -> void:
 		ctx.fx_burst(global_position, Color("#fb7185"), 10)
 	if ctx != null and ctx.has_method("on_enemy_killed"):
 		ctx.on_enemy_killed(global_position)
-	_roll_loot()
+	var drop_pos: Vector2 = global_position
+	if _is_boss:
+		var hb: Vector2 = _get_size()
+		drop_pos = Vector2(global_position.x, global_position.y + hb.y / 2.0 - 24.0)
+	_roll_loot(drop_pos)
 	if _is_boss:
 		var boss_data: Variant = def.get("boss", {})
 		if boss_data is Dictionary:
@@ -1314,12 +1366,12 @@ func _die() -> void:
 					var pool: Array = [slot]
 					if slot == "any":
 						pool = ["melee", "ranged", "helmet", "chest", "gloves", "boots", "ring", "artifact"]
-					ctx.roll_enemy_loot(1.0, "gear", pool, global_position)
+					ctx.roll_enemy_loot(1.0, "gear", pool, drop_pos, 1, true)
 		if ctx != null and ctx.has_method("on_boss_killed"):
 			ctx.on_boss_killed(self)
 	queue_free()
 
-func _roll_loot() -> void:
+func _roll_loot(origin: Vector2 = global_position) -> void:
 	var loot: Variant = def.get("loot", {})
 	if not (loot is Dictionary):
 		return
@@ -1340,14 +1392,14 @@ func _roll_loot() -> void:
 					var maxv: int = int(dd.get("max", 1))
 					var amount: int = _rng.randi_range(minv, maxi(minv, maxv))
 					if ctx != null and ctx.has_method("roll_enemy_loot"):
-						ctx.roll_enemy_loot(1.0, "coin", [], global_position)
+						ctx.roll_enemy_loot(1.0, "coin", [], origin, amount, _is_boss)
 				"heart":
 					if ctx != null and ctx.has_method("roll_enemy_loot"):
-						ctx.roll_enemy_loot(1.0, "heart", [], global_position)
+						ctx.roll_enemy_loot(1.0, "heart", [], origin, 1, _is_boss)
 				"gear":
 					var pool: Array = dd.get("gear_pool", [])
 					if ctx != null and ctx.has_method("roll_enemy_loot"):
-						ctx.roll_enemy_loot(1.0, "gear", pool, global_position)
+						ctx.roll_enemy_loot(1.0, "gear", pool, origin, 1, _is_boss)
 				_:
 					pass
 	var guaranteed: Variant = ld.get("guaranteed", [])
@@ -1358,15 +1410,18 @@ func _roll_loot() -> void:
 			var gd: Dictionary = g
 			var gkind: String = str(gd.get("kind", "coin"))
 			if gkind == "coin":
+				var gmin: int = int(gd.get("min", 1))
+				var gmax: int = int(gd.get("max", 1))
+				var gamount: int = _rng.randi_range(gmin, maxi(gmin, gmax))
 				if ctx != null and ctx.has_method("roll_enemy_loot"):
-					ctx.roll_enemy_loot(1.0, "coin", [], global_position)
+					ctx.roll_enemy_loot(1.0, "coin", [], origin, gamount, _is_boss)
 			elif gkind == "heart":
 				if ctx != null and ctx.has_method("roll_enemy_loot"):
-					ctx.roll_enemy_loot(1.0, "heart", [], global_position)
+					ctx.roll_enemy_loot(1.0, "heart", [], origin, 1, _is_boss)
 			elif gkind == "gear":
 				var gpool: Array = gd.get("gear_pool", [])
 				if ctx != null and ctx.has_method("roll_enemy_loot"):
-					ctx.roll_enemy_loot(1.0, "gear", gpool, global_position)
+					ctx.roll_enemy_loot(1.0, "gear", gpool, origin, 1, _is_boss)
 
 func _apply_elite() -> void:
 	match _elite:
@@ -1482,6 +1537,8 @@ func _sync_visual_animation() -> void:
 
 
 func _draw() -> void:
+	if _is_boss:
+		return
 	# HP bar if damaged.
 	if _hp < _max_hp:
 		var ratio: float = clampf(float(_hp) / float(maxi(_max_hp, 1)), 0.0, 1.0)
