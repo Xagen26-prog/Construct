@@ -150,7 +150,8 @@ func _build() -> void:
 	_feet_row_edit = LineEdit.new()
 	_feet_row_edit.custom_minimum_size = Vector2(70.0, 36.0)
 	UiKit.input_height(_feet_row_edit, 36)
-	_feet_row_edit.text_changed.connect(_on_feet_row_changed)
+	_feet_row_edit.text_submitted.connect(_on_feet_row_submitted)
+	_feet_row_edit.focus_exited.connect(_apply_feet_row)
 	size_controls.add_child(_feet_row_edit)
 
 	_phase_box = VBoxContainer.new()
@@ -456,7 +457,7 @@ func _sync_controls_from_text(data: Dictionary) -> void:
 		_size_mult_value.text = "%.2f" % sm
 	var visual: Dictionary = data.get("visual", {}) if data.get("visual", {}) is Dictionary else {}
 	var fr: int = int(visual.get("feet_row", 0))
-	if _feet_row_edit != null:
+	if _feet_row_edit != null and not _feet_row_edit.has_focus():
 		_feet_row_edit.text = str(fr)
 	_syncing_controls = false
 
@@ -467,12 +468,20 @@ func _on_size_mult_slider_changed(value: float) -> void:
 		_size_mult_value.text = "%.2f" % value
 	_update_json_field("stats", "size_mult", value)
 
-func _on_feet_row_changed(_text_value: String) -> void:
+func _on_feet_row_submitted(text_value: String) -> void:
+	_apply_feet_row_text(text_value)
+
+func _apply_feet_row() -> void:
+	if _feet_row_edit == null:
+		return
+	_apply_feet_row_text(_feet_row_edit.text)
+
+func _apply_feet_row_text(text_value: String) -> void:
 	if _syncing_controls:
 		return
 	var fr: int = 0
-	if _text_value.strip_edges().is_valid_int():
-		fr = int(_text_value)
+	if text_value.strip_edges().is_valid_int():
+		fr = int(text_value)
 	_update_json_field("visual", "feet_row", fr)
 
 func _update_json_field(section: String, key: String, value: Variant) -> void:
@@ -499,7 +508,7 @@ func _draw_preview_overlay() -> void:
 	var fs: Variant = visual.get("frame", [96, 96])
 	if fs is Array and fs.size() >= 2:
 		frame = Vector2i(int(fs[0]), int(fs[1]))
-	var scale: float = float(visual.get("scale", 1.0))
+	var visual_scale: float = float(visual.get("scale", 1.0))
 	var size_mult: float = float(stats.get("size_mult", 1.0))
 	var feet_row: int = int(visual.get("feet_row", 0))
 	if feet_row <= 0:
@@ -509,7 +518,7 @@ func _draw_preview_overlay() -> void:
 	if size_arr is Array and size_arr.size() >= 2:
 		base_h = float(size_arr[1])
 	var hitbox_h: float = base_h * size_mult
-	var eff_scale: float = scale * size_mult
+	var eff_scale: float = visual_scale * size_mult
 	# scale frame to overlay rect (keep aspect)
 	var fit: float = minf(rect_size.x / float(frame.x), rect_size.y / float(frame.y))
 	var img_w: float = float(frame.x) * fit
@@ -519,11 +528,8 @@ func _draw_preview_overlay() -> void:
 	# red line: feet_row
 	var red_y: float = off_y + float(feet_row) * fit
 	_preview_overlay.draw_line(Vector2(off_x, red_y), Vector2(off_x + img_w, red_y), Color(1, 0, 0, 0.9), 2.0)
-	# green line: bottom of hitbox mapped to frame coords.
-	var hb_frame_px: float = hitbox_h / eff_scale
-	var green_y: float = off_y + (float(frame.y) - hb_frame_px) * fit + hb_frame_px * fit
-	# simplify: green at feet_row? Instead draw at bottom of frame.
-	green_y = off_y + img_h
+	# green line: bottom of hitbox
+	var green_y: float = off_y + (float(feet_row) - off_y / (visual_scale * size_mult)) * fit
 	_preview_overlay.draw_line(Vector2(off_x, green_y), Vector2(off_x + img_w, green_y), Color(0, 1, 0, 0.9), 2.0)
 
 func _phase_field(label_text: String) -> LineEdit:

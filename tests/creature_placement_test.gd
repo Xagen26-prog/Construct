@@ -21,6 +21,9 @@ func _run_all() -> void:
 	await _test_sprite_bottom_matches_hitbox()
 	await _test_summoned_mob_placement()
 	await _test_boss_reward_position()
+	await _test_boss_cell_alignment()
+	await _test_boss_melee_attack_size()
+	await _test_boss_bar_hidden_with_boss_in_room()
 	await _test_boss_bar_hidden_before_intro()
 	print("CREATURE PLACEMENT CHECKS: %d passed, %d failed" % [_checks - _failures, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -126,19 +129,94 @@ func _test_boss_reward_position() -> void:
 	if boss == null:
 		_check(false, "boss exists for reward test")
 		return
+	var boss_pos: Vector2 = boss.position
 	boss._hp = 1
 	boss._intro_timer = 0.0
 	boss._invulnerable = false
 	boss._transition_timer = 0.0
 	boss.take_damage(10, boss.global_position, "melee")
 	await process_frame
-	_check(ctx.last_drop_pos != Vector2.ZERO, "boss reward recorded")
-	if ctx.last_drop_pos != Vector2.ZERO:
-		var dist: float = ctx.last_drop_pos.distance_to(boss.position)
-		_check(dist < 200.0, "boss reward closer than 200 px")
+	_check(not ctx.drop_positions.is_empty(), "boss reward recorded")
+	if not ctx.drop_positions.is_empty():
+		var coin_total: int = 0
 		var floor_y: float = float((8 + 1) * GameConfig.CELL_SIZE)
-		_check(ctx.last_drop_pos.y < floor_y, "boss reward above floor")
+		var all_ok: bool = true
+		for entry in ctx.drop_positions:
+			var pos: Vector2 = entry["pos"]
+			if entry["kind"] == "coin":
+				coin_total += int(entry["amount"])
+			if pos.distance_to(boss_pos) >= 200.0:
+				all_ok = false
+			if not (pos.y < floor_y):
+				all_ok = false
+		_check(coin_total == 15, "boss guaranteed coins total 15")
+		_check(all_ok, "all boss rewards above floor and within 200 px")
 	runtime.queue_free()
+	await process_frame
+
+func _test_boss_cell_alignment() -> void:
+	var room: RoomData = RoomData.new(16, 10, "combat")
+	room.floor_layer.set_base_floor_enabled(true)
+	room.floor_layer.set_base_floor_y(8)
+	room.set_entry("objects", Vector2i(8, 6), {"id": "creature", "props": {"creature_id": "boss"}})
+	var runtime: RoomRuntime = RoomRuntime.new()
+	get_root().add_child(runtime)
+	var ctx := _Ctx.new()
+	get_root().add_child(ctx)
+	runtime.build(room, ctx, false)
+	var boss: Creature = null
+	for child in runtime.get_children():
+		if child is Creature:
+			boss = child
+	if boss == null:
+		_check(false, "boss exists for cell alignment test")
+		runtime.queue_free()
+		await process_frame
+		return
+	var cell: Vector2i = Vector2i(8, 6)
+	var cell_center: Vector2 = GameConfig.cell_to_center(cell)
+	var expected_bottom: float = cell_center.y + float(GameConfig.CELL_SIZE) * 0.5
+	var actual_bottom: float = boss.position.y + boss._get_size().y * 0.5
+	_check(is_equal_approx(actual_bottom, expected_bottom), "boss hitbox bottom aligns to cell bottom")
+	runtime.queue_free()
+	await process_frame
+
+func _test_boss_melee_attack_size() -> void:
+	var c: Creature = Creature.new()
+	c.apply_props({"creature_id": "boss"})
+	get_root().add_child(c)
+	await process_frame
+	var attack: Dictionary = {}
+	for a in c.def.get("attacks", []):
+		if a is Dictionary and str((a as Dictionary).get("id", "")) == "melee":
+			attack = a
+	var shape: Dictionary = c._attack_shape(attack)
+	var size: Vector2 = shape.get("size", Vector2.ZERO)
+	_check(is_equal_approx(size.x, 46.0 * 3.0) and is_equal_approx(size.y, 46.0 * 3.0), "melee attack size scales by size_mult")
+	c.queue_free()
+	await process_frame
+
+func _test_boss_bar_hidden_with_boss_in_room() -> void:
+	var room: RoomData = RoomData.new(16, 10, "combat")
+	room.floor_layer.set_base_floor_enabled(true)
+	room.floor_layer.set_base_floor_y(8)
+	room.set_entry("objects", Vector2i(8, 6), {"id": "creature", "props": {"creature_id": "boss"}})
+	var rs: RunScreen = RunScreen.new()
+	get_root().add_child(rs)
+	rs.setup({"room": room})
+	await process_frame
+	var boss: Creature = null
+	if rs._runtime != null:
+		for child in rs._runtime.get_children():
+			if child is Creature:
+				boss = child
+	if boss != null:
+		boss._intro_started = false
+		boss._intro_timer = 0.0
+		rs._boss_intro_remaining = 1.0
+	await process_frame
+	_check(rs._boss_bar != null and not rs._boss_bar.visible, "boss bar hidden while intro not started")
+	rs.queue_free()
 	await process_frame
 
 func _test_boss_bar_hidden_before_intro() -> void:
@@ -165,7 +243,7 @@ class _Ctx extends Node:
 	func roll_enemy_loot(a, b, c, d, e = 0, f = false): pass
 
 class _RewardCtx extends Node:
-	var last_drop_pos: Vector2 = Vector2.ZERO
+	var drop_positions: Array = []
 	func start_boss_intro(b, d, n): pass
 	func on_boss_killed(b): pass
 	func on_enemy_killed(p): pass
@@ -173,4 +251,4 @@ class _RewardCtx extends Node:
 	func fx_burst(p, c, n): pass
 	func on_player_hit(a, s): pass
 	func roll_enemy_loot(chance, kind, pool, local_pos, amount = 1, boss_drop = false):
-		last_drop_pos = local_pos
+		drop_positions.append({"kind": kind, "amount": amount, "pos": local_pos})
