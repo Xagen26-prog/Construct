@@ -80,9 +80,6 @@ var _boss_tail_hp: float = 1.0
 var _boss_flash_timer: float = 0.0
 var _boss_last_phase: String = ""
 var _boss_show_bar: bool = true
-var _boss_camera_zoom: float = 1.0
-var _zoom_target: float = 1.0
-var _zoom_current: float = 1.0
 
 var _overlay: Control
 var _overlay_title: Label
@@ -374,6 +371,7 @@ func _build_boss_bar() -> void:
 	_boss_hp_bar.value = 1.0
 	_boss_hp_bar.show_percentage = false
 	_boss_hp_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_boss_hp_bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
 	hp_stack.add_child(_boss_hp_bar)
 	_boss_phase_label = UiKit.label("", 13, GamePalette.TEXT_MUTED, true)
 	_boss_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1656,20 +1654,11 @@ func _process(delta: float) -> void:
 			var boss_data: Variant = (d as Dictionary).get("boss", {})
 			if boss_data is Dictionary:
 				_boss_show_bar = bool((boss_data as Dictionary).get("show_bar", true))
-	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0:
-		# camera zoom from arena.
-		_boss_camera_zoom = 1.0
-		if "def" in boss_node:
-			var dd: Variant = boss_node.get("def")
-			if dd is Dictionary:
-				var bd: Variant = (dd as Dictionary).get("boss", {})
-				if bd is Dictionary:
-					var arena: Variant = (bd as Dictionary).get("arena", {})
-					if arena is Dictionary:
-						_boss_camera_zoom = float((arena as Dictionary).get("camera_zoom", 1.0))
-		_zoom_target = _boss_camera_zoom
+	var intro_started: bool = false
+	if boss_node != null and is_instance_valid(boss_node):
+		intro_started = bool(boss_node.get("_intro_started"))
 	var intro_done: bool = _boss_intro_remaining <= 0.0
-	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0 and _boss_show_bar and intro_done:
+	if boss_node != null and is_instance_valid(boss_node) and int(boss_node.get("_hp")) > 0 and _boss_show_bar and intro_started and intro_done:
 		if _boss_bar != null:
 			_boss_bar.visible = true
 		if _boss_name_label != null:
@@ -1760,7 +1749,6 @@ func _process(delta: float) -> void:
 			_boss_bar.visible = false
 		_boss_tail_hp = 1.0
 		_boss_last_phase = ""
-		_zoom_target = 1.0
 		if _arena_locked and boss_node == null:
 			_arena_locked = false
 	if _shake_time > 0.0 and screen_shake_enabled:
@@ -1772,7 +1760,6 @@ func _process(delta: float) -> void:
 		_shake_strength = 0.0
 	if _room != null and _player != null and is_instance_valid(_player):
 		_bg_time += delta
-		_zoom_current = lerpf(_zoom_current, _zoom_target, clampf(delta * 3.0, 0.0, 1.0))
 		_update_view(false, delta)
 		_tick_fx(delta)
 		_refresh_weapon_hud()

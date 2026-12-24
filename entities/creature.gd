@@ -1246,14 +1246,14 @@ func _spawn_summon(creature_id: String, x_offset: float) -> void:
 	if not point_hits.is_empty():
 		return
 	var new_creature = load("res://entities/creature.tscn").instantiate()
-	if get_parent() != null:
-		get_parent().add_child(new_creature)
-	new_creature.global_position = Vector2(x, spawn_y)
 	new_creature.apply_props({"creature_id": creature_id})
+	new_creature.bind_context(ctx)
 	if summoned_no_loot_def:
 		if new_creature.def is Dictionary:
 			new_creature.def["loot"] = {"drops": [], "guaranteed": []}
-	new_creature.bind_context(ctx)
+	if get_parent() != null:
+		new_creature.position = get_parent().to_local(Vector2(x, spawn_y))
+		get_parent().add_child(new_creature)
 
 func _on_hitbox_body_entered(body: Node) -> void:
 	if _hp <= 0 or not (body is Player):
