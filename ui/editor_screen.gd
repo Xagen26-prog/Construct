@@ -159,19 +159,22 @@ func _build_ui() -> void:
 
 	# --- Палитра и инспектор ---
 	palette = PalettePanel.new()
-	palette.custom_minimum_size = Vector2(236.0, 0.0)
+	palette.custom_minimum_size = Vector2(200.0, 0.0)
+	palette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	palette.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette.setup(controller)
 
 	inspector = InspectorPanel.new()
-	inspector.custom_minimum_size = Vector2(280.0, 0.0)
+	inspector.custom_minimum_size = Vector2(240.0, 0.0)
+	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inspector.setup(controller)
 
 	# --- Центральная колонка: canvas + строка состояния ---
 	_canvas_col = PanelContainer.new()
-	_canvas_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas_col.custom_minimum_size = Vector2(720.0, 480.0)
+	_canvas_col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_canvas_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_canvas_col.add_theme_stylebox_override("panel", UiKit.panel_style(Color("#0b1322"), 12, GamePalette.STROKE, 1, 8, 8))
 	var canvas_column: VBoxContainer = VBoxContainer.new()
 	canvas_column.add_theme_constant_override("separation", 5)
@@ -467,9 +470,11 @@ func _apply_layout(force: bool = false) -> void:
 		_wide_body.move_child(inspector, 2)
 		palette.visible = true
 		inspector.visible = true
-		palette.custom_minimum_size.x = 236.0
-		inspector.custom_minimum_size.x = 280.0
-		_canvas_col.custom_minimum_size.y = 0.0
+		palette.custom_minimum_size.x = 200.0
+		inspector.custom_minimum_size.x = 240.0
+		_canvas_col.custom_minimum_size = Vector2(720.0, 480.0)
+		_canvas_col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_canvas_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_narrow_panel.custom_minimum_size.y = 0.0
 	call_deferred("_fit_canvas_after_layout")
 
