@@ -513,11 +513,6 @@ func _draw_preview_overlay() -> void:
 	var feet_row: int = int(visual.get("feet_row", 0))
 	if feet_row <= 0:
 		feet_row = frame.y
-	var base_h: float = 44.0
-	var size_arr: Variant = stats.get("size", [30, 44])
-	if size_arr is Array and size_arr.size() >= 2:
-		base_h = float(size_arr[1])
-	var hitbox_h: float = base_h * size_mult
 	var eff_scale: float = visual_scale * size_mult
 	# scale frame to overlay rect (keep aspect)
 	var fit: float = minf(rect_size.x / float(frame.x), rect_size.y / float(frame.y))
@@ -529,7 +524,11 @@ func _draw_preview_overlay() -> void:
 	var red_y: float = off_y + float(feet_row) * fit
 	_preview_overlay.draw_line(Vector2(off_x, red_y), Vector2(off_x + img_w, red_y), Color(1, 0, 0, 0.9), 2.0)
 	# green line: bottom of hitbox
-	var green_y: float = off_y + (float(feet_row) - off_y / (visual_scale * size_mult)) * fit
+	var visual_offset_y: float = 0.0
+	var off_arr: Variant = visual.get("offset", [0, 0])
+	if off_arr is Array and off_arr.size() >= 2:
+		visual_offset_y = float(off_arr[1])
+	var green_y: float = off_y + (float(feet_row) - visual_offset_y / eff_scale) * fit
 	_preview_overlay.draw_line(Vector2(off_x, green_y), Vector2(off_x + img_w, green_y), Color(0, 1, 0, 0.9), 2.0)
 
 func _phase_field(label_text: String) -> LineEdit:

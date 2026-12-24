@@ -201,6 +201,7 @@ func _test_boss_bar_hidden_with_boss_in_room() -> void:
 	room.floor_layer.set_base_floor_enabled(true)
 	room.floor_layer.set_base_floor_y(8)
 	room.set_entry("objects", Vector2i(8, 6), {"id": "creature", "props": {"creature_id": "boss"}})
+	room.set_entry("objects", Vector2i(2, 8), {"id": "player_spawn", "props": {}})
 	var rs: RunScreen = RunScreen.new()
 	get_root().add_child(rs)
 	rs.setup({"room": room})
@@ -213,9 +214,15 @@ func _test_boss_bar_hidden_with_boss_in_room() -> void:
 	if boss != null:
 		boss._intro_started = false
 		boss._intro_timer = 0.0
-		rs._boss_intro_remaining = 1.0
-	await process_frame
+	for i in range(5):
+		await process_frame
 	_check(rs._boss_bar != null and not rs._boss_bar.visible, "boss bar hidden while intro not started")
+	if boss != null:
+		boss._intro_started = true
+		rs._boss_intro_remaining = 0.0
+	for i in range(5):
+		await process_frame
+	_check(rs._boss_bar != null and rs._boss_bar.visible, "boss bar visible after intro")
 	rs.queue_free()
 	await process_frame
 
