@@ -11,6 +11,12 @@ var _sprite_dialog: FileDialog = null
 var _import_dialog: FileDialog = null
 var _preview: TextureRect = null
 var _size_info: Label = null
+var _preview_overlay: Control = null
+var _size_mult_slider: HSlider = null
+var _size_mult_value: Label = null
+var _feet_row_edit: LineEdit = null
+var _preview_data: Dictionary = {}
+var _syncing_controls: bool = false
 var _phase_box: VBoxContainer = null
 var _phase_list: OptionButton = null
 var _selected_phase_id: String = ""
@@ -109,14 +115,43 @@ func _build() -> void:
 	box.add_child(preview_row)
 	var preview_label: Label = UiKit.label("Предпросмотр", 12, GamePalette.TEXT_MUTED, false)
 	preview_row.add_child(preview_label)
+	var preview_box: Control = Control.new()
+	preview_box.custom_minimum_size = Vector2(96.0, 96.0)
+	preview_row.add_child(preview_box)
 	_preview = TextureRect.new()
-	_preview.custom_minimum_size = Vector2(96.0, 96.0)
+	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	preview_row.add_child(_preview)
+	preview_box.add_child(_preview)
+	_preview_overlay = Control.new()
+	_preview_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_preview_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preview_overlay.draw.connect(_draw_preview_overlay)
+	preview_box.add_child(_preview_overlay)
 	_size_info = UiKit.label("", 12, GamePalette.TEXT_MUTED, true)
 	_size_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	preview_row.add_child(_size_info)
+
+	# Size controls.
+	var size_controls: HBoxContainer = HBoxContainer.new()
+	size_controls.add_theme_constant_override("separation", 8)
+	box.add_child(size_controls)
+	size_controls.add_child(UiKit.label("size_mult", 12, GamePalette.TEXT_MUTED, true))
+	_size_mult_slider = HSlider.new()
+	_size_mult_slider.min_value = 0.5
+	_size_mult_slider.max_value = 6.0
+	_size_mult_slider.step = 0.25
+	_size_mult_slider.custom_minimum_size = Vector2(160.0, 24.0)
+	_size_mult_slider.value_changed.connect(_on_size_mult_slider_changed)
+	size_controls.add_child(_size_mult_slider)
+	_size_mult_value = UiKit.label("1.00", 12, GamePalette.TEXT_MUTED, true)
+	size_controls.add_child(_size_mult_value)
+	size_controls.add_child(UiKit.label("feet_row", 12, GamePalette.TEXT_MUTED, true))
+	_feet_row_edit = LineEdit.new()
+	_feet_row_edit.custom_minimum_size = Vector2(70.0, 36.0)
+	UiKit.input_height(_feet_row_edit, 36)
+	_feet_row_edit.text_changed.connect(_on_feet_row_changed)
+	size_controls.add_child(_feet_row_edit)
 
 	_phase_box = VBoxContainer.new()
 	_phase_box.add_theme_constant_override("separation", 6)
@@ -337,6 +372,8 @@ func _update_preview() -> void:
 	if _pi_parser.parse(_text.text) == OK and _pi_parser.data is Dictionary:
 		_pi_data = _pi_parser.data
 	_refresh_size_info(_pi_data)
+	_preview_data = _pi_data.duplicate(true)
+	_sync_controls_from_text(_pi_data)
 	var data: Dictionary = {}
 	var parser: JSON = JSON.new()
 	if parser.parse(_text.text) == OK and parser.data is Dictionary:
@@ -382,7 +419,8 @@ func _update_preview() -> void:
 		_preview.texture = atlas
 	else:
 		_preview.texture = texture
-
+	if _preview_overlay != null:
+		_preview_overlay.queue_redraw()
 
 func _refresh_size_info(data: Dictionary) -> void:
 	if _size_info == null:
@@ -405,6 +443,88 @@ func _refresh_size_info(data: Dictionary) -> void:
 	var sc: float = float(visual.get("scale", 1.0))
 	var visible_h: float = float(frame.y) * sc * sm
 	_size_info.text = "Множитель размера: слайдер 0.5..6. Итог: хитбокс %dx%d, видимая высота ~%d px" % [int(round(hb_w)), int(round(hb_h)), int(round(visible_h))]
+
+func _sync_controls_from_text(data: Dictionary) -> void:
+	if _syncing_controls:
+		return
+	_syncing_controls = true
+	var stats: Dictionary = data.get("stats", {}) if data.get("stats", {}) is Dictionary else {}
+	var sm: float = float(stats.get("size_mult", 1.0))
+	if _size_mult_slider != null:
+		_size_mult_slider.set_value_no_signal(clampf(sm, 0.5, 6.0))
+	if _size_mult_value != null:
+		_size_mult_value.text = "%.2f" % sm
+	var visual: Dictionary = data.get("visual", {}) if data.get("visual", {}) is Dictionary else {}
+	var fr: int = int(visual.get("feet_row", 0))
+	if _feet_row_edit != null:
+		_feet_row_edit.text = str(fr)
+	_syncing_controls = false
+
+func _on_size_mult_slider_changed(value: float) -> void:
+	if _syncing_controls:
+		return
+	if _size_mult_value != null:
+		_size_mult_value.text = "%.2f" % value
+	_update_json_field("stats", "size_mult", value)
+
+func _on_feet_row_changed(_text_value: String) -> void:
+	if _syncing_controls:
+		return
+	var fr: int = 0
+	if _text_value.strip_edges().is_valid_int():
+		fr = int(_text_value)
+	_update_json_field("visual", "feet_row", fr)
+
+func _update_json_field(section: String, key: String, value: Variant) -> void:
+	var parser: JSON = JSON.new()
+	if parser.parse(_text.text) != OK or not (parser.data is Dictionary):
+		return
+	var data: Dictionary = parser.data
+	if not data.has(section) or not (data[section] is Dictionary):
+		data[section] = {}
+	(data[section] as Dictionary)[key] = value
+	_text.text = JSON.stringify(data, "\t")
+	_update_preview()
+
+func _draw_preview_overlay() -> void:
+	if _preview_overlay == null:
+		return
+	var rect_size: Vector2 = _preview_overlay.size
+	if rect_size.x <= 0.0 or rect_size.y <= 0.0:
+		return
+	var data: Dictionary = _preview_data
+	var visual: Dictionary = data.get("visual", {}) if data.get("visual", {}) is Dictionary else {}
+	var stats: Dictionary = data.get("stats", {}) if data.get("stats", {}) is Dictionary else {}
+	var frame: Vector2i = Vector2i(96, 96)
+	var fs: Variant = visual.get("frame", [96, 96])
+	if fs is Array and fs.size() >= 2:
+		frame = Vector2i(int(fs[0]), int(fs[1]))
+	var scale: float = float(visual.get("scale", 1.0))
+	var size_mult: float = float(stats.get("size_mult", 1.0))
+	var feet_row: int = int(visual.get("feet_row", 0))
+	if feet_row <= 0:
+		feet_row = frame.y
+	var base_h: float = 44.0
+	var size_arr: Variant = stats.get("size", [30, 44])
+	if size_arr is Array and size_arr.size() >= 2:
+		base_h = float(size_arr[1])
+	var hitbox_h: float = base_h * size_mult
+	var eff_scale: float = scale * size_mult
+	# scale frame to overlay rect (keep aspect)
+	var fit: float = minf(rect_size.x / float(frame.x), rect_size.y / float(frame.y))
+	var img_w: float = float(frame.x) * fit
+	var img_h: float = float(frame.y) * fit
+	var off_x: float = (rect_size.x - img_w) * 0.5
+	var off_y: float = (rect_size.y - img_h) * 0.5
+	# red line: feet_row
+	var red_y: float = off_y + float(feet_row) * fit
+	_preview_overlay.draw_line(Vector2(off_x, red_y), Vector2(off_x + img_w, red_y), Color(1, 0, 0, 0.9), 2.0)
+	# green line: bottom of hitbox mapped to frame coords.
+	var hb_frame_px: float = hitbox_h / eff_scale
+	var green_y: float = off_y + (float(frame.y) - hb_frame_px) * fit + hb_frame_px * fit
+	# simplify: green at feet_row? Instead draw at bottom of frame.
+	green_y = off_y + img_h
+	_preview_overlay.draw_line(Vector2(off_x, green_y), Vector2(off_x + img_w, green_y), Color(0, 1, 0, 0.9), 2.0)
 
 func _phase_field(label_text: String) -> LineEdit:
 	_phase_box.add_child(UiKit.label(label_text, 12, GamePalette.TEXT_MUTED, true))

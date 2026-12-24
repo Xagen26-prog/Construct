@@ -20,7 +20,7 @@
     {"id": "rage", "name": "Ярость", "hp_below": 0.66, "attacks_enabled": ["melee", "fireball", "fan", "charge", "jump_slam", "summon"], "speed_mult": 1.2, "telegraph_mult": 0.85, "gap_mult": 0.8, "transition_time": 1.4, "tint": "#ffd0b0", "summon_on_enter": {"creature_id": "walker", "count": 2, "offsets": [[-54, 0], [54, 0]]}},
     {"id": "ash_storm", "name": "Пепельная буря", "hp_below": 0.33, "attacks_enabled": ["fireball", "fan", "charge", "jump_slam", "fire_rain", "summon"], "speed_mult": 1.35, "telegraph_mult": 0.75, "gap_mult": 0.65, "transition_time": 1.6, "tint": "#ffffff", "summon_on_enter": {"creature_id": "walker", "count": 3, "offsets": [[-64, 0], [0, 0], [64, 0]]}}
   ],
-  "boss": {"display_name": "Пепельный страж", "show_bar": true, "summoned_no_loot": true, "arena": {"lock": true, "trigger": "on_aggro", "min_size": [24, 14], "camera_zoom": 1.0}, "intro": {"duration": 1.4, "freeze_player": true}, "on_death": {"unlock_arena": true, "reward_coins": 15, "guaranteed_gear": {"rarity_min": "rare", "slot": "any"}, "activate_exit_portal": true}},
+  "boss": {"display_name": "Пепельный страж", "show_bar": true, "summoned_no_loot": true, "arena": {"lock": true, "trigger": "on_aggro", "min_size": [24, 14]}, "intro": {"duration": 1.4, "freeze_player": true}, "on_death": {"unlock_arena": true, "reward_coins": 15, "guaranteed_gear": {"rarity_min": "rare", "slot": "any"}, "activate_exit_portal": true}},
   "loot": {"drops": [], "guaranteed": [{"kind": "coin", "min": 15, "max": 15}]},
   "visual": {"sheet": "", "frame": [288, 288], "scale": 1.0, "offset": [0, 0], "feet_row": 288, "smoothing": "nearest", "animations": {}, "fallback": {"shape": "boss", "color": "#f43f5e"}},
   "summoned_no_loot": true,
