@@ -57,9 +57,12 @@ func _test_sprite_bottom_matches_hitbox() -> void:
 		var body: AnimatedSprite2D = c._visual.body_sprite
 		var frame_h: float = float(cfg["frame"][1])
 		var eff: float = float(cfg["scale"]) * float(cfg["size_mult"])
-		var sprite_bottom: float = body.position.y + body.scale.y * frame_h * 0.5
+		var feet_row: float = float(cfg["feet_row"])
+		if feet_row <= 0.0:
+			feet_row = frame_h
+		var feet_point_y: float = body.position.y + (feet_row - frame_h * 0.5) * eff
 		var hitbox_bottom: float = c._get_size().y * 0.5
-		_check(is_equal_approx(sprite_bottom, hitbox_bottom), "sprite bottom matches hitbox bottom")
+		_check(is_equal_approx(feet_point_y, hitbox_bottom), "sprite feet line matches hitbox bottom")
 		c.queue_free()
 		await process_frame
 
