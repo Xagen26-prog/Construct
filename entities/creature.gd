@@ -229,7 +229,7 @@ func _attack_shape(attack: Dictionary) -> Dictionary:
 		if shape is Dictionary:
 			var sd: Dictionary = shape
 			var sm: float = get_size_mult()
-		var off_arr: Variant = sd.get("offset", [0, 0])
+			var off_arr: Variant = sd.get("offset", [0, 0])
 			if off_arr is Array and off_arr.size() >= 2:
 				offset = Vector2(float(off_arr[0]), float(off_arr[1])) * sm
 			var size_arr: Variant = sd.get("size", [32, 32])
