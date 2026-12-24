@@ -84,6 +84,9 @@ var _gen_tool_before: String = ""
 var _status_text: String = ""
 var _run_screen: RunScreen = null
 var _world_map_screen = null
+## Если комната открыта с карты мира: {"room": RoomData, "pos": Vector2, "location_id": String}.
+## Нужен, чтобы после комнаты вернуться на ту же карту в то же место.
+var _map_return: Dictionary = {}
 const _WorldMapScreenScript = preload("res://ui/world_map_screen.gd")
 var _run_start_weapon: String = "none"
 var _run_weapon_drop_chance: float = 1.0
@@ -569,7 +572,47 @@ func _on_run_closed(run: RunScreen) -> void:
 	_run_screen = null
 	visible = true
 	_set_modal_layer_visible(false)
+	if transition.is_empty():
+		# Комнату закрыли без перехода: если её открыли с карты, возвращаемся на карту.
+		_return_to_map_or_editor()
+		return
 	_handle_transition(transition)
+
+
+func _make_run_options() -> Dictionary:
+	return {
+		"start_weapon": _run_start_weapon,
+		"weapon_drop_chance": _run_weapon_drop_chance,
+		"gear_drop_chance": _run_weapon_drop_chance,
+		"bag_capacity": _run_bag_capacity,
+		"auto_equip": _run_auto_equip,
+		"starting_gear": _run_start_gear.duplicate(true),
+	}
+
+
+func _open_world_map(room: RoomData, extra: Dictionary = {}) -> void:
+	var world_map = _WorldMapScreenScript.new()
+	world_map.name = "WorldMapScreen"
+	world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_world_map_screen = world_map
+	if get_parent() != null:
+		get_parent().add_child(world_map)
+	else:
+		add_child(world_map)
+	visible = false
+	world_map.closed.connect(_on_world_map_closed.bind(world_map))
+	var payload: Dictionary = {"room": room}
+	payload.merge(extra, true)
+	world_map.setup(payload)
+
+
+func _return_to_map_or_editor() -> void:
+	## Возврат на карту, с которой открыли комнату, иначе остаёмся в редакторе.
+	var state: Dictionary = _map_return
+	_map_return = {}
+	if state.is_empty() or not (state.get("room") is RoomData):
+		return
+	_open_world_map(state.get("room") as RoomData, {"start_pos": state.get("pos", Vector2.ZERO)})
 
 
 func _handle_transition(transition: Dictionary) -> void:
@@ -577,35 +620,33 @@ func _handle_transition(transition: Dictionary) -> void:
 		return
 	var target_type: String = str(transition.get("target_type", ""))
 	var target_file: String = str(transition.get("target_file", ""))
+	var entry_point: String = str(transition.get("entry_point", ""))
 	if target_type == "map":
 		var room: RoomData = null
+		var extra: Dictionary = {"entry_point": entry_point}
 		if target_file != "":
 			var result: Dictionary = SaveSystem.load_room(target_file)
 			if bool(result.get("ok", false)) and result.get("room") is RoomData:
 				room = result.get("room") as RoomData
-		if room == null and controller != null and controller.room != null and controller.room.view_mode == "map":
+		elif not _map_return.is_empty() and _map_return.get("room") is RoomData:
+			# Файл не задан: возвращаемся на карту, с которой пришли.
+			room = _map_return.get("room") as RoomData
+			if entry_point == "":
+				extra["start_pos"] = _map_return.get("pos", Vector2.ZERO)
+		if room == null and target_file == "" and controller != null and controller.room != null and controller.room.view_mode == "map":
 			room = controller.room.clone()
 		if room == null:
 			_status_text = "Не удалось открыть карту: %s" % target_file
 			_refresh_info()
+			_return_to_map_or_editor()
 			return
-		var world_map = _WorldMapScreenScript.new()
-		world_map.name = "WorldMapScreen"
-		world_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_world_map_screen = world_map
-		if get_parent() != null:
-			get_parent().add_child(world_map)
-		else:
-			add_child(world_map)
-		visible = false
-		world_map.closed.connect(_on_world_map_closed.bind(world_map))
-		world_map.setup({"room": room})
+		_map_return = {}
+		_open_world_map(room, extra)
 	elif target_type == "room":
 		var room_result: Dictionary = SaveSystem.load_room(target_file) if target_file != "" else {"ok": false}
 		if bool(room_result.get("ok", false)) and room_result.get("room") is RoomData:
 			var room2: RoomData = room_result.get("room") as RoomData
-			# Reuse test launch path by opening RunScreen with loaded room.
-			var payload: Dictionary = {"room": room2.clone(), "options": {}}
+			var payload: Dictionary = {"room": room2.clone(), "options": _make_run_options()}
 			var run: RunScreen = RunScreen.new()
 			run.name = "RunScreen"
 			run.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -617,14 +658,31 @@ func _handle_transition(transition: Dictionary) -> void:
 			visible = false
 			run.closed.connect(_on_run_closed.bind(run))
 			run.setup(payload)
+		else:
+			_status_text = "Не удалось открыть комнату: %s" % target_file
+			_refresh_info()
+			_return_to_map_or_editor()
 
 
-func _on_world_map_closed() -> void:
-	if _world_map_screen != null and is_instance_valid(_world_map_screen):
-		_world_map_screen.queue_free()
+func _on_world_map_closed(map_screen: Node = null) -> void:
+	var screen: Node = map_screen if map_screen != null else _world_map_screen
+	var transition: Dictionary = {}
+	var state: Dictionary = {}
+	if screen != null and is_instance_valid(screen):
+		if "pending_transition" in screen:
+			transition = (screen.pending_transition as Dictionary).duplicate(true)
+		if screen.has_method("get_return_state"):
+			state = screen.get_return_state()
+		screen.queue_free()
 	_world_map_screen = null
 	visible = true
 	_set_modal_layer_visible(false)
+	if not transition.is_empty():
+		# Выход в локацию: запоминаем, куда вернуться, и открываем цель.
+		_map_return = state
+		_handle_transition(transition)
+		return
+	_map_return = {}
 	_status_text = "Возврат в редактор. Правки на месте."
 	_update_test_button()
 	_refresh_info()
