@@ -43,8 +43,7 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 	_build_entities(_room)
 	if _transitions_enabled:
 		_build_connector_areas(_room)
-	else:
-		_build_side_walls(_room)
+	_build_side_walls(_room)
 
 
 func clear() -> void:
@@ -373,16 +372,24 @@ func _on_door_body_entered(body: Node, side: String) -> void:
 
 
 func _build_side_walls(room: RoomData) -> void:
-	## В одиночном тесте комнаты игрок не выходит за левую/правую границу.
+	## Невидимые границы: игрок не выходит за комнату. Вид сбоку — левая, правая стены
+	## и потолок (низ открыт для ям); карта сверху — все четыре стороны.
 	var side_body: StaticBody2D = StaticBody2D.new()
 	side_body.name = "SideWalls"
 	side_body.collision_layer = GameConfig.PhysicsLayer.WORLD
 	side_body.collision_mask = 0
 	add_child(side_body)
-	var height: float = float(room.height * GameConfig.CELL_SIZE) + 600.0
-	var half_height: float = float(room.height * GameConfig.CELL_SIZE) * 0.5
-	_add_rect_shape(side_body, Vector2(-12.0, half_height), Vector2(24.0, height), false)
-	_add_rect_shape(side_body, Vector2(float(room.width * GameConfig.CELL_SIZE) + 12.0, half_height), Vector2(24.0, height), false)
+	var cell: float = float(GameConfig.CELL_SIZE)
+	var world_w: float = float(room.width) * cell
+	var world_h: float = float(room.height) * cell
+	var thick: float = 24.0
+	var is_map: bool = room.view_mode == "map"
+	var extra: float = 600.0
+	_add_rect_shape(side_body, Vector2(-thick * 0.5, world_h * 0.5), Vector2(thick, world_h + extra * 2.0), false)
+	_add_rect_shape(side_body, Vector2(world_w + thick * 0.5, world_h * 0.5), Vector2(thick, world_h + extra * 2.0), false)
+	_add_rect_shape(side_body, Vector2(world_w * 0.5, -thick * 0.5), Vector2(world_w + thick * 2.0, thick), false)
+	if is_map:
+		_add_rect_shape(side_body, Vector2(world_w * 0.5, world_h + thick * 0.5), Vector2(world_w + thick * 2.0, thick), false)
 
 
 # ---------------------------------------------------------------------------
