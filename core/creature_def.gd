@@ -16,7 +16,7 @@ static func default_data() -> Dictionary:
 		"kind": "enemy",
 		"stats": {
 			"hp": 3, "contact_damage": 1, "speed": 70, "armor": 0, "knockback_resist": 0.0,
-			"poise": 0, "stompable": true, "stomp_damage": 1, "size": [30, 44], "gravity": true, "tags": [],
+			"poise": 0, "stompable": true, "stomp_damage": 1, "size": [30, 44], "size_mult": 1.0, "gravity": true, "tags": [],
 		},
 		"movement": {"type": "walker", "patrol_cells": 4, "turn_at_edge": true, "turn_at_wall": true},
 		"senses": {"aggro_range": 260.0, "lose_range": 420.0, "need_line_of_sight": true, "memory_time": 2.0},

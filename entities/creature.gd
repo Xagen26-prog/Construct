@@ -279,12 +279,17 @@ func _attack_shape(attack: Dictionary) -> Dictionary:
 		result = {"type": "rect", "center": global_position, "size": Vector2(32.0, 32.0)}
 	return result
 
+func get_size_mult() -> float:
+	var stats: Dictionary = def.get("stats", {})
+	return clampf(float(stats.get("size_mult", 1.0)), 0.5, 6.0)
+
 func _get_size() -> Vector2:
 	var stats: Dictionary = def.get("stats", {})
 	var size_arr: Variant = stats.get("size", [30, 44])
+	var base: Vector2 = Vector2(30.0, 44.0)
 	if size_arr is Array and size_arr.size() >= 2:
-		return Vector2(float(size_arr[0]), float(size_arr[1]))
-	return Vector2(30.0, 44.0)
+		base = Vector2(float(size_arr[0]), float(size_arr[1]))
+	return base * get_size_mult()
 
 func _get_stat(key: String, fallback: Variant) -> Variant:
 	var stats: Dictionary = def.get("stats", {})

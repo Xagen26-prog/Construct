@@ -245,6 +245,10 @@ func _build_entities(room: RoomData) -> void:
 				props = _creature_runtime_props(entry)
 			var node: Node = _instantiate_item(item_id, props, GameConfig.cell_to_center(cell))
 			if node != null:
+				if item_id == "creature" and node is Creature:
+					var hitbox_h: float = (node as Creature)._get_size().y
+					var cell_center: Vector2 = GameConfig.cell_to_center(cell)
+					(node as Node2D).position.y = cell_center.y + float(GameConfig.CELL_SIZE) / 2.0 - hitbox_h / 2.0
 				add_child(node)
 				if node.has_method("bind_context"):
 					node.bind_context(_ctx)
