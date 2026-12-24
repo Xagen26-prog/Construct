@@ -703,6 +703,23 @@ func _return_to_map_or_editor() -> void:
 	_open_world_map(state.get("room") as RoomData, {"start_pos": state.get("pos", Vector2.ZERO)})
 
 
+func _resolve_target_room(target: String) -> RoomData:
+	## «#2» — документ №2 из списка редактора (без сохранения), иначе имя файла.
+	var clean: String = target.strip_edges()
+	if clean.begins_with("#"):
+		var number: String = clean.substr(1)
+		if not number.is_valid_int():
+			return null
+		var index: int = int(number) - 1
+		if index < 0 or index >= _rooms.size() or _rooms[index] == null:
+			return null
+		return (_rooms[index] as RoomData).clone()
+	var result: Dictionary = SaveSystem.load_room(clean)
+	if bool(result.get("ok", false)) and result.get("room") is RoomData:
+		return result.get("room") as RoomData
+	return null
+
+
 func _handle_transition(transition: Dictionary) -> void:
 	if transition.is_empty():
 		return
@@ -713,9 +730,7 @@ func _handle_transition(transition: Dictionary) -> void:
 		var room: RoomData = null
 		var extra: Dictionary = {"entry_point": entry_point}
 		if target_file != "":
-			var result: Dictionary = SaveSystem.load_room(target_file)
-			if bool(result.get("ok", false)) and result.get("room") is RoomData:
-				room = result.get("room") as RoomData
+			room = _resolve_target_room(target_file)
 		elif not _map_return.is_empty() and _map_return.get("room") is RoomData:
 			# Файл не задан: возвращаемся на карту, с которой пришли.
 			room = _map_return.get("room") as RoomData
@@ -731,9 +746,8 @@ func _handle_transition(transition: Dictionary) -> void:
 		_map_return = {}
 		_open_world_map(room, extra)
 	elif target_type == "room":
-		var room_result: Dictionary = SaveSystem.load_room(target_file) if target_file != "" else {"ok": false}
-		if bool(room_result.get("ok", false)) and room_result.get("room") is RoomData:
-			var room2: RoomData = room_result.get("room") as RoomData
+		var room2: RoomData = _resolve_target_room(target_file) if target_file != "" else null
+		if room2 != null:
 			var payload: Dictionary = {"room": room2.clone(), "options": _make_run_options()}
 			var run: RunScreen = RunScreen.new()
 			run.name = "RunScreen"
