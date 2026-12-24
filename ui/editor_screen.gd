@@ -20,6 +20,7 @@ const TOOL_TITLES: Dictionary = {
 	"bridge": "Мост",
 	"floor_piece": "Плита пола",
 }
+const SIDE_ONLY_TOOLS: Array = ["floor", "floor_eraser", "floor_carve", "bridge", "floor_piece"]
 const TOOL_BUTTONS: Array = [
 	{"id": "brush", "width": 68},
 	{"id": "eraser", "width": 82},
@@ -103,6 +104,9 @@ var room_option: OptionButton
 var room_prev_button: Button
 var room_next_button: Button
 var room_add_button: Button
+var game_menu_button: MenuButton
+var params_button: Button
+var params_popup: PopupPanel
 var room_delete_button: Button
 
 
@@ -263,7 +267,7 @@ func _build_topbar() -> void:
 	rows.add_theme_constant_override("separation", 4)
 	top_panel.add_child(rows)
 
-	# ----- Строка 1: тест, файлы, история, сетка, генератор -----
+	# ----- Строка 1: проект (тест, файлы, история, меню «Игра») -----
 	var row1: HBoxContainer = _make_scroll_row(rows)
 	test_button = UiKit.button("Тест", true, 48, 92)
 	test_button.pressed.connect(_on_test_pressed)
@@ -282,33 +286,70 @@ func _build_topbar() -> void:
 	redo_button.disabled = true
 	redo_button.pressed.connect(_on_redo_pressed)
 	row1.add_child(redo_button)
-	grid_button = UiKit.button("Сетка: вкл", false, 48, 122)
-	grid_button.toggle_mode = true
-	grid_button.button_pressed = true
-	grid_button.toggled.connect(_set_grid_enabled)
-	row1.add_child(grid_button)
-	fx_button = UiKit.button("Эффекты: вкл", false, 48, 142)
-	fx_button.toggle_mode = true
-	fx_button.button_pressed = true
-	fx_button.toggled.connect(_set_fx_preview_enabled)
-	row1.add_child(fx_button)
-	var run_settings_button: Button = UiKit.button("Забег", false, 48, 92)
-	run_settings_button.pressed.connect(_open_run_settings_dialog)
-	row1.add_child(run_settings_button)
-	var hero_button: Button = UiKit.button("Герой", false, 48, 84)
-	hero_button.pressed.connect(_open_hero_dialog)
-	row1.add_child(hero_button)
-	var creature_button: Button = UiKit.button("Существо", false, 48, 104)
-	creature_button.pressed.connect(_open_creature_dialog)
-	row1.add_child(creature_button)
+	row1.add_child(VSeparator.new())
+	game_menu_button = MenuButton.new()
+	game_menu_button.name = "GameMenuButton"
+	game_menu_button.text = "Игра ▾"
+	game_menu_button.custom_minimum_size = Vector2(110.0, 48.0)
+	game_menu_button.focus_mode = Control.FOCUS_NONE
+	game_menu_button.add_theme_font_size_override("font_size", 14)
+	var game_popup: PopupMenu = game_menu_button.get_popup()
+	game_popup.add_theme_font_size_override("font_size", 16)
+	game_popup.add_item("Забег…", 0)
+	game_popup.add_item("Герой…", 1)
+	game_popup.add_item("Существо…", 2)
+	game_popup.id_pressed.connect(_on_game_menu_id_pressed)
+	row1.add_child(game_menu_button)
 
-	# ----- Строка 2: инструменты (крупные кнопки для мыши и касаний), тип комнаты, зум -----
-	var row2: HBoxContainer = _make_scroll_row(rows)
+	# ----- Строка 2: документ (комната или карта мира) -----
+	room_bar = _make_scroll_row(rows)
+	room_bar.get_parent().name = "RoomBarScroll"
+	room_bar.add_child(UiKit.label("Документ:", 14, GamePalette.TEXT_MUTED))
+	room_prev_button = UiKit.button("◀", false, 48, 48)
+	room_prev_button.add_theme_font_size_override("font_size", 20)
+	room_prev_button.pressed.connect(_on_room_prev_pressed)
+	room_bar.add_child(room_prev_button)
+	room_option = OptionButton.new()
+	room_option.custom_minimum_size = Vector2(280.0, 48.0)
+	room_option.focus_mode = Control.FOCUS_NONE
+	room_option.fit_to_longest_item = false
+	room_option.clip_text = true
+	room_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	room_option.item_selected.connect(_on_room_selected)
+	room_bar.add_child(room_option)
+	room_next_button = UiKit.button("▶", false, 48, 48)
+	room_next_button.add_theme_font_size_override("font_size", 20)
+	room_next_button.pressed.connect(_on_room_next_pressed)
+	room_bar.add_child(room_next_button)
+	var add_menu: MenuButton = MenuButton.new()
+	add_menu.name = "AddDocumentButton"
+	add_menu.text = "+ Добавить ▾"
+	add_menu.custom_minimum_size = Vector2(150.0, 48.0)
+	add_menu.focus_mode = Control.FOCUS_NONE
+	add_menu.add_theme_font_size_override("font_size", 14)
+	var add_popup: PopupMenu = add_menu.get_popup()
+	add_popup.add_theme_font_size_override("font_size", 16)
+	add_popup.add_item("Комната (вид сбоку)", 0)
+	add_popup.add_item("Карта мира (вид сверху)", 1)
+	add_popup.id_pressed.connect(_on_add_menu_id_pressed)
+	room_add_button = add_menu
+	room_bar.add_child(add_menu)
+	room_delete_button = UiKit.button("Удалить", false, 48, 100)
+	room_delete_button.pressed.connect(_on_room_delete_pressed)
+	room_bar.add_child(room_delete_button)
+	room_bar.add_child(VSeparator.new())
+	params_button = UiKit.button("Параметры ▾", false, 48, 140)
+	params_button.pressed.connect(_toggle_params_popup)
+	room_bar.add_child(params_button)
+	_build_params_popup()
+
+	# ----- Строка 3: инструменты (зависят от типа документа) и масштаб -----
+	var row3: HBoxContainer = _make_scroll_row(rows)
 	for entry in TOOL_BUTTONS:
 		var tool_id: String = str(entry.id)
 		var tool_button: Button = UiKit.button(str(TOOL_TITLES.get(tool_id, tool_id)), false, 48, int(entry.width))
 		tool_button.pressed.connect(_on_tool_button_pressed.bind(tool_id))
-		row2.add_child(tool_button)
+		row3.add_child(tool_button)
 		_tool_buttons[tool_id] = tool_button
 	hand_button = _tool_buttons.get("hand", null) as Button
 
@@ -324,76 +365,123 @@ func _build_topbar() -> void:
 	enemy_preset_menu.add_theme_font_size_override("font_size", 15)
 	enemy_preset_menu.about_to_popup.connect(_refresh_enemy_preset_menu)
 	enemy_preset_menu.id_pressed.connect(_on_enemy_preset_menu_id_pressed)
-	row2.add_child(enemy_preset_button)
+	row3.add_child(enemy_preset_button)
 	_refresh_enemy_preset_menu()
 
-	row2.add_child(UiKit.label("Комната:", 14, GamePalette.TEXT_MUTED))
+	row3.add_child(VSeparator.new())
+	var zoom_out_button: Button = UiKit.button("−", false, 48, 48)
+	zoom_out_button.add_theme_font_size_override("font_size", 22)
+	zoom_out_button.pressed.connect(_on_zoom_out_pressed)
+	row3.add_child(zoom_out_button)
+	zoom_label = UiKit.label("100%", 14, GamePalette.TEXT)
+	zoom_label.custom_minimum_size = Vector2(50.0, 0.0)
+	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row3.add_child(zoom_label)
+	var zoom_in_button: Button = UiKit.button("+", false, 48, 48)
+	zoom_in_button.add_theme_font_size_override("font_size", 22)
+	zoom_in_button.pressed.connect(_on_zoom_in_pressed)
+	row3.add_child(zoom_in_button)
+	var fit_button: Button = UiKit.button("Показать всё", false, 48, 116)
+	fit_button.pressed.connect(_on_fit_pressed)
+	row3.add_child(fit_button)
+	_sync_tool_buttons()
+	_sync_mode_ui()
+
+
+func _build_params_popup() -> void:
+	## Параметры документа: тип, вид, размер, фон, сетка, эффекты. Все узлы те же,
+	## что и раньше, поэтому _sync_* и обработчики работают без изменений.
+	params_popup = PopupPanel.new()
+	params_popup.name = "ParamsPopup"
+	params_popup.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, GamePalette.STROKE, 1, 12, 12))
+	add_child(params_popup)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.custom_minimum_size = Vector2(320.0, 0.0)
+	params_popup.add_child(box)
+
+	box.add_child(UiKit.label("Тип документа", 13, GamePalette.TEXT_MUTED))
+	view_mode_option = OptionButton.new()
+	view_mode_option.custom_minimum_size = Vector2(0.0, 48.0)
+	view_mode_option.focus_mode = Control.FOCUS_NONE
+	view_mode_option.add_item("Комната (вид сбоку)")
+	view_mode_option.add_item("Карта мира (вид сверху)")
+	view_mode_option.item_selected.connect(_on_view_mode_selected)
+	box.add_child(view_mode_option)
+
+	box.add_child(UiKit.label("Назначение комнаты", 13, GamePalette.TEXT_MUTED))
 	room_type_option = OptionButton.new()
-	room_type_option.custom_minimum_size = Vector2(150.0, 48.0)
+	room_type_option.custom_minimum_size = Vector2(0.0, 48.0)
 	room_type_option.focus_mode = Control.FOCUS_NONE
 	room_type_option.fit_to_longest_item = false
 	for room_type in GameConfig.ROOM_TYPES:
 		room_type_option.add_item(GameConfig.room_type_title(str(room_type)))
 	room_type_option.select(0)
 	room_type_option.item_selected.connect(_on_room_type_selected)
-	row2.add_child(room_type_option)
-	view_mode_option = OptionButton.new()
-	view_mode_option.custom_minimum_size = Vector2(120.0, 48.0)
-	view_mode_option.focus_mode = Control.FOCUS_NONE
-	view_mode_option.add_item("Сторона")
-	view_mode_option.add_item("Карта")
-	view_mode_option.item_selected.connect(_on_view_mode_selected)
-	row2.add_child(view_mode_option)
-	room_size_button = UiKit.button("Размер…", false, 48, 118)
+	box.add_child(room_type_option)
+
+	room_size_button = UiKit.button("Размер…", false, 48, 0)
 	room_size_button.pressed.connect(_open_room_size_dialog)
-	row2.add_child(room_size_button)
-	background_button = UiKit.button("Фон", false, 48, 92)
+	box.add_child(room_size_button)
+	background_button = UiKit.button("Фон…", false, 48, 0)
 	background_button.pressed.connect(_open_background_dialog)
-	row2.add_child(background_button)
+	box.add_child(background_button)
+	grid_button = UiKit.button("Сетка: вкл", false, 48, 0)
+	grid_button.toggle_mode = true
+	grid_button.button_pressed = true
+	grid_button.toggled.connect(_set_grid_enabled)
+	box.add_child(grid_button)
+	fx_button = UiKit.button("Эффекты: вкл", false, 48, 0)
+	fx_button.toggle_mode = true
+	fx_button.button_pressed = true
+	fx_button.toggled.connect(_set_fx_preview_enabled)
+	box.add_child(fx_button)
 
-	var zoom_out_button: Button = UiKit.button("−", false, 48, 48)
-	zoom_out_button.add_theme_font_size_override("font_size", 22)
-	zoom_out_button.pressed.connect(_on_zoom_out_pressed)
-	row2.add_child(zoom_out_button)
-	zoom_label = UiKit.label("100%", 14, GamePalette.TEXT)
-	zoom_label.custom_minimum_size = Vector2(50.0, 0.0)
-	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row2.add_child(zoom_label)
-	var zoom_in_button: Button = UiKit.button("+", false, 48, 48)
-	zoom_in_button.add_theme_font_size_override("font_size", 22)
-	zoom_in_button.pressed.connect(_on_zoom_in_pressed)
-	row2.add_child(zoom_in_button)
-	var fit_button: Button = UiKit.button("Показать всё", false, 48, 116)
-	fit_button.pressed.connect(_on_fit_pressed)
-	row2.add_child(fit_button)
-	_sync_tool_buttons()
 
-	# ----- Строка 3: комнаты редактора -----
-	room_bar = _make_scroll_row(rows)
-	room_bar.get_parent().name = "RoomBarScroll"
-	room_bar.add_child(UiKit.label("Комнаты:", 14, GamePalette.TEXT_MUTED))
-	room_prev_button = UiKit.button("◀", false, 48, 48)
-	room_prev_button.add_theme_font_size_override("font_size", 20)
-	room_prev_button.pressed.connect(_on_room_prev_pressed)
-	room_bar.add_child(room_prev_button)
-	room_option = OptionButton.new()
-	room_option.custom_minimum_size = Vector2(230.0, 48.0)
-	room_option.focus_mode = Control.FOCUS_NONE
-	room_option.fit_to_longest_item = false
-	room_option.clip_text = true
-	room_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	room_option.item_selected.connect(_on_room_selected)
-	room_bar.add_child(room_option)
-	room_next_button = UiKit.button("▶", false, 48, 48)
-	room_next_button.add_theme_font_size_override("font_size", 20)
-	room_next_button.pressed.connect(_on_room_next_pressed)
-	room_bar.add_child(room_next_button)
-	room_add_button = UiKit.button("+ Комната", false, 48, 130)
-	room_add_button.pressed.connect(_on_room_add_pressed)
-	room_bar.add_child(room_add_button)
-	room_delete_button = UiKit.button("Удалить комнату", false, 48, 164)
-	room_delete_button.pressed.connect(_on_room_delete_pressed)
-	room_bar.add_child(room_delete_button)
+func _toggle_params_popup() -> void:
+	if params_popup == null or params_button == null:
+		return
+	if params_popup.visible:
+		params_popup.hide()
+		return
+	var origin: Vector2 = params_button.get_screen_position() + Vector2(0.0, params_button.size.y + 4.0)
+	params_popup.reset_size()
+	params_popup.popup(Rect2i(Vector2i(origin), Vector2i(340, 0)))
+
+
+func _on_game_menu_id_pressed(id: int) -> void:
+	match id:
+		0:
+			_open_run_settings_dialog()
+		1:
+			_open_hero_dialog()
+		2:
+			_open_creature_dialog()
+
+
+func _on_add_menu_id_pressed(id: int) -> void:
+	_add_document("map" if id == 1 else "side")
+
+
+func _is_map_mode() -> bool:
+	return controller != null and controller.room != null and controller.room.view_mode == "map"
+
+
+func _sync_mode_ui() -> void:
+	## Показывает только то, что нужно текущему типу документа (комната / карта мира).
+	var map_mode: bool = _is_map_mode()
+	for tool_id in SIDE_ONLY_TOOLS:
+		var tool_button: Button = _tool_buttons.get(tool_id, null) as Button
+		if tool_button != null:
+			tool_button.visible = not map_mode
+	if enemy_preset_button != null:
+		enemy_preset_button.visible = not map_mode
+	if room_type_option != null:
+		room_type_option.disabled = map_mode
+	if params_button != null:
+		params_button.text = "Параметры: карта ▾" if map_mode else "Параметры: комната ▾"
+	if map_mode and controller != null and SIDE_ONLY_TOOLS.has(controller.tool):
+		controller.set_tool("brush")
 
 
 func _connect_signals() -> void:
@@ -830,6 +918,8 @@ func _on_enemy_preset_changed(_preset_id: String) -> void:
 func _on_data_changed() -> void:
 	if controller != null and controller.room != null:
 		_sync_view_mode_option(controller.room.view_mode)
+		_sync_mode_ui()
+		_update_room_bar()
 	_refresh_info()
 
 
@@ -838,6 +928,7 @@ func _on_room_replaced() -> void:
 	_refresh_enemy_preset_menu()
 	if controller != null and controller.room != null:
 		_sync_view_mode_option(controller.room.view_mode)
+		_sync_mode_ui()
 	_refresh_info()
 
 
@@ -1618,7 +1709,8 @@ func _update_room_bar() -> void:
 	room_option.clear()
 	for index in range(_rooms.size()):
 		var room: RoomData = _rooms[index]
-		room_option.add_item("%d. %s (%dx%d)" % [index + 1, GameConfig.room_type_title(room.room_type), room.width, room.height])
+		var kind: String = "Карта" if room.view_mode == "map" else "Комната"
+		room_option.add_item("%d. %s · %s (%dx%d)" % [index + 1, kind, GameConfig.room_type_title(room.room_type), room.width, room.height])
 	if room_option.item_count > 0:
 		room_option.select(_room_index)
 	room_prev_button.disabled = _room_index <= 0
@@ -1655,7 +1747,7 @@ func _on_room_next_pressed() -> void:
 	_switch_room(_room_index + 1)
 
 
-func _make_blank_room() -> RoomData:
+func _make_blank_room(forced_mode: String = "") -> RoomData:
 	## Новая пустая комната того же размера и режима, что и текущая.
 	var width: int = GameConfig.DEFAULT_ROOM_SIZE.x
 	var height: int = GameConfig.DEFAULT_ROOM_SIZE.y
@@ -1667,21 +1759,33 @@ func _make_blank_room() -> RoomData:
 		room_type = controller.room.room_type
 		view_mode = controller.room.view_mode
 	var room: RoomData = RoomData.new(width, height, room_type)
+	if forced_mode != "" and forced_mode != view_mode:
+		view_mode = forced_mode
+		width = GameConfig.DEFAULT_ROOM_SIZE.x
+		height = GameConfig.DEFAULT_ROOM_SIZE.y
+		room_type = "combat" if view_mode == "side" else "start"
+		room = RoomData.new(width, height, room_type)
 	room.view_mode = view_mode
 	room.name = GameConfig.room_type_title(room_type)
 	return room
 
 
 func _on_room_add_pressed() -> void:
+	_add_document("")
+
+
+func _add_document(view_mode: String) -> void:
+	## view_mode: "side" — комната, "map" — карта мира, "" — как у текущего документа.
+	var fresh: RoomData = _make_blank_room(view_mode)
 	if _rooms.is_empty():
-		_rooms.append(_make_blank_room())
+		_rooms.append(fresh)
 		_room_index = 0
 	else:
 		var insert_at: int = clampi(_room_index + 1, 0, _rooms.size())
-		_rooms.insert(insert_at, _make_blank_room())
+		_rooms.insert(insert_at, fresh)
 		_room_index = insert_at
 	_switch_room(_room_index)
-	_status_text = "Комната %d добавлена." % (_room_index + 1)
+	_status_text = "%s %d добавлена." % ["Карта мира" if fresh.view_mode == "map" else "Комната", _room_index + 1]
 	_refresh_info()
 
 
