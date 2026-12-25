@@ -98,11 +98,13 @@ static func draw_map_ground(canvas: CanvasItem, room: RoomData, view_transform: 
 		return
 	var cell_size: float = float(GameConfig.CELL_SIZE)
 	var half: Vector2 = Vector2(cell_size, cell_size) * 0.5
+	var ground: Dictionary = {}
 	for row in room.get_ordered_entries(GameConfig.LAYER_BACK):
-		if str(row.entry.get("id", "")) != "map_ground":
-			continue
-		var props: Dictionary = row.entry.get("props", {})
-		var cell: Vector2i = row.cell
+		if str(row.entry.get("id", "")) == "map_ground":
+			ground[row.cell] = row.entry.get("props", {})
+	for ground_cell in ground.keys():
+		var props: Dictionary = ground[ground_cell]
+		var cell: Vector2i = ground_cell
 		var tint_text: String = str(props.get("tint", "#ffffff"))
 		var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
 		tint.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
@@ -140,6 +142,122 @@ static func draw_map_ground(canvas: CanvasItem, room: RoomData, view_transform: 
 		canvas.draw_set_transform_matrix(view_transform * placed)
 		canvas.draw_texture_rect_region(texture, Rect2(-half, Vector2(cell_size, cell_size)), source, tint)
 		canvas.draw_set_transform_matrix(view_transform)
+	_draw_ground_blends(canvas, ground, cell_size)
+
+
+const _NEIGHBOURS: Array = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+
+
+static func _ground_key(props: Dictionary) -> String:
+	## Что делает покрытие «одним и тем же» (мягкость границы в ключ не входит).
+	return "%s|%s|%s|%s|%s|%s|%s" % [str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
+		str(props.get("tile_size", GameConfig.CELL_SIZE)), str(props.get("opacity", 1.0)),
+		str(props.get("rot", 0)), str(props.get("flip_x", false)), str(props.get("flip_y", false))]
+
+
+static func _draw_ground_blends(canvas: CanvasItem, ground: Dictionary, cell_size: float) -> void:
+	## Плавные переходы: на стыке разных покрытий соседнее покрытие заходит в клетку
+	## полосой с градиентом прозрачности (от 50% на границе до 0 вглубь).
+	for ground_cell in ground.keys():
+		var cell: Vector2i = ground_cell
+		var own_props: Dictionary = ground[cell]
+		var own_key: String = _ground_key(own_props)
+		for direction in _NEIGHBOURS:
+			var neighbour_cell: Vector2i = cell + direction
+			if not ground.has(neighbour_cell):
+				continue
+			var other_props: Dictionary = ground[neighbour_cell]
+			if _ground_key(other_props) == own_key:
+				continue
+			var depth: float = clampf(float(other_props.get("soft", 1.0)), 0.0, 1.0)
+			if depth <= 0.01:
+				continue
+			_draw_blend_strip(canvas, cell, direction, depth, other_props, cell_size)
+
+
+static func _draw_blend_strip(canvas: CanvasItem, cell: Vector2i, direction: Vector2i, depth: float, props: Dictionary, cell_size: float) -> void:
+	# Полоса внутри клетки у стороны direction; координаты внутри клетки 0..1.
+	var p0: Vector2
+	var p1: Vector2
+	var p2: Vector2
+	var p3: Vector2
+	if direction.x == 1:
+		p0 = Vector2(1.0 - depth, 0.0); p1 = Vector2(1.0, 0.0); p2 = Vector2(1.0, 1.0); p3 = Vector2(1.0 - depth, 1.0)
+	elif direction.x == -1:
+		p0 = Vector2(0.0, 0.0); p1 = Vector2(depth, 0.0); p2 = Vector2(depth, 1.0); p3 = Vector2(0.0, 1.0)
+	elif direction.y == 1:
+		p0 = Vector2(0.0, 1.0 - depth); p1 = Vector2(1.0, 1.0 - depth); p2 = Vector2(1.0, 1.0); p3 = Vector2(0.0, 1.0)
+	else:
+		p0 = Vector2(0.0, 0.0); p1 = Vector2(1.0, 0.0); p2 = Vector2(1.0, depth); p3 = Vector2(0.0, depth)
+	var local: Array = [p0, p1, p2, p3]
+	# Прозрачность: 0.5 на самой границе, 0 на дальнем краю полосы.
+	var tint_text: String = str(props.get("tint", "#ffffff"))
+	var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
+	var base_alpha: float = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0) * 0.5
+	var points: PackedVector2Array = PackedVector2Array()
+	var colors: PackedColorArray = PackedColorArray()
+	for point in local:
+		points.append((Vector2(float(cell.x), float(cell.y)) + point) * cell_size)
+		var near_edge: float = 0.0
+		if direction.x == 1:
+			near_edge = (point.x - (1.0 - depth)) / depth
+		elif direction.x == -1:
+			near_edge = 1.0 - point.x / depth
+		elif direction.y == 1:
+			near_edge = (point.y - (1.0 - depth)) / depth
+		else:
+			near_edge = 1.0 - point.y / depth
+		colors.append(Color(tint.r, tint.g, tint.b, base_alpha * clampf(near_edge, 0.0, 1.0)))
+	var texture_path: String = str(props.get("texture", ""))
+	var texture: Texture2D = null
+	if texture_path != "":
+		texture = BackgroundController._load_texture(texture_path)
+	if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
+		if texture_path != "":
+			for index in range(colors.size()):
+				colors[index] = Color(colors[index].r * 0.4, colors[index].g * 0.4, colors[index].b * 0.4, colors[index].a)
+		canvas.draw_polygon(points, colors)
+		return
+	var corners: PackedVector2Array = _ground_cell_uvs(texture, props, cell)
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for point in local:
+		var top: Vector2 = corners[0].lerp(corners[1], point.x)
+		var bottom: Vector2 = corners[3].lerp(corners[2], point.x)
+		uvs.append(top.lerp(bottom, point.y))
+	canvas.draw_polygon(points, colors, uvs, texture)
+
+
+static func _ground_cell_uvs(texture: Texture2D, props: Dictionary, cell: Vector2i) -> PackedVector2Array:
+	## UV четырёх углов клетки (левый-верх, правый-верх, правый-низ, левый-низ) для данного
+	## покрытия с учётом блока, поворота и отражений (та же логика, что при покраске).
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var block: int = maxi(int(round(float(props.get("tile_size", cell_size)) / cell_size)), 1)
+	var rot: int = posmod(int(props.get("rot", 0)), 4)
+	var flip_x: bool = bool(props.get("flip_x", false))
+	var flip_y: bool = bool(props.get("flip_y", false))
+	var centre: float = float(block - 1) * 0.5
+	var local: Vector2 = Vector2(float(posmod(cell.x, block)) - centre, float(posmod(cell.y, block)) - centre)
+	if flip_x:
+		local.x = -local.x
+	if flip_y:
+		local.y = -local.y
+	for _step in range(rot):
+		local = Vector2(local.y, -local.x)
+	var source_cell: Vector2 = Vector2(roundf(local.x + centre), roundf(local.y + centre))
+	var tex_size: Vector2 = Vector2(float(texture.get_width()), float(texture.get_height()))
+	var piece: Vector2 = tex_size / float(block)
+	var tex_center: Vector2 = (source_cell + Vector2(0.5, 0.5)) * piece
+	var result: PackedVector2Array = PackedVector2Array()
+	for offset in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+		var t: Vector2 = offset
+		if flip_x:
+			t.x = -t.x
+		if flip_y:
+			t.y = -t.y
+		for _step in range(rot):
+			t = Vector2(t.y, -t.x)
+		result.append((tex_center + t * piece) / tex_size)
+	return result
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:

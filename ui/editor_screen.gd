@@ -508,6 +508,10 @@ func _refresh_ground_menu() -> void:
 		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
 	popup.add_separator()
 	popup.add_item("+ Добавить картинку…", 2000)
+	popup.add_separator("Граница между покрытиями")
+	for pair in [[0.0, "Острая"], [0.5, "Средняя"], [1.0, "Плавная"]]:
+		var soft_title: String = "%s %s" % ["✓" if controller != null and is_equal_approx(controller.ground_soft, float(pair[0])) else "  ", str(pair[1])]
+		popup.add_item(soft_title, 3000 + int(float(pair[0]) * 100.0))
 	popup.add_separator("Размер картинки")
 	for cells in [1, 2, 4, 8]:
 		var title: String = "%s %d × %d клеток" % ["✓" if controller != null and controller.ground_tile_cells == cells else "  ", cells, cells]
@@ -540,6 +544,10 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		return
 	if id == 2000:
 		_open_ground_file_dialog()
+		return
+	if id >= 3000:
+		controller.ground_soft = float(id - 3000) / 100.0
+		_activate_ground_brush()
 		return
 	if id >= 1000:
 		controller.ground_tile_cells = id - 1000
