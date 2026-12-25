@@ -498,7 +498,12 @@ func _refresh_ground_menu() -> void:
 	_ground_assets = BackgroundController.list_custom_assets()
 	for index in range(_ground_assets.size()):
 		var asset: Dictionary = _ground_assets[index]
-		popup.add_item("%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)], index + 1)
+		var label: String = "%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)]
+		var thumb: Texture2D = _ground_thumbnail(str(asset.path))
+		if thumb != null:
+			popup.add_icon_item(thumb, label, index + 1)
+		else:
+			popup.add_item(label, index + 1)
 	if _ground_assets.is_empty():
 		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
 	popup.add_separator()
@@ -507,6 +512,27 @@ func _refresh_ground_menu() -> void:
 	for cells in [1, 2, 4, 8]:
 		var title: String = "%s %d × %d клеток" % ["✓" if controller != null and controller.ground_tile_cells == cells else "  ", cells, cells]
 		popup.add_item(title, 1000 + cells)
+
+
+var _ground_thumbs: Dictionary = {}
+
+
+func _ground_thumbnail(path: String) -> Texture2D:
+	## Маленькое превью картинки для меню и кнопки (48×48, кэшируется).
+	if _ground_thumbs.has(path):
+		return _ground_thumbs[path]
+	var thumb: Texture2D = null
+	var image: Image = Image.new()
+	if image.load(path) == OK and not image.is_empty():
+		image.resize(48, 48, Image.INTERPOLATE_BILINEAR)
+		thumb = ImageTexture.create_from_image(image)
+	_ground_thumbs[path] = thumb
+	return thumb
+
+
+func _set_ground_button(path: String, title: String) -> void:
+	ground_menu_button.text = "Покрытие: %s ▾" % title
+	ground_menu_button.icon = _ground_thumbnail(path) if path != "" else null
 
 
 func _on_ground_menu_id_pressed(id: int) -> void:
@@ -521,11 +547,11 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		return
 	if id <= 0 or id > _ground_assets.size():
 		controller.ground_texture = ""
-		ground_menu_button.text = "Покрытие: цвет ▾"
+		_set_ground_button("", "цвет")
 	else:
 		var asset: Dictionary = _ground_assets[id - 1]
 		controller.ground_texture = str(asset.path)
-		ground_menu_button.text = "Покрытие: %s ▾" % str(asset.title)
+		_set_ground_button(str(asset.path), str(asset.title))
 	_activate_ground_brush()
 
 
@@ -548,7 +574,7 @@ func _on_ground_file_selected(path: String) -> void:
 		_refresh_info()
 		return
 	controller.ground_texture = str(result.get("path", ""))
-	ground_menu_button.text = "Покрытие: %s ▾" % controller.ground_texture.get_file().get_basename()
+	_set_ground_button(controller.ground_texture, controller.ground_texture.get_file().get_basename())
 	_activate_ground_brush()
 
 

@@ -878,17 +878,21 @@ static func layer_rect(layer: Dictionary, size: Vector2, shift: Vector2 = Vector
 
 
 static func _draw_tiled_all(canvas: CanvasItem, texture: Texture2D, size: Vector2, tile_size: float, offset: Vector2) -> void:
-	## Плитка по всей комнате (обе оси) одним вызовом: UV с повтором текстуры.
+	## Плитка по всей комнате (обе оси) обычными вызовами, без повтора текстуры на GPU.
 	var tile_w: float = maxf(tile_size, 16.0)
 	var tile_h: float = tile_w * float(texture.get_height()) / float(texture.get_width())
-	var points: PackedVector2Array = PackedVector2Array([
-		Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y)])
-	var uvs: PackedVector2Array = PackedVector2Array()
-	for point in points:
-		uvs.append(Vector2((point.x - offset.x) / tile_w, (point.y - offset.y) / tile_h))
-	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	canvas.draw_colored_polygon(points, Color.WHITE, uvs, texture)
-	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+	while (size.x / tile_w + 1.0) * (size.y / tile_h + 1.0) > 20000.0:
+		tile_w *= 1.5
+		tile_h *= 1.5
+	var start_x: float = fposmod(offset.x, tile_w) - tile_w
+	var start_y: float = fposmod(offset.y, tile_h) - tile_h
+	var y: float = start_y
+	while y < size.y:
+		var x: float = start_x
+		while x < size.x:
+			canvas.draw_texture_rect(texture, Rect2(x, y, tile_w, tile_h), false)
+			x += tile_w
+		y += tile_h
 
 
 static func _draw_tiled_x(canvas: CanvasItem, texture: Texture2D, rect: Rect2, limit_x: float) -> void:

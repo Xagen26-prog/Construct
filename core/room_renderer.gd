@@ -88,91 +88,58 @@ static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") ->
 static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY, time: float = 0.0) -> void:
 	## База → слои параллакса → пропы. Вся логика в BackgroundController.
 	BackgroundController.draw(canvas, room, BackgroundController.config_for_room(room), parallax, view_transform, time)
-	draw_map_ground(canvas, room)
+	draw_map_ground(canvas, room, view_transform)
 
 
-static func draw_map_ground(canvas: CanvasItem, room: RoomData) -> void:
-	## Покрытие карты мира: клетки, закрашенные кистью. Соседние клетки с одинаковыми
-	## настройками склеиваются в полосы, а текстура ложится единым полотном (без швов).
+static func draw_map_ground(canvas: CanvasItem, room: RoomData, view_transform: Transform2D = Transform2D.IDENTITY) -> void:
+	## Покрытие карты мира: каждая закрашенная клетка рисуется своим куском картинки.
+	## Без повтора текстуры на GPU: он включается на весь объект сразу и ломает остальное.
 	if room == null or room.view_mode != "map":
 		return
 	var cell_size: float = float(GameConfig.CELL_SIZE)
-	var by_cell: Dictionary = {}
+	var half: Vector2 = Vector2(cell_size, cell_size) * 0.5
 	for row in room.get_ordered_entries(GameConfig.LAYER_BACK):
-		if str(row.entry.get("id", "")) == "map_ground":
-			by_cell[row.cell] = row.entry.get("props", {})
-	if by_cell.is_empty():
-		return
-	var cells: Array = by_cell.keys()
-	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return a.y < b.y or (a.y == b.y and a.x < b.x))
-	var index: int = 0
-	while index < cells.size():
-		var start: Vector2i = cells[index]
-		var props: Dictionary = by_cell[start]
-		var key: String = _ground_key(props)
-		var length: int = 1
-		while index + length < cells.size():
-			var next_cell: Vector2i = cells[index + length]
-			if next_cell.y != start.y or next_cell.x != start.x + length or _ground_key(by_cell[next_cell]) != key:
-				break
-			length += 1
-		_draw_ground_run(canvas, props, Rect2(Vector2(float(start.x), float(start.y)) * cell_size, Vector2(float(length), 1.0) * cell_size))
-		index += length
-
-
-static func _ground_key(props: Dictionary) -> String:
-	return "%s|%s|%s|%s|%s|%s|%s" % [str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
-		str(props.get("tile_size", GameConfig.CELL_SIZE)), str(props.get("opacity", 1.0)),
-		str(props.get("rot", 0)), str(props.get("flip_x", false)), str(props.get("flip_y", false))]
-
-
-static func _draw_ground_run(canvas: CanvasItem, props: Dictionary, rect: Rect2) -> void:
-	var tint_text: String = str(props.get("tint", "#ffffff"))
-	var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
-	tint.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
-	var texture_path: String = str(props.get("texture", ""))
-	var texture: Texture2D = null
-	if texture_path != "":
-		texture = BackgroundController._load_texture(texture_path)
-	if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
-		if texture_path == "":
-			canvas.draw_rect(rect, tint)
-		else:
-			canvas.draw_rect(rect, Color(tint.r * 0.4, tint.g * 0.4, tint.b * 0.4, tint.a))
-		return
-	var points: PackedVector2Array = PackedVector2Array([
-		rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
-	# Плитка квадратная и выровнена по сетке: при размере в 1 клетку картинка целиком
-	# лежит в каждой клетке (как плитка тайлсета), при 2+ клетках — одна картинка на блок.
-	var tile: float = maxf(float(props.get("tile_size", GameConfig.CELL_SIZE)), 16.0)
-	var uvs: PackedVector2Array = PackedVector2Array()
-	var rot: int = posmod(int(props.get("rot", 0)), 4)
-	var flip_x: bool = bool(props.get("flip_x", false))
-	var flip_y: bool = bool(props.get("flip_y", false))
-	for point in points:
-		var u: float = point.x / tile
-		var v: float = point.y / tile
+		if str(row.entry.get("id", "")) != "map_ground":
+			continue
+		var props: Dictionary = row.entry.get("props", {})
+		var cell: Vector2i = row.cell
+		var tint_text: String = str(props.get("tint", "#ffffff"))
+		var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
+		tint.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
+		var origin: Vector2 = Vector2(float(cell.x), float(cell.y)) * cell_size
+		var texture_path: String = str(props.get("texture", ""))
+		var texture: Texture2D = null
+		if texture_path != "":
+			texture = BackgroundController._load_texture(texture_path)
+		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
+			var fill: Color = tint if texture_path == "" else Color(tint.r * 0.4, tint.g * 0.4, tint.b * 0.4, tint.a)
+			canvas.draw_rect(Rect2(origin, Vector2(cell_size, cell_size)), fill)
+			continue
+		var block: int = maxi(int(round(float(props.get("tile_size", cell_size)) / cell_size)), 1)
+		var rot: int = posmod(int(props.get("rot", 0)), 4)
+		var flip_x: bool = bool(props.get("flip_x", false))
+		var flip_y: bool = bool(props.get("flip_y", false))
+		# Положение клетки внутри блока block×block и соответствующая клетка картинки.
+		var centre: float = float(block - 1) * 0.5
+		var local: Vector2 = Vector2(float(posmod(cell.x, block)) - centre, float(posmod(cell.y, block)) - centre)
 		if flip_x:
-			u = -u
+			local.x = -local.x
 		if flip_y:
-			v = -v
-		match rot:
-			1:
-				var t1: float = u
-				u = v
-				v = -t1
-			2:
-				u = -u
-				v = -v
-			3:
-				var t3: float = u
-				u = -v
-				v = t3
-		uvs.append(Vector2(u, v))
-	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	canvas.draw_colored_polygon(points, tint, uvs, texture)
-	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+			local.y = -local.y
+		for _step in range(rot):
+			local = Vector2(local.y, -local.x)
+		var source_cell: Vector2 = local + Vector2(centre, centre)
+		var piece: Vector2 = Vector2(float(texture.get_width()), float(texture.get_height())) / float(block)
+		var source: Rect2 = Rect2(Vector2(roundf(source_cell.x), roundf(source_cell.y)) * piece, piece)
+		if rot == 0 and not flip_x and not flip_y:
+			canvas.draw_texture_rect_region(texture, Rect2(origin, Vector2(cell_size, cell_size)), source, tint)
+			continue
+		var linear: Transform2D = Transform2D(Vector2(-1.0 if flip_x else 1.0, 0.0), Vector2(0.0, -1.0 if flip_y else 1.0), Vector2.ZERO) \
+			* Transform2D(float(rot) * PI * 0.5, Vector2.ZERO)
+		var placed: Transform2D = Transform2D(linear.x, linear.y, origin + half)
+		canvas.draw_set_transform_matrix(view_transform * placed)
+		canvas.draw_texture_rect_region(texture, Rect2(-half, Vector2(cell_size, cell_size)), source, tint)
+		canvas.draw_set_transform_matrix(view_transform)
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:
