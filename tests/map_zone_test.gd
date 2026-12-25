@@ -11,7 +11,11 @@ func _check(condition: bool, message: String) -> void:
 		print("FAIL: ", message)
 
 
-func _init() -> void:
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
 	var room: RoomData = RoomData.new(40, 30, "start")
 	room.view_mode = "map"
 	room.set_entry(GameConfig.LAYER_BACK, Vector2i(2, 3), {"id": "map_zone", "props": {"cells_w": 10, "cells_h": 5, "tint": "#ff0000"}})
