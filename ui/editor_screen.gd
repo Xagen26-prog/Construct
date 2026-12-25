@@ -486,10 +486,18 @@ func _refresh_ground_menu() -> void:
 		popup.add_item("%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)], index + 1)
 	if _ground_assets.is_empty():
 		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
+	popup.add_separator("Размер картинки")
+	for cells in [1, 2, 4, 8]:
+		var title: String = "%s %d × %d клеток" % ["✓" if controller != null and controller.ground_tile_cells == cells else "  ", cells, cells]
+		popup.add_item(title, 1000 + cells)
 
 
 func _on_ground_menu_id_pressed(id: int) -> void:
 	if controller == null:
+		return
+	if id >= 1000:
+		controller.ground_tile_cells = id - 1000
+		_activate_ground_brush()
 		return
 	if id <= 0 or id > _ground_assets.size():
 		controller.ground_texture = ""

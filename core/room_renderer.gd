@@ -123,7 +123,7 @@ static func draw_map_ground(canvas: CanvasItem, room: RoomData) -> void:
 
 static func _ground_key(props: Dictionary) -> String:
 	return "%s|%s|%s|%s" % [str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
-		str(props.get("tile_size", 512)), str(props.get("opacity", 1.0))]
+		str(props.get("tile_size", GameConfig.CELL_SIZE)), str(props.get("opacity", 1.0))]
 
 
 static func _draw_ground_run(canvas: CanvasItem, props: Dictionary, rect: Rect2) -> void:
@@ -142,11 +142,12 @@ static func _draw_ground_run(canvas: CanvasItem, props: Dictionary, rect: Rect2)
 		return
 	var points: PackedVector2Array = PackedVector2Array([
 		rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
-	var tile_w: float = maxf(float(props.get("tile_size", 512)), 16.0)
-	var tile_h: float = tile_w * float(texture.get_height()) / float(texture.get_width())
+	# Плитка квадратная и выровнена по сетке: при размере в 1 клетку картинка целиком
+	# лежит в каждой клетке (как плитка тайлсета), при 2+ клетках — одна картинка на блок.
+	var tile: float = maxf(float(props.get("tile_size", GameConfig.CELL_SIZE)), 16.0)
 	var uvs: PackedVector2Array = PackedVector2Array()
 	for point in points:
-		uvs.append(Vector2(point.x / tile_w, point.y / tile_h))
+		uvs.append(Vector2(point.x / tile, point.y / tile))
 	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	canvas.draw_colored_polygon(points, tint, uvs, texture)
 	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
