@@ -40,7 +40,7 @@ var ground_soft: float = 1.0  ## глубина плавного переход�
 var ground_rot: int = 0  ## поворот покрытия, ×90° по часовой
 var ground_flip_x: bool = false
 var ground_flip_y: bool = false
-var ground_tile_cells: int = 1  ## сколько клеток занимает одна картинка покрытия
+var ground_tile_cells: int = 4  ## сколько клеток занимает одна картинка покрытия
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
