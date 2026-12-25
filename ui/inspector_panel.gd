@@ -1346,6 +1346,34 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 		check.toggled.connect(_on_bool_toggled.bind(key, is_preset))
 		_content.add_child(check)
 
+	elif type_name == "string" and bool(schema.get("asset", false)):
+		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		var asset_option: OptionButton = OptionButton.new()
+		asset_option.custom_minimum_size = Vector2(0.0, 48.0)
+		asset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		asset_option.focus_mode = Control.FOCUS_NONE
+		asset_option.clip_text = true
+		asset_option.add_item("— нет —")
+		asset_option.set_item_metadata(0, "")
+		var current_path: String = str(value)
+		var selected_asset: int = 0
+		for asset in BackgroundController.list_custom_assets():
+			asset_option.add_item("%s (%s, %dx%d)" % [str(asset.title), str(asset.kind), int(asset.width), int(asset.height)])
+			var asset_index: int = asset_option.item_count - 1
+			asset_option.set_item_metadata(asset_index, str(asset.path))
+			if str(asset.path) == current_path:
+				selected_asset = asset_index
+		if current_path != "" and selected_asset == 0:
+			asset_option.add_item(current_path.get_file())
+			asset_option.set_item_metadata(asset_option.item_count - 1, current_path)
+			selected_asset = asset_option.item_count - 1
+		asset_option.select(selected_asset)
+		asset_option.item_selected.connect(func(index: int) -> void:
+			_apply_value(key, str(asset_option.get_item_metadata(index)), is_preset)
+		)
+		_content.add_child(asset_option)
+		_content.add_child(UiKit.label("Новые картинки добавляются в «Параметры → Фон…».", 12, GamePalette.TEXT_MUTED, true))
+
 	elif type_name == "string":
 		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
 		var edit: LineEdit = LineEdit.new()

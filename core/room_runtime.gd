@@ -235,6 +235,8 @@ func _build_entities(room: RoomData) -> void:
 			var cell: Vector2i = row.cell
 			var entry: Dictionary = row.entry
 			var item_id: String = str(entry.get("id", ""))
+			if item_id == "map_zone":
+				continue  # зона карты — только рисунок фона (RoomRenderer.draw_map_zones)
 			if Registry.is_marker(item_id):
 				continue  # маркеры использует RunScreen / зоны дверей, не сцены
 			var props: Dictionary = entry.get("props", {})

@@ -535,6 +535,24 @@ const ITEMS: Array = [
 	{
 		"id": "map_decor", "name": "Декор карты", "category": "map", "layer": "back",
 		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/crystal.svg",
-		"color": "#38bdf8", "modes": ["map"], "props": [],
+		"color": "#38bdf8", "modes": ["map"],
+		"props": [
+			{"key": "image", "label": "Картинка (из библиотеки фона)", "type": "string", "asset": true, "max_len": 260, "default": ""},
+			{"key": "size", "label": "Размер, px", "type": "int", "min": 16, "max": 1024, "step": 8, "default": 96},
+			{"key": "tint", "label": "Оттенок (#rrggbb)", "type": "string", "max_len": 9, "default": "#ffffff"},
+		],
+	},
+	{
+		"id": "map_zone", "name": "Зона карты", "category": "map", "layer": "back",
+		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/crystal.svg",
+		"color": "#a78bfa", "modes": ["map"],
+		"props": [
+			{"key": "cells_w", "label": "Ширина, клеток", "type": "int", "min": 1, "max": 200, "step": 1, "default": 10},
+			{"key": "cells_h", "label": "Высота, клеток", "type": "int", "min": 1, "max": 200, "step": 1, "default": 8},
+			{"key": "texture", "label": "Текстура (плиткой)", "type": "string", "asset": true, "max_len": 260, "default": ""},
+			{"key": "tile_size", "label": "Размер плитки, px", "type": "int", "min": 64, "max": 2048, "step": 32, "default": 512},
+			{"key": "tint", "label": "Оттенок (#rrggbb)", "type": "string", "max_len": 9, "default": "#ffffff"},
+			{"key": "opacity", "label": "Непрозрачность", "type": "float", "min": 0.1, "max": 1.0, "step": 0.05, "default": 1.0},
+		],
 	},
 ]

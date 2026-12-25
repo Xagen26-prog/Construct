@@ -563,6 +563,17 @@ func _build_base_tab() -> void:
 			_refresh_preview()
 		)
 		_tab_host.add_child(base_tile_check)
+		var base_tile_all: CheckBox = CheckBox.new()
+		base_tile_all.text = "Плитка по всей комнате (X и Y) — для карты мира"
+		base_tile_all.button_pressed = bool(base.get("tile", false))
+		base_tile_all.toggled.connect(func(pressed: bool) -> void:
+			_ensure_config()
+			_config.base["tile"] = pressed
+			_set_message("База повторяется плиткой по всей комнате." if pressed else "Плитка по всей комнате выключена.")
+			_refresh_preview()
+		)
+		_tab_host.add_child(base_tile_all)
+		_add_slider(_tab_host, "Размер плитки, px", base, "tile_size", 64.0, 2048.0, 32.0, 512.0, 0)
 	else:
 		_tab_host.add_child(UiKit.label("Заливка, градиент и шейдер всегда занимают всю комнату. Для картинки выберите тип «Картинка с ПК» или перетащите файл в окно. Картинка открывается в оригинальном размере, её можно двигать, менять размер и включить повтор по X.", 12, GamePalette.TEXT_MUTED, true))
 

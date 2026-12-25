@@ -129,7 +129,7 @@ static func config_for_room(room: RoomData) -> Dictionary:
 
 
 static func default_base() -> Dictionary:
-	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false, "autoscroll_x": 0.02, "autoscroll_y": 0.0, "scroll_scale_x": 0.0, "scroll_scale_y": 0.0}
+	return {"mode": "solid", "color": "#16233a", "color2": "#0b1322", "path": "", "shader": "gradient_grain", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "tile_x": false, "tile": false, "tile_size": 512.0, "autoscroll_x": 0.02, "autoscroll_y": 0.0, "scroll_scale_x": 0.0, "scroll_scale_y": 0.0}
 
 
 static func base_rect(base: Dictionary, size: Vector2) -> Rect2:
@@ -233,6 +233,8 @@ static func normalize_config(raw: Variant, warnings: Array = []) -> Dictionary:
 		base_out.w = _clamp_float(base.get("w", 1.0), 0.05, 4.0, 1.0)
 		base_out.h = _clamp_float(base.get("h", 1.0), 0.05, 4.0, 1.0)
 		base_out.tile_x = bool(base.get("tile_x", false))
+		base_out.tile = bool(base.get("tile", false))
+		base_out.tile_size = _clamp_float(base.get("tile_size", 512.0), 64.0, 2048.0, 512.0)
 		base_out.autoscroll_x = _auto_scroll_value(base, "x")
 		base_out.autoscroll_y = _auto_scroll_value(base, "y")
 		# Реакция базы на движение игрока (параллакс-сдвиг). 0.0 — нет реакции.
@@ -829,7 +831,9 @@ static func _draw_base(canvas: CanvasItem, base: Dictionary, size: Vector2, shif
 				var base_scroll_y: float = _base_scroll_scale(base, "y")
 				image_rect.position.x -= clampf(shift.x, -1.0, 1.0) * base_scroll_x * size.x * 0.5
 				image_rect.position.y -= clampf(shift.y, -1.0, 1.0) * base_scroll_y * size.y * 0.5
-				if bool(base.get("tile_x", false)):
+				if bool(base.get("tile", false)):
+					_draw_tiled_all(canvas, texture, size, float(base.get("tile_size", 512.0)), image_rect.position)
+				elif bool(base.get("tile_x", false)):
 					_draw_tiled_x(canvas, texture, image_rect, size.x)
 				else:
 					canvas.draw_texture_rect(texture, image_rect, false)
@@ -871,6 +875,20 @@ static func layer_rect(layer: Dictionary, size: Vector2, shift: Vector2 = Vector
 		x = float(layer.get("x", 0.0)) * size.x + shift_x + auto_shift_x
 		w = size.x
 	return Rect2(x, y, w, h)
+
+
+static func _draw_tiled_all(canvas: CanvasItem, texture: Texture2D, size: Vector2, tile_size: float, offset: Vector2) -> void:
+	## Плитка по всей комнате (обе оси) одним вызовом: UV с повтором текстуры.
+	var tile_w: float = maxf(tile_size, 16.0)
+	var tile_h: float = tile_w * float(texture.get_height()) / float(texture.get_width())
+	var points: PackedVector2Array = PackedVector2Array([
+		Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y)])
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for point in points:
+		uvs.append(Vector2((point.x - offset.x) / tile_w, (point.y - offset.y) / tile_h))
+	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	canvas.draw_colored_polygon(points, Color.WHITE, uvs, texture)
+	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
 
 static func _draw_tiled_x(canvas: CanvasItem, texture: Texture2D, rect: Rect2, limit_x: float) -> void:

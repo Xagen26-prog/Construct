@@ -20,6 +20,22 @@ static func draw_entry(canvas: CanvasItem, entry: Dictionary, center: Vector2, a
 	if Registry.is_solid_tile(item_id) or Registry.is_one_way(item_id):
 		_draw_tile_preview(canvas, item_id, center, alpha)
 		return
+	if item_id == "map_zone":
+		_draw_map_zone_marker(canvas, entry, center, alpha)
+		return
+	if item_id == "map_decor":
+		var decor_props: Dictionary = entry.get("props", {})
+		var decor_path: String = str(decor_props.get("image", ""))
+		if decor_path != "":
+			var decor_tex: Texture2D = BackgroundController._load_texture(decor_path)
+			if decor_tex != null and decor_tex.get_width() > 0:
+				var decor_size: float = clampf(float(decor_props.get("size", 96)), 16.0, 1024.0)
+				var decor_dest: Vector2 = Vector2(decor_size, decor_size * float(decor_tex.get_height()) / float(decor_tex.get_width()))
+				var tint_text: String = str(decor_props.get("tint", "#ffffff"))
+				var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
+				tint.a *= alpha
+				canvas.draw_texture_rect(decor_tex, Rect2(center - decor_dest * 0.5, decor_dest), false, tint)
+				return
 	match item_id:
 		"spikes":
 			_draw_spikes(canvas, center, alpha)
@@ -414,3 +430,16 @@ static func _draw_fallback(canvas: CanvasItem, center: Vector2, alpha: float, co
 	canvas.draw_colored_polygon(diamond, _c(color, alpha))
 	canvas.draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), _c(color.darkened(0.45), alpha), 2.5)
 	canvas.draw_circle(center, 4.5, _c(color.lightened(0.5), alpha))
+
+
+static func _draw_map_zone_marker(canvas: CanvasItem, entry: Dictionary, center: Vector2, alpha: float) -> void:
+	## В редакторе: рамка зоны и значок в её левом верхнем углу (клетка зоны).
+	var props: Dictionary = entry.get("props", {})
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var top_left: Vector2 = center - Vector2(cell_size, cell_size) * 0.5
+	var rect: Rect2 = Rect2(top_left, Vector2(
+		float(maxi(int(props.get("cells_w", 10)), 1)), float(maxi(int(props.get("cells_h", 8)), 1))) * cell_size)
+	var line: Color = Color(0.65, 0.55, 0.98, 0.9 * alpha)
+	canvas.draw_rect(rect, line, false, 3.0)
+	canvas.draw_rect(Rect2(top_left, Vector2(cell_size, cell_size)), Color(0.65, 0.55, 0.98, 0.45 * alpha))
+	canvas.draw_rect(Rect2(top_left, Vector2(cell_size, cell_size)), line, false, 2.0)

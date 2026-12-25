@@ -6,6 +6,9 @@ extends Node2D
 var item_kind: String = "torch"
 var lit: bool = true
 var color_name: String = "crimson"
+var image_texture: Texture2D = null
+var image_size: float = 96.0
+var image_tint: Color = Color.WHITE
 
 
 func set_item_id(item_id: String) -> void:
@@ -18,6 +21,14 @@ func _ready() -> void:
 
 func apply_props(props: Dictionary) -> void:
 	lit = bool(props.get("lit", true))
+	image_texture = null
+	if item_kind == "map_decor":
+		var image_path: String = str(props.get("image", ""))
+		if image_path != "":
+			image_texture = BackgroundController._load_texture(image_path)
+		image_size = clampf(float(props.get("size", 96)), 16.0, 1024.0)
+		var tint_text: String = str(props.get("tint", "#ffffff"))
+		image_tint = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
 	match item_kind:
 		"banner":
 			var raw_banner: String = str(props.get("color", "crimson"))
@@ -31,6 +42,11 @@ func apply_props(props: Dictionary) -> void:
 
 
 func _draw() -> void:
+	if image_texture != null and image_texture.get_width() > 0:
+		var ratio: float = float(image_texture.get_height()) / float(image_texture.get_width())
+		var dest: Vector2 = Vector2(image_size, image_size * ratio)
+		draw_texture_rect(image_texture, Rect2(-dest * 0.5, dest), false, image_tint)
+		return
 	match item_kind:
 		"banner":
 			_draw_banner()
