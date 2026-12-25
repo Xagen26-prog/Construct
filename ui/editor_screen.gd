@@ -513,7 +513,7 @@ func _refresh_ground_menu() -> void:
 		var soft_title: String = "%s %s" % ["✓" if controller != null and is_equal_approx(controller.ground_soft, float(pair[0])) else "  ", str(pair[1])]
 		popup.add_item(soft_title, 3000 + int(float(pair[0]) * 100.0))
 	popup.add_separator("Размер картинки")
-	for cells in [1, 2, 4, 8, 16]:
+	for cells in [1, 2, 4, 8]:
 		var title: String = "%s %d × %d клеток" % ["✓" if controller != null and controller.ground_tile_cells == cells else "  ", cells, cells]
 		popup.add_item(title, 1000 + cells)
 
