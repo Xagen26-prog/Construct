@@ -508,6 +508,20 @@ func _refresh_ground_menu() -> void:
 		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
 	popup.add_separator()
 	popup.add_item("+ Добавить картинку…", 2000)
+	if not _ground_assets.is_empty():
+		var delete_popup: PopupMenu = PopupMenu.new()
+		delete_popup.name = "GroundDeleteMenu"
+		delete_popup.add_theme_font_size_override("font_size", 15)
+		for index in range(_ground_assets.size()):
+			var del_asset: Dictionary = _ground_assets[index]
+			var del_thumb: Texture2D = _ground_thumbnail(str(del_asset.path))
+			if del_thumb != null:
+				delete_popup.add_icon_item(del_thumb, str(del_asset.title), index)
+			else:
+				delete_popup.add_item(str(del_asset.title), index)
+		delete_popup.id_pressed.connect(_on_ground_delete_chosen)
+		popup.add_child(delete_popup)
+		popup.add_submenu_node_item("Удалить картинку…", delete_popup)
 	popup.add_separator("Граница между покрытиями")
 	for pair in [[0.0, "Острая"], [0.5, "Средняя"], [1.0, "Плавная"]]:
 		var soft_title: String = "%s %s" % ["✓" if controller != null and is_equal_approx(controller.ground_soft, float(pair[0])) else "  ", str(pair[1])]
@@ -537,6 +551,22 @@ func _ground_thumbnail(path: String) -> Texture2D:
 func _set_ground_button(path: String, title: String) -> void:
 	ground_menu_button.text = "Покрытие: %s ▾" % title
 	ground_menu_button.icon = _ground_thumbnail(path) if path != "" else null
+
+
+func _on_ground_delete_chosen(index: int) -> void:
+	if index < 0 or index >= _ground_assets.size():
+		return
+	var asset: Dictionary = _ground_assets[index]
+	var path: String = str(asset.path)
+	var result: Dictionary = BackgroundController.delete_custom_asset(path)
+	_status_text = str(result.get("message", ""))
+	if bool(result.get("ok", false)):
+		_ground_thumbs.erase(path)
+		if controller != null and controller.ground_texture == path:
+			controller.ground_texture = ""
+			_set_ground_button("", "цвет")
+		_status_text = "Картинка «%s» удалена. Клетки, где она была, станут тёмными: перекрась их." % str(asset.title)
+	_refresh_info()
 
 
 func _on_ground_menu_id_pressed(id: int) -> void:

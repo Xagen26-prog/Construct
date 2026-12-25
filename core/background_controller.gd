@@ -727,6 +727,24 @@ static func import_image(source_path: String, kind: String) -> Dictionary:
 	}
 
 
+static func delete_custom_asset(path: String) -> Dictionary:
+	## Удаляет загруженную картинку из библиотеки (только из папок кастомных ассетов).
+	var in_custom: bool = false
+	for root in [CUSTOM_ROOT_RES, CUSTOM_ROOT_USER]:
+		if path.begins_with(str(root) + "/"):
+			in_custom = true
+	if not in_custom or ".." in path:
+		return {"ok": false, "message": "Эту картинку нельзя удалить."}
+	if not FileAccess.file_exists(path):
+		return {"ok": false, "message": "Файл уже удалён."}
+	var absolute: String = ProjectSettings.globalize_path(path) if path.begins_with("res://") else path
+	var err: int = DirAccess.remove_absolute(absolute)
+	if err != OK:
+		return {"ok": false, "message": "Не удалось удалить файл (код %d)." % err}
+	_textures.erase(path)
+	return {"ok": true, "message": "Картинка удалена."}
+
+
 static func list_custom_assets(kind: String = "") -> Array:
 	## Уже загруженные кастомные ассеты: [{path, title, kind, width, height}].
 	var result: Array = []
