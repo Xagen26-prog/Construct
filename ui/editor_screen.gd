@@ -494,6 +494,10 @@ func _refresh_ground_menu() -> void:
 		return
 	var popup: PopupMenu = ground_menu_button.get_popup()
 	popup.clear()
+	for old_child in popup.get_children():
+		if old_child is PopupMenu:
+			old_child.queue_free()
+			popup.remove_child(old_child)
 	popup.add_item("Просто цвет (без текстуры)", 0)
 	_ground_assets = BackgroundController.list_custom_assets()
 	for index in range(_ground_assets.size()):
