@@ -543,12 +543,10 @@ const ITEMS: Array = [
 		],
 	},
 	{
-		"id": "map_zone", "name": "Зона карты", "category": "map", "layer": "back",
+		"id": "map_ground", "name": "Покрытие карты", "category": "map", "layer": "back",
 		"scene": "res://entities/decor_prop.tscn", "icon": "res://registry/icons/crystal.svg",
-		"color": "#a78bfa", "modes": ["map"],
+		"color": "#a78bfa", "modes": ["map"], "fillable": true,
 		"props": [
-			{"key": "cells_w", "label": "Ширина, клеток", "type": "int", "min": 1, "max": 200, "step": 1, "default": 10},
-			{"key": "cells_h", "label": "Высота, клеток", "type": "int", "min": 1, "max": 200, "step": 1, "default": 8},
 			{"key": "texture", "label": "Текстура (плиткой)", "type": "string", "asset": true, "max_len": 260, "default": ""},
 			{"key": "tile_size", "label": "Размер плитки, px", "type": "int", "min": 64, "max": 2048, "step": 32, "default": 512},
 			{"key": "tint", "label": "Оттенок (#rrggbb)", "type": "string", "max_len": 9, "default": "#ffffff"},

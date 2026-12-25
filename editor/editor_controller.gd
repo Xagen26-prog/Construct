@@ -34,6 +34,8 @@ const OBJECT_LAYER: String = "objects"
 var room: RoomData
 var tool: String = "brush"
 var active_item_id: String = "stone"
+var ground_texture: String = ""  ## текстура для «Покрытия карты» (путь из библиотеки)
+var ground_tint: String = "#ffffff"
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
@@ -428,6 +430,11 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 		var props: Dictionary = entry.get("props", {})
 		props["preset_id"] = active_enemy_preset_id
 		entry["props"] = props
+	elif item_id == "map_ground":
+		var ground_props: Dictionary = entry.get("props", {})
+		ground_props["texture"] = ground_texture
+		ground_props["tint"] = ground_tint
+		entry["props"] = ground_props
 	return entry
 
 
@@ -1055,11 +1062,13 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 	_flush_preview()
 	var layer_name: String = Registry.layer_for(item_id)
 	var before_here: Variant = room.get_entry(layer_name, cell)
-	if before_here != null and str(before_here.id) == item_id:
-		return false
 	var after_entry: Dictionary = _make_entry_with_preset(item_id)
 	if after_entry.is_empty():
 		return false
+	if before_here != null and str(before_here.id) == item_id:
+		# Покрытие можно перекрашивать другой текстурой; остальные детали — нет.
+		if item_id != "map_ground" or _entries_equal(before_here, after_entry):
+			return false
 	var changes: Array = []
 	if Registry.is_single(item_id):
 		for row in room.get_ordered_entries(layer_name):

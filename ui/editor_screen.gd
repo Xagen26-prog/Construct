@@ -54,6 +54,9 @@ var view_mode_option: OptionButton
 var zoom_label: Label
 var hand_button: Button
 var enemy_preset_button: MenuButton
+var ground_menu_button: MenuButton
+var ground_tint_picker: ColorPickerButton
+var _ground_assets: Array = []
 var enemy_preset_menu: PopupMenu
 var info_label: Label
 var modal_layer: Control
@@ -368,6 +371,28 @@ func _build_topbar() -> void:
 	row3.add_child(enemy_preset_button)
 	_refresh_enemy_preset_menu()
 
+	# Покрытие карты мира: текстура из библиотеки + оттенок; красится кистью/рамкой.
+	ground_menu_button = MenuButton.new()
+	ground_menu_button.name = "GroundMenuButton"
+	ground_menu_button.text = "Покрытие: цвет ▾"
+	ground_menu_button.custom_minimum_size = Vector2(220.0, 48.0)
+	ground_menu_button.focus_mode = Control.FOCUS_NONE
+	ground_menu_button.clip_text = true
+	ground_menu_button.add_theme_font_size_override("font_size", 14)
+	var ground_popup: PopupMenu = ground_menu_button.get_popup()
+	ground_popup.add_theme_font_size_override("font_size", 15)
+	ground_popup.about_to_popup.connect(_refresh_ground_menu)
+	ground_popup.id_pressed.connect(_on_ground_menu_id_pressed)
+	row3.add_child(ground_menu_button)
+	ground_tint_picker = ColorPickerButton.new()
+	ground_tint_picker.name = "GroundTintPicker"
+	ground_tint_picker.edit_alpha = false
+	ground_tint_picker.color = Color.WHITE
+	ground_tint_picker.custom_minimum_size = Vector2(64.0, 48.0)
+	ground_tint_picker.focus_mode = Control.FOCUS_NONE
+	ground_tint_picker.color_changed.connect(_on_ground_tint_changed)
+	row3.add_child(ground_tint_picker)
+
 	row3.add_child(VSeparator.new())
 	var zoom_out_button: Button = UiKit.button("−", false, 48, 48)
 	zoom_out_button.add_theme_font_size_override("font_size", 22)
@@ -449,6 +474,48 @@ func _toggle_params_popup() -> void:
 	params_popup.popup(Rect2i(Vector2i(origin), Vector2i(340, 0)))
 
 
+func _refresh_ground_menu() -> void:
+	if ground_menu_button == null:
+		return
+	var popup: PopupMenu = ground_menu_button.get_popup()
+	popup.clear()
+	popup.add_item("Просто цвет (без текстуры)", 0)
+	_ground_assets = BackgroundController.list_custom_assets()
+	for index in range(_ground_assets.size()):
+		var asset: Dictionary = _ground_assets[index]
+		popup.add_item("%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)], index + 1)
+	if _ground_assets.is_empty():
+		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
+
+
+func _on_ground_menu_id_pressed(id: int) -> void:
+	if controller == null:
+		return
+	if id <= 0 or id > _ground_assets.size():
+		controller.ground_texture = ""
+		ground_menu_button.text = "Покрытие: цвет ▾"
+	else:
+		var asset: Dictionary = _ground_assets[id - 1]
+		controller.ground_texture = str(asset.path)
+		ground_menu_button.text = "Покрытие: %s ▾" % str(asset.title)
+	_activate_ground_brush()
+
+
+func _on_ground_tint_changed(color: Color) -> void:
+	if controller == null:
+		return
+	controller.ground_tint = "#" + color.to_html(false)
+	_activate_ground_brush()
+
+
+func _activate_ground_brush() -> void:
+	controller.set_active_item("map_ground")
+	if controller.tool != "brush" and controller.tool != "rect":
+		controller.set_tool("brush")
+	_status_text = "Покрытие выбрано: красить кистью или рамкой, стирать ластиком."
+	_refresh_info()
+
+
 func _on_game_menu_id_pressed(id: int) -> void:
 	match id:
 		0:
@@ -476,6 +543,10 @@ func _sync_mode_ui() -> void:
 			tool_button.visible = not map_mode
 	if enemy_preset_button != null:
 		enemy_preset_button.visible = not map_mode
+	if ground_menu_button != null:
+		ground_menu_button.visible = map_mode
+	if ground_tint_picker != null:
+		ground_tint_picker.visible = map_mode
 	if room_type_option != null:
 		room_type_option.disabled = map_mode
 	if params_button != null:

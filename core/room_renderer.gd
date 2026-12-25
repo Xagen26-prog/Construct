@@ -88,52 +88,68 @@ static func autotile_mask(room: RoomData, cell: Vector2i, group: String = "") ->
 static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector2 = Vector2.ZERO, view_transform: Transform2D = Transform2D.IDENTITY, time: float = 0.0) -> void:
 	## База → слои параллакса → пропы. Вся логика в BackgroundController.
 	BackgroundController.draw(canvas, room, BackgroundController.config_for_room(room), parallax, view_transform, time)
-	draw_map_zones(canvas, room)
+	draw_map_ground(canvas, room)
 
 
-static func zone_rect(cell: Vector2i, props: Dictionary) -> Rect2:
-	var cell_size: float = float(GameConfig.CELL_SIZE)
-	return Rect2(
-		Vector2(float(cell.x), float(cell.y)) * cell_size,
-		Vector2(float(maxi(int(props.get("cells_w", 10)), 1)), float(maxi(int(props.get("cells_h", 8)), 1))) * cell_size)
-
-
-static func draw_map_zones(canvas: CanvasItem, room: RoomData) -> void:
-	## Зоны карты мира: прямоугольники клеток, залитые текстурой плиткой или цветом.
+static func draw_map_ground(canvas: CanvasItem, room: RoomData) -> void:
+	## Покрытие карты мира: клетки, закрашенные кистью. Соседние клетки с одинаковыми
+	## настройками склеиваются в полосы, а текстура ложится единым полотном (без швов).
 	if room == null or room.view_mode != "map":
 		return
-	var bounds: Rect2 = Rect2(Vector2.ZERO, world_size(room))
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var by_cell: Dictionary = {}
 	for row in room.get_ordered_entries(GameConfig.LAYER_BACK):
-		var entry: Dictionary = row.entry
-		if str(entry.get("id", "")) != "map_zone":
-			continue
-		var props: Dictionary = entry.get("props", {})
-		var rect: Rect2 = zone_rect(row.cell, props).intersection(bounds)
-		if rect.size.x <= 0.0 or rect.size.y <= 0.0:
-			continue
-		var tint_text: String = str(props.get("tint", "#ffffff"))
-		var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
-		tint.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
-		var points: PackedVector2Array = PackedVector2Array([
-			rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
-		var texture: Texture2D = null
-		var texture_path: String = str(props.get("texture", ""))
-		if texture_path != "":
-			texture = BackgroundController._load_texture(texture_path)
-		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
-			if texture_path == "":
-				canvas.draw_rect(rect, tint)
-			else:
-				canvas.draw_rect(rect, Color(tint.r * 0.4, tint.g * 0.4, tint.b * 0.4, tint.a))
-			continue
-		var tile_w: float = maxf(float(props.get("tile_size", 512)), 16.0)
-		var tile_h: float = tile_w * float(texture.get_height()) / float(texture.get_width())
-		var uvs: PackedVector2Array = PackedVector2Array()
-		for point in points:
-			uvs.append(Vector2(point.x / tile_w, point.y / tile_h))
-		canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-		canvas.draw_colored_polygon(points, tint, uvs, texture)
-		canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+		if str(row.entry.get("id", "")) == "map_ground":
+			by_cell[row.cell] = row.entry.get("props", {})
+	if by_cell.is_empty():
+		return
+	var cells: Array = by_cell.keys()
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.y < b.y or (a.y == b.y and a.x < b.x))
+	var index: int = 0
+	while index < cells.size():
+		var start: Vector2i = cells[index]
+		var props: Dictionary = by_cell[start]
+		var key: String = _ground_key(props)
+		var length: int = 1
+		while index + length < cells.size():
+			var next_cell: Vector2i = cells[index + length]
+			if next_cell.y != start.y or next_cell.x != start.x + length or _ground_key(by_cell[next_cell]) != key:
+				break
+			length += 1
+		_draw_ground_run(canvas, props, Rect2(Vector2(float(start.x), float(start.y)) * cell_size, Vector2(float(length), 1.0) * cell_size))
+		index += length
+
+
+static func _ground_key(props: Dictionary) -> String:
+	return "%s|%s|%s|%s" % [str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
+		str(props.get("tile_size", 512)), str(props.get("opacity", 1.0))]
+
+
+static func _draw_ground_run(canvas: CanvasItem, props: Dictionary, rect: Rect2) -> void:
+	var tint_text: String = str(props.get("tint", "#ffffff"))
+	var tint: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
+	tint.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
+	var texture_path: String = str(props.get("texture", ""))
+	var texture: Texture2D = null
+	if texture_path != "":
+		texture = BackgroundController._load_texture(texture_path)
+	if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
+		if texture_path == "":
+			canvas.draw_rect(rect, tint)
+		else:
+			canvas.draw_rect(rect, Color(tint.r * 0.4, tint.g * 0.4, tint.b * 0.4, tint.a))
+		return
+	var points: PackedVector2Array = PackedVector2Array([
+		rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+	var tile_w: float = maxf(float(props.get("tile_size", 512)), 16.0)
+	var tile_h: float = tile_w * float(texture.get_height()) / float(texture.get_width())
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for point in points:
+		uvs.append(Vector2(point.x / tile_w, point.y / tile_h))
+	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	canvas.draw_colored_polygon(points, tint, uvs, texture)
+	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:
