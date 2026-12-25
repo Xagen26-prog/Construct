@@ -549,6 +549,9 @@ const ITEMS: Array = [
 		"props": [
 			{"key": "texture", "label": "Текстура (плиткой)", "type": "string", "asset": true, "max_len": 260, "default": ""},
 			{"key": "tile_size", "label": "Размер картинки, px (48 = 1 клетка)", "type": "int", "min": 48, "max": 1536, "step": 48, "default": 48},
+			{"key": "rot", "label": "Поворот (×90° по часовой)", "type": "int", "min": 0, "max": 3, "step": 1, "default": 0},
+			{"key": "flip_x", "label": "Отразить по горизонтали", "type": "bool", "default": false},
+			{"key": "flip_y", "label": "Отразить по вертикали", "type": "bool", "default": false},
 			{"key": "tint", "label": "Оттенок (#rrggbb)", "type": "string", "max_len": 9, "default": "#ffffff"},
 			{"key": "opacity", "label": "Непрозрачность", "type": "float", "min": 0.1, "max": 1.0, "step": 0.05, "default": 1.0},
 		],

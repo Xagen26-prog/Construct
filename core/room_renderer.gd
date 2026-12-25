@@ -122,8 +122,9 @@ static func draw_map_ground(canvas: CanvasItem, room: RoomData) -> void:
 
 
 static func _ground_key(props: Dictionary) -> String:
-	return "%s|%s|%s|%s" % [str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
-		str(props.get("tile_size", GameConfig.CELL_SIZE)), str(props.get("opacity", 1.0))]
+	return "%s|%s|%s|%s|%s|%s|%s" % [str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
+		str(props.get("tile_size", GameConfig.CELL_SIZE)), str(props.get("opacity", 1.0)),
+		str(props.get("rot", 0)), str(props.get("flip_x", false)), str(props.get("flip_y", false))]
 
 
 static func _draw_ground_run(canvas: CanvasItem, props: Dictionary, rect: Rect2) -> void:
@@ -146,8 +147,29 @@ static func _draw_ground_run(canvas: CanvasItem, props: Dictionary, rect: Rect2)
 	# лежит в каждой клетке (как плитка тайлсета), при 2+ клетках — одна картинка на блок.
 	var tile: float = maxf(float(props.get("tile_size", GameConfig.CELL_SIZE)), 16.0)
 	var uvs: PackedVector2Array = PackedVector2Array()
+	var rot: int = posmod(int(props.get("rot", 0)), 4)
+	var flip_x: bool = bool(props.get("flip_x", false))
+	var flip_y: bool = bool(props.get("flip_y", false))
 	for point in points:
-		uvs.append(Vector2(point.x / tile, point.y / tile))
+		var u: float = point.x / tile
+		var v: float = point.y / tile
+		if flip_x:
+			u = -u
+		if flip_y:
+			v = -v
+		match rot:
+			1:
+				var t1: float = u
+				u = v
+				v = -t1
+			2:
+				u = -u
+				v = -v
+			3:
+				var t3: float = u
+				u = -v
+				v = t3
+		uvs.append(Vector2(u, v))
 	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	canvas.draw_colored_polygon(points, tint, uvs, texture)
 	canvas.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED

@@ -36,6 +36,9 @@ var tool: String = "brush"
 var active_item_id: String = "stone"
 var ground_texture: String = ""  ## текстура для «Покрытия карты» (путь из библиотеки)
 var ground_tint: String = "#ffffff"
+var ground_rot: int = 0  ## поворот покрытия, ×90° по часовой
+var ground_flip_x: bool = false
+var ground_flip_y: bool = false
 var ground_tile_cells: int = 1  ## сколько клеток занимает одна картинка покрытия
 var selected_cell: Variant = null
 ## Vector2i или null.
@@ -435,6 +438,9 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 		var ground_props: Dictionary = entry.get("props", {})
 		ground_props["texture"] = ground_texture
 		ground_props["tint"] = ground_tint
+		ground_props["rot"] = ground_rot
+		ground_props["flip_x"] = ground_flip_x
+		ground_props["flip_y"] = ground_flip_y
 		ground_props["tile_size"] = maxi(ground_tile_cells, 1) * GameConfig.CELL_SIZE
 		entry["props"] = ground_props
 	return entry

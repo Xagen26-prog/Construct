@@ -56,6 +56,10 @@ var hand_button: Button
 var enemy_preset_button: MenuButton
 var ground_menu_button: MenuButton
 var ground_tint_picker: ColorPickerButton
+var ground_rot_button: Button
+var ground_flip_x_button: Button
+var ground_flip_y_button: Button
+var _ground_file_dialog: FileDialog
 var _ground_assets: Array = []
 var enemy_preset_menu: PopupMenu
 var info_label: Label
@@ -392,6 +396,17 @@ func _build_topbar() -> void:
 	ground_tint_picker.focus_mode = Control.FOCUS_NONE
 	ground_tint_picker.color_changed.connect(_on_ground_tint_changed)
 	row3.add_child(ground_tint_picker)
+	ground_rot_button = UiKit.button("⟳ 0°", false, 48, 84)
+	ground_rot_button.pressed.connect(_on_ground_rotate_pressed)
+	row3.add_child(ground_rot_button)
+	ground_flip_x_button = UiKit.button("↔", false, 48, 56)
+	ground_flip_x_button.toggle_mode = true
+	ground_flip_x_button.toggled.connect(_on_ground_flip_x_toggled)
+	row3.add_child(ground_flip_x_button)
+	ground_flip_y_button = UiKit.button("↕", false, 48, 56)
+	ground_flip_y_button.toggle_mode = true
+	ground_flip_y_button.toggled.connect(_on_ground_flip_y_toggled)
+	row3.add_child(ground_flip_y_button)
 
 	row3.add_child(VSeparator.new())
 	var zoom_out_button: Button = UiKit.button("−", false, 48, 48)
@@ -486,6 +501,8 @@ func _refresh_ground_menu() -> void:
 		popup.add_item("%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)], index + 1)
 	if _ground_assets.is_empty():
 		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
+	popup.add_separator()
+	popup.add_item("+ Добавить картинку…", 2000)
 	popup.add_separator("Размер картинки")
 	for cells in [1, 2, 4, 8]:
 		var title: String = "%s %d × %d клеток" % ["✓" if controller != null and controller.ground_tile_cells == cells else "  ", cells, cells]
@@ -494,6 +511,9 @@ func _refresh_ground_menu() -> void:
 
 func _on_ground_menu_id_pressed(id: int) -> void:
 	if controller == null:
+		return
+	if id == 2000:
+		_open_ground_file_dialog()
 		return
 	if id >= 1000:
 		controller.ground_tile_cells = id - 1000
@@ -506,6 +526,45 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		var asset: Dictionary = _ground_assets[id - 1]
 		controller.ground_texture = str(asset.path)
 		ground_menu_button.text = "Покрытие: %s ▾" % str(asset.title)
+	_activate_ground_brush()
+
+
+func _open_ground_file_dialog() -> void:
+	if _ground_file_dialog == null:
+		_ground_file_dialog = FileDialog.new()
+		_ground_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_ground_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_ground_file_dialog.filters = PackedStringArray(["*.png, *.webp, *.jpg, *.jpeg ; Изображения"])
+		_ground_file_dialog.title = "Картинка для покрытия"
+		_ground_file_dialog.file_selected.connect(_on_ground_file_selected)
+		add_child(_ground_file_dialog)
+	_ground_file_dialog.popup_centered_ratio(0.8)
+
+
+func _on_ground_file_selected(path: String) -> void:
+	var result: Dictionary = BackgroundController.import_image(path, "base")
+	if not bool(result.get("ok", false)):
+		_status_text = str(result.get("message", "Не удалось добавить картинку."))
+		_refresh_info()
+		return
+	controller.ground_texture = str(result.get("path", ""))
+	ground_menu_button.text = "Покрытие: %s ▾" % controller.ground_texture.get_file().get_basename()
+	_activate_ground_brush()
+
+
+func _on_ground_rotate_pressed() -> void:
+	controller.ground_rot = (controller.ground_rot + 1) % 4
+	ground_rot_button.text = "⟳ %d°" % (controller.ground_rot * 90)
+	_activate_ground_brush()
+
+
+func _on_ground_flip_x_toggled(pressed: bool) -> void:
+	controller.ground_flip_x = pressed
+	_activate_ground_brush()
+
+
+func _on_ground_flip_y_toggled(pressed: bool) -> void:
+	controller.ground_flip_y = pressed
 	_activate_ground_brush()
 
 
@@ -555,6 +614,9 @@ func _sync_mode_ui() -> void:
 		ground_menu_button.visible = map_mode
 	if ground_tint_picker != null:
 		ground_tint_picker.visible = map_mode
+	for ground_control in [ground_rot_button, ground_flip_x_button, ground_flip_y_button]:
+		if ground_control != null:
+			(ground_control as Control).visible = map_mode
 	if room_type_option != null:
 		room_type_option.disabled = map_mode
 	if params_button != null:
