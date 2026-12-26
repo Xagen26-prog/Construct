@@ -1241,6 +1241,97 @@ func copy_tile_pattern(start_cell: Vector2i, end_cell: Vector2i) -> int:
 	return copied.size()
 
 
+func _tile_axes(rot: int, transpose: bool, flip_h: bool, flip_v: bool) -> Array:
+	## Оси тайла [X, Y] в том же порядке, как рисует TileBrush: флаги → транспонирование → поворот.
+	var a: Vector2 = Vector2(-1.0 if flip_h else 1.0, 0.0)
+	var b: Vector2 = Vector2(0.0, -1.0 if flip_v else 1.0)
+	if transpose:
+		var swap: Vector2 = a
+		a = b
+		b = swap
+	for i in range(posmod(rot, 4)):
+		# Поворот по часовой: (x, y) -> (-y, x).
+		a = Vector2(-a.y, a.x)
+		b = Vector2(-b.y, b.x)
+	return [a, b]
+
+
+func _remap_tile_orientation(props: Dictionary, mode: String) -> void:
+	## Меняет ориентацию тайла штампа: rotate — поворот на 90° по часовой,
+	## flip_h — отражение по горизонтали. Флаги подбираются заново под новую матрицу.
+	var old_axes: Array = _tile_axes(
+		posmod(int(round(float(props.get("rot", 0)))), 4),
+		bool(props.get("transpose", false)),
+		bool(props.get("flip_h", false)),
+		bool(props.get("flip_v", false))
+	)
+	var a: Vector2 = old_axes[0]
+	var b: Vector2 = old_axes[1]
+	if mode == "rotate":
+		a = Vector2(-a.y, a.x)
+		b = Vector2(-b.y, b.x)
+	else:
+		a = Vector2(-a.x, a.y)
+		b = Vector2(-b.x, b.y)
+	for tr in range(2):
+		for fh in range(2):
+			for fv in range(2):
+				for rot in range(4):
+					var check: Array = _tile_axes(rot, tr == 1, fh == 1, fv == 1)
+					if check[0] == a and check[1] == b:
+						props["rot"] = rot
+						props["transpose"] = tr == 1
+						props["flip_h"] = fh == 1
+						props["flip_v"] = fv == 1
+						return
+
+
+func rotate_tile_pattern_cw() -> bool:
+	## Поворот штампа-паттерна на 90° по часовой: клетки, их тайлы и ориентация тайлов.
+	if pattern_cells.is_empty():
+		return false
+	var old_size: Vector2i = pattern_size
+	var rotated: Array = []
+	for item in pattern_cells:
+		if not (item is Dictionary):
+			continue
+		var data: Dictionary = (item as Dictionary).duplicate(true)
+		var dx: int = int(data.get("dx", 0))
+		var dy: int = int(data.get("dy", 0))
+		data["dx"] = (old_size.y - 1) - dy
+		data["dy"] = dx
+		var entry: Dictionary = data.get("entry", {})
+		var props: Dictionary = entry.get("props", {})
+		_remap_tile_orientation(props, "rotate")
+		entry["props"] = props
+		data["entry"] = entry
+		rotated.append(data)
+	pattern_cells = rotated
+	pattern_size = Vector2i(old_size.y, old_size.x)
+	return true
+
+
+func flip_tile_pattern_h() -> bool:
+	## Отражение штампа-паттерна по горизонтали: клетки и сами тайлы.
+	if pattern_cells.is_empty():
+		return false
+	var width: int = pattern_size.x
+	var flipped: Array = []
+	for item in pattern_cells:
+		if not (item is Dictionary):
+			continue
+		var data: Dictionary = (item as Dictionary).duplicate(true)
+		data["dx"] = (width - 1) - int(data.get("dx", 0))
+		var entry: Dictionary = data.get("entry", {})
+		var props: Dictionary = entry.get("props", {})
+		_remap_tile_orientation(props, "flip_h")
+		entry["props"] = props
+		data["entry"] = entry
+		flipped.append(data)
+	pattern_cells = flipped
+	return true
+
+
 func stamp_tile_pattern(cell: Vector2i) -> bool:
 	## Ставит штамп-паттерн: его левый верхний угол в тапнутой клетке, одна команда Undo.
 	if room == null or pattern_cells.is_empty() or not room.in_bounds(cell):

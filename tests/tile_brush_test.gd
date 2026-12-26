@@ -192,6 +192,25 @@ func _run() -> void:
 				pattern_gone = false
 	_check(pattern_gone, "one undo removes whole pattern stamp")
 
+	# Поворот и отражение штампа целиком (как кнопки R/F в панели TileMap Godot).
+	_check(pattern_controller.rotate_tile_pattern_cw() and pattern_controller.pattern_size == Vector2i(2, 2), "pattern rotates keeping 2x2")
+	_check(pattern_controller.stamp_tile_pattern(Vector2i(6, 8)), "rotated pattern stamps")
+	var rot_corner: Variant = pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(7, 8))
+	var rot_other: Variant = pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(6, 8))
+	_check(rot_corner != null and _tile_of(rot_corner.props) == Vector2i(0, 0) and int(rot_corner.props.get("rot", 0)) == 1, "rotated pattern moves corner tile and turns it")
+	_check(rot_other != null and _tile_of(rot_other.props) == Vector2i(0, 1), "rotated pattern moves bottom-left tile to top-left")
+	pattern_controller.undo()
+	_check(pattern_controller.flip_tile_pattern_h(), "pattern flips horizontally")
+	_check(pattern_controller.stamp_tile_pattern(Vector2i(6, 8)), "flipped pattern stamps")
+	var flip_entry: Variant = pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(6, 9))
+	_check(flip_entry != null and _tile_of(flip_entry.props) == Vector2i(1, 0), "flipped pattern keeps cell order mirrored")
+	if flip_entry != null:
+		# Исходный тайл (1,0) без поворотов после поворота и отражения снова горизонтально отражён.
+		var f_axes: Array = pattern_controller._tile_axes(posmod(int(round(float(flip_entry.props.get("rot", 0)))), 4), bool(flip_entry.props.get("transpose", false)), bool(flip_entry.props.get("flip_h", false)), bool(flip_entry.props.get("flip_v", false)))
+		# Поворот на 90° по часовой дал оси (0,1) и (-1,0), отражение по горизонтали — (0,1) и (1,0).
+		_check(f_axes[0] == Vector2(0.0, 1.0) and f_axes[1] == Vector2(1.0, 0.0), "rotated then flipped tile turns back correctly")
+	pattern_controller.undo()
+
 	# Автотайл 4×4 (как Terrains в Godot): тайл выбирается по соседям.
 	var terrain_room: RoomData = RoomData.new(6, 6, "start", "map")
 	var terrain_controller: EditorController = EditorController.new(terrain_room)

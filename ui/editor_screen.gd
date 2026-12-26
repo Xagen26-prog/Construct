@@ -542,6 +542,9 @@ func _refresh_ground_menu() -> void:
 	else:
 		popup.add_item("Снять штамп с карты", 2005)
 	popup.add_item("Взять штамп с карты (выделить область)", 2004)
+	if controller != null and controller.is_tile_pattern():
+		popup.add_item("Повернуть штамп на 90° по часовой", 2007)
+		popup.add_item("Отразить штамп по горизонтали", 2008)
 	if not _ground_assets.is_empty():
 		var delete_popup: PopupMenu = PopupMenu.new()
 		delete_popup.name = "GroundDeleteMenu"
@@ -679,6 +682,16 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		controller.clear_tile_pattern()
 		controller.pattern_capture_mode = false
 		_status_text = "Штамп с карты снят."
+		_refresh_info()
+		return
+	if id == 2007:
+		if controller.rotate_tile_pattern_cw():
+			_status_text = "Штамп повёрнут на 90° по часовой."
+		_refresh_info()
+		return
+	if id == 2008:
+		if controller.flip_tile_pattern_h():
+			_status_text = "Штамп отражён по горизонтали."
 		_refresh_info()
 		return
 	if id >= 6000:
