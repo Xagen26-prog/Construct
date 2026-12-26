@@ -3,7 +3,8 @@ extends Window
 ## Окно атласа тайлов: размер клетки при импорте и выбор тайла/штампа.
 ## Мобильный ввод первичный: цели нажатия не меньше 48 px, зум и прокрутка.
 
-signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool)
+signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array)
+## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно).
 
 const CELL_MIN_PX: float = 48.0
 
@@ -27,6 +28,7 @@ var _tile_h: int = TileBrush.DEFAULT_TILE_SIZE
 var _zoom: float = 1.0
 var _sel_start: Vector2i = Vector2i.ZERO
 var _sel_end: Vector2i = Vector2i.ZERO
+var _variants: Array = []  ## тайлы для случайного чередования (Shift+клик)
 var _dragging: bool = false
 var _built: bool = false
 
@@ -49,6 +51,7 @@ func open(atlas_path: String, import_mode: bool) -> void:
 	_zoom = 1.0
 	_sel_start = Vector2i.ZERO
 	_sel_end = Vector2i.ZERO
+	_variants = []
 	_dragging = false
 	if not _built:
 		_build()
@@ -190,6 +193,12 @@ func _update_preview_size() -> void:
 			_info_label.text = "Файл атласа не найден: %s" % _path.get_file()
 		else:
 			_info_label.text = "%s · сетка %d×%d · клетка %d px" % [_path.get_file(), grid.x, grid.y, _tile_w]
+			if _import_mode:
+				_info_label.text += " · тап — один тайл, протяжка — штамп"
+			elif not _variants.is_empty():
+				_info_label.text += " · случайно из выбранных: %d" % _variants.size()
+			else:
+				_info_label.text += " · Shift+клик — несколько тайлов для чередования"
 
 
 func draw_preview(canvas: Control) -> void:
@@ -210,6 +219,12 @@ func draw_preview(canvas: Control) -> void:
 		canvas.draw_line(Vector2(0.0, y), Vector2(total.x, y), Color(1.0, 1.0, 1.0, 0.35), 1.0)
 	if _import_mode:
 		return
+	# Тайлы, выбранные Shift+кликом: зелёная рамка и номер по порядку.
+	for i in range(_variants.size()):
+		var variant_cell: Vector2i = _variants[i]
+		var variant_rect: Rect2 = Rect2(Vector2(variant_cell) * cell_px, cell_px)
+		canvas.draw_rect(variant_rect, Color(0.35, 0.9, 0.45, 0.3))
+		canvas.draw_rect(variant_rect.grow(-1.0), Color(0.45, 1.0, 0.55, 0.95), false, 2.5)
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var sel_max: Vector2i = Vector2i(maxi(_sel_start.x, _sel_end.x), maxi(_sel_start.y, _sel_end.y))
 	var rect: Rect2 = Rect2(Vector2(sel_min) * cell_px, Vector2(sel_max - sel_min + Vector2i.ONE) * cell_px)
@@ -238,10 +253,20 @@ func handle_preview_input(event: InputEvent) -> void:
 			var cell: Vector2i = _cell_at(mb.position)
 			if cell.x < 0:
 				return
+			if mb.shift_pressed:
+				# Shift+клик добавляет или убирает тайл из набора для чередования.
+				if _variants.has(cell):
+					_variants.erase(cell)
+				else:
+					_variants.append(cell)
+				_dragging = false
+				_update_preview_size()
+				return
+			_variants.clear()
 			_dragging = true
 			_sel_start = cell
 			_sel_end = cell
-			_preview.queue_redraw()
+			_update_preview_size()
 		elif _dragging:
 			_dragging = false
 			var end_cell: Vector2i = _cell_at(mb.position)
@@ -273,5 +298,9 @@ func _on_ok_pressed() -> void:
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var stamp_size: Vector2i = Vector2i(absi(_sel_end.x - _sel_start.x) + 1, absi(_sel_end.y - _sel_start.y) + 1)
 	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
-	tile_chosen.emit(_path, sel_min, stamp_size, flip_h)
+	if not _variants.is_empty():
+		# Набор для чередования: каждый тап ставит один случайный тайл из набора.
+		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate())
+	else:
+		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [])
 	hide()

@@ -122,6 +122,30 @@ func _run() -> void:
 	_check(room.get_entry(GameConfig.LAYER_BACK, Vector2i(4, 4)) == null, "redo erases again")
 	controller.undo()
 
+	# Набор тайлов для случайного чередования (как Probability в TileMap).
+	var random_room: RoomData = RoomData.new(10, 10, "start", "map")
+	var random_controller: EditorController = EditorController.new(random_room)
+	random_controller.set_active_item("map_ground")
+	var variant_set: Array = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)]
+	random_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, variant_set)
+	_check(random_controller.tile_atlas_variants.size() == 3, "three variants stored")
+	var seen: Array = []
+	var all_in_set: bool = true
+	for x in range(8):
+		for y in range(2):
+			random_controller.paint_at(Vector2i(x, y))
+			var painted: Variant = random_room.get_entry(GameConfig.LAYER_BACK, Vector2i(x, y))
+			if painted == null or str(painted.props.get("tile_atlas", "")) != atlas_path:
+				all_in_set = false
+				continue
+			var pos: Vector2i = _tile_of(painted.props)
+			if not variant_set.has(pos):
+				all_in_set = false
+			if not seen.has(pos):
+				seen.append(pos)
+	_check(all_in_set, "painted tiles come only from variant set")
+	_check(seen.size() >= 2, "variants alternate randomly over stroke")
+
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
 	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})

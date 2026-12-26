@@ -48,6 +48,7 @@ var tile_atlas_path: String = ""
 var tile_atlas_tile: Vector2i = Vector2i.ZERO
 var tile_atlas_size: Vector2i = Vector2i.ONE
 var tile_atlas_flip_h: bool = false
+var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
@@ -80,6 +81,7 @@ var _floor_stroke_before: FloorLayer = null
 var _floor_stroke_dirty: bool = false
 var _floor_stroke_tool: String = ""
 var _floor_stroke_label: String = "Пол"
+var _tile_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _init(p_room: RoomData = null) -> void:
@@ -88,6 +90,7 @@ func _init(p_room: RoomData = null) -> void:
 		var all_ids: Array = Registry.ids()
 		active_item_id = str(all_ids[0]) if not all_ids.is_empty() else ""
 	enemy_preset_draft = EnemyPresets.load_preset(active_enemy_preset_id)
+	_tile_rng.randomize()
 
 
 # ---------------------------------------------------------------------------
@@ -1090,12 +1093,20 @@ func _tile_entry(tile_pos: Vector2i) -> Dictionary:
 	})
 
 
-func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool) -> void:
+func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = []) -> void:
 	## Выбирает атлас, тайл и размер штампа для кисти тайлов.
+	## variants — набор тайлов для случайного чередования (как Probability в TileMap).
 	tile_atlas_path = atlas_path
 	tile_atlas_tile = Vector2i(maxi(tile.x, 0), maxi(tile.y, 0))
 	tile_atlas_size = Vector2i(maxi(stamp_size.x, 1), maxi(stamp_size.y, 1))
 	tile_atlas_flip_h = flip_h
+	tile_atlas_variants = []
+	for raw in variants:
+		if raw is Vector2i:
+			var v: Vector2i = raw
+			var clean: Vector2i = Vector2i(maxi(v.x, 0), maxi(v.y, 0))
+			if not tile_atlas_variants.has(clean):
+				tile_atlas_variants.append(clean)
 
 
 func clear_tile_atlas() -> void:
@@ -1103,6 +1114,14 @@ func clear_tile_atlas() -> void:
 	tile_atlas_tile = Vector2i.ZERO
 	tile_atlas_size = Vector2i.ONE
 	tile_atlas_flip_h = false
+	tile_atlas_variants = []
+
+
+func _pick_tile_variant() -> Vector2i:
+	## Случайный тайл из набора; если набор пуст — обычный выбранный тайл.
+	if tile_atlas_variants.is_empty():
+		return tile_atlas_tile
+	return tile_atlas_variants[_tile_rng.randi_range(0, tile_atlas_variants.size() - 1)]
 
 
 func is_tile_brush() -> bool:
@@ -1174,7 +1193,7 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 		if tile_atlas_path != "":
 			if is_tile_stamp():
 				return false
-			after_entry = _tile_entry(tile_atlas_tile)
+			after_entry = _tile_entry(_pick_tile_variant())
 		else:
 			after_entry = _ground_over(before_here, after_entry)
 	if before_here != null and str(before_here.id) == item_id:
