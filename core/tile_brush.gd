@@ -181,8 +181,25 @@ static func terrain_tile_pos(back: Dictionary, cell: Vector2i, atlas_path: Strin
 	return Vector2i(base.x + (mask % 4), base.y + int(mask / 4))
 
 
+static func tile_draw_transform(dest: Rect2, cell_size: float, rot: int, transpose: bool) -> Transform2D:
+	## Матрица тайла в клетке: сначала транспонирование, потом поворот на rot×90° по часовой.
+	## Возвращает Transform2D, который переводит пиксели тайла (0..cell_size) в клетку dest.
+	var a: Vector2 = Vector2(1.0, 0.0)  # куда идёт локальная ось X
+	var b: Vector2 = Vector2(0.0, 1.0)  # куда идёт локальная ось Y
+	if transpose:
+		a = Vector2(0.0, 1.0)
+		b = Vector2(1.0, 0.0)
+	for i in range(posmod(rot, 4)):
+		# Поворот по часовой в экранных координатах: (x, y) -> (-y, x).
+		a = Vector2(-a.y, a.x)
+		b = Vector2(-b.y, b.x)
+	var min_x: float = minf(0.0, minf(minf(a.x, b.x), a.x + b.x))
+	var min_y: float = minf(0.0, minf(minf(a.y, b.y), a.y + b.y))
+	return Transform2D(a, b, dest.position - Vector2(min_x, min_y) * cell_size)
+
+
 static func draw_plan(room: RoomData) -> Array:
-	## План отрисовки: [текстура, цель, источник, модуляция].
+	## План отрисовки: [текстура, цель, источник, модуляция, матрица тайла].
 	## Вызовы группируются по атласу, чтобы текстура переключалась реже.
 	if room == null or room.view_mode != "map":
 		return []
@@ -223,12 +240,20 @@ static func draw_plan(room: RoomData) -> Array:
 			# Отрицательная ширина региона зеркалит тайл по горизонтали.
 			src.position.x += float(tile_w)
 			src.size.x = -float(tile_w)
+		if bool(props.get("flip_v", false)):
+			# Отрицательная высота региона зеркалит тайл по вертикали.
+			src.position.y += float(tile_h)
+			src.size.y = -float(tile_h)
+		var tile_rot: int = posmod(int(round(float(props.get("rot", 0)))), 4)
+		var tile_transpose: bool = bool(props.get("transpose", false))
+		# Обычный тайл без поворота и транспонирования рисуется напрямую, без смены матрицы.
+		var tile_xf: Transform2D = tile_draw_transform(dest, cell_size, tile_rot, tile_transpose) if (tile_rot != 0 or tile_transpose) else Transform2D.IDENTITY
 		var tint_text: String = str(props.get("tint", "#ffffff"))
 		var modulate: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
 		modulate.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
 		if not grouped.has(atlas_path):
 			grouped[atlas_path] = []
-		(grouped[atlas_path] as Array).append([texture, dest, src, modulate])
+		(grouped[atlas_path] as Array).append([texture, dest, src, modulate, tile_xf])
 	var paths: Array = grouped.keys()
 	paths.sort()
 	var plan: Array = []
@@ -238,8 +263,22 @@ static func draw_plan(room: RoomData) -> Array:
 	return plan
 
 
-static func draw(canvas: CanvasItem, room: RoomData) -> void:
+static func draw(canvas: CanvasItem, room: RoomData, view_transform: Transform2D = Transform2D.IDENTITY) -> void:
+	## view_transform — общий масштаб/сдвиг холста: повёрнутые тайлы рисуются матрицей
+	## view_transform * матрица тайла, поэтому зум и панорама редактора сохраняются.
 	if canvas == null or room == null or room.view_mode != "map":
 		return
+	var restore_needed: bool = false
 	for op in draw_plan(room):
-		canvas.draw_texture_rect_region(op[0], op[1], op[2], op[3])
+		var tile_xf: Transform2D = op[4] if op.size() > 4 else Transform2D.IDENTITY
+		if tile_xf == Transform2D.IDENTITY:
+			if restore_needed:
+				canvas.draw_set_transform_matrix(view_transform)
+				restore_needed = false
+			canvas.draw_texture_rect_region(op[0], op[1], op[2], op[3])
+		else:
+			canvas.draw_set_transform_matrix(view_transform * tile_xf)
+			canvas.draw_texture_rect_region(op[0], Rect2(Vector2.ZERO, (op[1] as Rect2).size), op[2], op[3])
+			restore_needed = true
+	if restore_needed:
+		canvas.draw_set_transform_matrix(view_transform)

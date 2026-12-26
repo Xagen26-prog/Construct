@@ -256,6 +256,30 @@ func _run() -> void:
 	# У (3,2) сосед слева (2,2) — старшая территория (приоритет 7), бит лево=8 → col 0, row 2.
 	_check(TileBrush.terrain_tile_pos(prio_back, Vector2i(3, 2), atlas_path, "0,0", Vector2i(0, 0), false, 1) == Vector2i(0, 2), "higher priority neighbor counts as own terrain")
 
+	# Ориентация тайла: отражение по вертикали, поворот на 90° и транспонирование.
+	var orient_room: RoomData = RoomData.new(6, 6, "start", "map")
+	var orient_controller: EditorController = EditorController.new(orient_room)
+	orient_controller.set_active_item("map_ground")
+	orient_controller.set_tile_transform(true, 1, true)
+	orient_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false)
+	orient_controller.paint_at(Vector2i(1, 1))
+	var orient_entry: Variant = orient_room.get_entry(GameConfig.LAYER_BACK, Vector2i(1, 1))
+	_check(orient_entry != null and bool(orient_entry.props.get("flip_v", false)) and int(orient_entry.props.get("rot", 0)) == 1 and bool(orient_entry.props.get("transpose", false)), "tile orientation stored")
+	TileBrush.clear_caches()
+	var orient_plan: Array = TileBrush.draw_plan(orient_room)
+	_check(orient_plan.size() == 1, "orientation plan has one tile")
+	if orient_plan.size() == 1:
+		var orient_src: Rect2 = orient_plan[0][2]
+		_check(orient_src == Rect2(0.0, 16.0, 16.0, -16.0), "vertical flip uses negative source height")
+		var orient_dest: Rect2 = orient_plan[0][1]
+		# Транспонирование: оси (0,1) и (1,0), затем поворот на 90° по часовой: (-1,0) и (0,1).
+		var expected_xf: Transform2D = Transform2D(Vector2(-1.0, 0.0), Vector2(0.0, 1.0), orient_dest.position + Vector2(float(GameConfig.CELL_SIZE), 0.0))
+		_check(orient_plan[0][4] == expected_xf, "rotation and transpose matrix")
+	var cell_rect: Rect2 = Rect2(Vector2(96.0, 96.0), Vector2(48.0, 48.0))
+	_check(TileBrush.tile_draw_transform(cell_rect, 48.0, 0, false) == Transform2D(Vector2(1.0, 0.0), Vector2(0.0, 1.0), Vector2(96.0, 96.0)), "no rotation keeps tile in place")
+	_check(TileBrush.tile_draw_transform(cell_rect, 48.0, 1, false) == Transform2D(Vector2(0.0, 1.0), Vector2(-1.0, 0.0), Vector2(144.0, 96.0)), "rotate 90 clockwise matrix")
+	_check(TileBrush.tile_draw_transform(cell_rect, 48.0, 0, true) == Transform2D(Vector2(0.0, 1.0), Vector2(1.0, 0.0), Vector2(96.0, 96.0)), "transpose swaps axes")
+
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
 	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})

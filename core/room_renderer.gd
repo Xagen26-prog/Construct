@@ -91,11 +91,11 @@ static func draw_background(canvas: CanvasItem, room: RoomData, parallax: Vector
 	draw_map_ground(canvas, room, view_transform)
 
 
-static func draw_map_ground(canvas: CanvasItem, room: RoomData, _view_transform: Transform2D = Transform2D.IDENTITY) -> void:
+static func draw_map_ground(canvas: CanvasItem, room: RoomData, view_transform: Transform2D = Transform2D.IDENTITY) -> void:
 	## Покрытие карты мира (тайлы с плавными переходами) — см. GroundBlend.
 	GroundBlend.draw(canvas, room)
 	# Кисть тайлов из атласа рисуется поверх обычной земли, под декором.
-	TileBrush.draw(canvas, room)
+	TileBrush.draw(canvas, room, view_transform)
 
 
 static func draw_grid(canvas: CanvasItem, room: RoomData, zoom: float = 1.0) -> void:

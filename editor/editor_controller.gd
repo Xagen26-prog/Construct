@@ -48,6 +48,9 @@ var tile_atlas_path: String = ""
 var tile_atlas_tile: Vector2i = Vector2i.ZERO
 var tile_atlas_size: Vector2i = Vector2i.ONE
 var tile_atlas_flip_h: bool = false
+var tile_atlas_flip_v: bool = false  ## отразить тайл по вертикали
+var tile_atlas_rot: int = 0  ## поворот тайла ×90° по часовой (0..3)
+var tile_atlas_transpose: bool = false  ## поменять оси тайла (как Transpose в TileMap Godot)
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
 var tile_atlas_terrain: bool = false  ## кисть-автотайл: блок 4×4, тайл по соседям
@@ -1099,6 +1102,9 @@ func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false) -> Dictionary:
 		"tile_atlas": tile_atlas_path,
 		"tile": [tile_pos.x, tile_pos.y],
 		"flip_h": tile_atlas_flip_h,
+		"flip_v": tile_atlas_flip_v,
+		"rot": tile_atlas_rot,
+		"transpose": tile_atlas_transpose,
 		"terrain": terrain_text,
 		"terrain_corners": tile_atlas_terrain_corners and terrain_mode,
 		"terrain_prio": tile_atlas_terrain_prio if terrain_mode else 1,
@@ -1111,6 +1117,13 @@ func set_tile_terrain_options(corners: bool, prio: int) -> void:
 	## Настройки автотайла: учитывать внутренние углы и приоритет территории (1..9).
 	tile_atlas_terrain_corners = corners
 	tile_atlas_terrain_prio = clampi(prio, 1, 9)
+
+
+func set_tile_transform(flip_v: bool, rot: int, transpose: bool) -> void:
+	## Ориентация тайла на карте: отражение по вертикали, поворот ×90° и транспонирование.
+	tile_atlas_flip_v = flip_v
+	tile_atlas_rot = posmod(rot, 4)
+	tile_atlas_transpose = transpose
 
 
 func _terrain_blocked(before: Variant) -> bool:
@@ -1154,6 +1167,9 @@ func clear_tile_atlas() -> void:
 	tile_atlas_tile = Vector2i.ZERO
 	tile_atlas_size = Vector2i.ONE
 	tile_atlas_flip_h = false
+	tile_atlas_flip_v = false
+	tile_atlas_rot = 0
+	tile_atlas_transpose = false
 	tile_atlas_terrain = false
 	tile_atlas_terrain_corners = false
 	tile_atlas_terrain_prio = 1

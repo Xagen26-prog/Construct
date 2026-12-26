@@ -4,8 +4,9 @@ extends Window
 ## Мобильный ввод первичный: цели нажатия не меньше 48 px, зум и прокрутка.
 
 signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary, terrain: bool)
-## tile_options_changed — настройки автотайла: внутренние углы и приоритет территории (1..9).
-signal tile_options_changed(corners: bool, prio: int)
+## tile_options_changed — настройки кисти: углы автотайла, приоритет территории (1..9),
+## отражение по вертикали, поворот тайла (0..3) и транспонирование.
+signal tile_options_changed(corners: bool, prio: int, flip_v: bool, rot: int, transpose: bool)
 ## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно),
 ## weights — вес каждого тайла набора (как Probability в TileMap).
 
@@ -51,6 +52,11 @@ var _terrain_check: CheckButton = null
 var _terrain_row: HBoxContainer = null
 var _terrain_corners_check: CheckButton = null
 var _terrain_prio_spin: SpinBox = null
+var _transform_row: HBoxContainer = null
+var _flip_v_check: CheckButton = null
+var _transpose_check: CheckButton = null
+var _rotate_button: Button = null
+var _rot: int = 0  ## поворот тайла ×90° по часовой (0..3)
 var _keep_open_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
@@ -220,6 +226,27 @@ func _build() -> void:
 	prio_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	_terrain_row.add_child(prio_hint)
 
+	# Ориентация тайла на карте (как флаги тайла в TileMap Godot).
+	_transform_row = HBoxContainer.new()
+	_transform_row.add_theme_constant_override("separation", 10)
+	root.add_child(_transform_row)
+	_flip_v_check = CheckButton.new()
+	_flip_v_check.text = "Отразить по вертикали"
+	_flip_v_check.custom_minimum_size = Vector2(200.0, 48.0)
+	_flip_v_check.add_theme_font_size_override("font_size", 15)
+	_transform_row.add_child(_flip_v_check)
+	_rotate_button = Button.new()
+	_rotate_button.text = "⟳ 0°"
+	_rotate_button.custom_minimum_size = Vector2(100.0, 48.0)
+	_rotate_button.add_theme_font_size_override("font_size", 15)
+	_rotate_button.pressed.connect(_on_rotate_pressed)
+	_transform_row.add_child(_rotate_button)
+	_transpose_check = CheckButton.new()
+	_transpose_check.text = "Транспонировать"
+	_transpose_check.custom_minimum_size = Vector2(180.0, 48.0)
+	_transpose_check.add_theme_font_size_override("font_size", 15)
+	_transform_row.add_child(_transpose_check)
+
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)
 	root.add_child(top_row)
@@ -288,6 +315,12 @@ func _refresh_mode() -> void:
 		_terrain_row.visible = not _import_mode
 		_terrain_corners_check.set_pressed_no_signal(false)
 		_terrain_prio_spin.set_value_no_signal(1.0)
+	if _transform_row != null:
+		_transform_row.visible = not _import_mode
+		_flip_v_check.set_pressed_no_signal(false)
+		_transpose_check.set_pressed_no_signal(false)
+		_rot = 0
+		_rotate_button.text = "⟳ 0°"
 	if _keep_open_check != null:
 		_keep_open_check.visible = not _import_mode
 	_sync_weight_spin()
@@ -321,6 +354,13 @@ func _sync_weight_spin() -> void:
 	var active: bool = _weight_cell.x >= 0 and _variants.has(_weight_cell)
 	_weight_spin.editable = active
 	_weight_spin.set_value_no_signal(_weight_of(_weight_cell) if active else 1.0)
+
+
+func _on_rotate_pressed() -> void:
+	## Поворот тайла на 90° по часовой: 0°, 90°, 180°, 270°.
+	_rot = (_rot + 1) % 4
+	_rotate_button.text = "⟳ %d°" % (_rot * 90)
+	_update_preview_size()
 
 
 func _on_zoom_pressed(factor: float) -> void:
@@ -473,12 +513,15 @@ func _on_ok_pressed() -> void:
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var stamp_size: Vector2i = Vector2i(absi(_sel_end.x - _sel_start.x) + 1, absi(_sel_end.y - _sel_start.y) + 1)
 	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
+	# Настройки кисти передаю́тся до выбора тайла, чтобы контроллер их уже знал.
+	tile_options_changed.emit(
+		_terrain_corners_check != null and _terrain_corners_check.button_pressed,
+		int(round(_terrain_prio_spin.value)) if _terrain_prio_spin != null else 1,
+		_flip_v_check != null and _flip_v_check.button_pressed,
+		_rot,
+		_transpose_check != null and _transpose_check.button_pressed
+	)
 	if _terrain_check != null and _terrain_check.button_pressed:
-		# Настройки автотайла передаю́тся до выбора тайла, чтобы контроллер их уже знал.
-		tile_options_changed.emit(
-			_terrain_corners_check != null and _terrain_corners_check.button_pressed,
-			int(round(_terrain_prio_spin.value)) if _terrain_prio_spin != null else 1
-		)
 		# Автотайл: один тайл — левый верхний угол блока 4×4 форм.
 		tile_chosen.emit(_path, sel_min, Vector2i.ONE, flip_h, [], {}, true)
 	elif not _variants.is_empty():
