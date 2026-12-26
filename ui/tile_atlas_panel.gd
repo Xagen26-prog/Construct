@@ -5,8 +5,9 @@ extends Window
 
 signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary, terrain: bool)
 ## tile_options_changed — настройки кисти: углы автотайла, приоритет территории (1..9),
-## отражение по вертикали, поворот тайла (0..3) и транспонирование.
-signal tile_options_changed(corners: bool, prio: int, flip_v: bool, rot: int, transpose: bool)
+## отражение по вертикали, поворот тайла (0..3), транспонирование и слои тайла
+## (физ. слой, навигация, окклюзия).
+signal tile_options_changed(corners: bool, prio: int, flip_v: bool, rot: int, transpose: bool, solid: bool, nav: bool, occluder: bool)
 ## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно),
 ## weights — вес каждого тайла набора (как Probability в TileMap).
 
@@ -58,6 +59,10 @@ var _flip_v_check: CheckButton = null
 var _transpose_check: CheckButton = null
 var _rotate_button: Button = null
 var _rot: int = 0  ## поворот тайла ×90° по часовой (0..3)
+var _layers_row: HBoxContainer = null
+var _solid_check: CheckButton = null
+var _nav_check: CheckButton = null
+var _occluder_check: CheckButton = null
 var _keep_open_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
@@ -307,6 +312,26 @@ func _build() -> void:
 	_transpose_check.add_theme_font_size_override("font_size", 15)
 	_transform_row.add_child(_transpose_check)
 
+	# Слои тайла (как слои TileSet в Godot): физ. слой, навигация, окклюзия.
+	_layers_row = HBoxContainer.new()
+	_layers_row.add_theme_constant_override("separation", 10)
+	root.add_child(_layers_row)
+	_solid_check = CheckButton.new()
+	_solid_check.text = "Физ. слой (твёрдый)"
+	_solid_check.custom_minimum_size = Vector2(180.0, 48.0)
+	_solid_check.add_theme_font_size_override("font_size", 15)
+	_layers_row.add_child(_solid_check)
+	_nav_check = CheckButton.new()
+	_nav_check.text = "Навигация"
+	_nav_check.custom_minimum_size = Vector2(140.0, 48.0)
+	_nav_check.add_theme_font_size_override("font_size", 15)
+	_layers_row.add_child(_nav_check)
+	_occluder_check = CheckButton.new()
+	_occluder_check.text = "Окклюзия"
+	_occluder_check.custom_minimum_size = Vector2(130.0, 48.0)
+	_occluder_check.add_theme_font_size_override("font_size", 15)
+	_layers_row.add_child(_occluder_check)
+
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)
 	root.add_child(top_row)
@@ -383,6 +408,11 @@ func _refresh_mode() -> void:
 		_transpose_check.set_pressed_no_signal(false)
 		_rot = 0
 		_rotate_button.text = "⟳ 0°"
+	if _layers_row != null:
+		_layers_row.visible = not _import_mode
+		_solid_check.set_pressed_no_signal(false)
+		_nav_check.set_pressed_no_signal(false)
+		_occluder_check.set_pressed_no_signal(false)
 	if _keep_open_check != null:
 		_keep_open_check.visible = not _import_mode
 	_sync_weight_spin()
@@ -629,7 +659,10 @@ func _on_ok_pressed() -> void:
 		int(round(_terrain_prio_spin.value)) if _terrain_prio_spin != null else 1,
 		_flip_v_check != null and _flip_v_check.button_pressed,
 		_rot,
-		_transpose_check != null and _transpose_check.button_pressed
+		_transpose_check != null and _transpose_check.button_pressed,
+		_solid_check != null and _solid_check.button_pressed,
+		_nav_check != null and _nav_check.button_pressed,
+		_occluder_check != null and _occluder_check.button_pressed
 	)
 	if _terrain_check != null and _terrain_check.button_pressed:
 		# Автотайл: один тайл — левый верхний угол блока 4×4 форм.

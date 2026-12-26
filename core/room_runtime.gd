@@ -38,6 +38,7 @@ func build(room: RoomData, ctx: Node, enable_transitions: bool = true) -> void:
 		return
 	_build_static(_room)
 	_build_floor(_room)
+	_build_ground_tile_collisions(_room)
 	_build_terrain_polygons(_room)
 	_fallback_loot_rng.seed = 1357911
 	_build_entities(_room)
@@ -184,6 +185,47 @@ func _build_floor(room: RoomData) -> void:
 			var h: float = maxf(float(piece.get("h", 1.0)), 0.05) * tile
 			var center: Vector2 = Vector2((float(piece.get("x", 0.0)) + float(piece.get("w", 1.0)) * 0.5) * tile, (float(piece.get("y", 0.0)) + float(piece.get("h", 1.0)) * 0.5) * tile)
 			_add_rect_shape(pieces_body, center, Vector2(w, h), false, deg_to_rad(float(piece.get("angle", 0.0))))
+
+
+func _build_ground_tile_collisions(room: RoomData) -> void:
+	## Физ. слой кисти тайлов: клетки покрытия с props.tile_solid становятся твёрдыми.
+	## Подряд идущие клетки строки сливаются в один прямоугольник.
+	var back: Dictionary = room.layers.get(GameConfig.LAYER_BACK, {})
+	var rows: Dictionary = {}
+	for cell in back.keys():
+		var entry: Variant = back[cell]
+		if not (entry is Dictionary) or str((entry as Dictionary).get("id", "")) != "map_ground":
+			continue
+		var props: Dictionary = (entry as Dictionary).get("props", {})
+		if not bool(props.get("tile_solid", false)):
+			continue
+		var c: Vector2i = cell
+		if not rows.has(c.y):
+			rows[c.y] = []
+		(rows[c.y] as Array).append(c.x)
+	if rows.is_empty():
+		return
+	var body: StaticBody2D = StaticBody2D.new()
+	body.name = "GroundTiles"
+	body.collision_layer = GameConfig.PhysicsLayer.WORLD
+	body.collision_mask = 0
+	add_child(body)
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var ys: Array = rows.keys()
+	ys.sort()
+	for y in ys:
+		var xs: Array = rows[y]
+		xs.sort()
+		var i: int = 0
+		while i < xs.size():
+			var start_x: int = int(xs[i])
+			var end_i: int = i
+			while end_i + 1 < xs.size() and int(xs[end_i + 1]) == int(xs[end_i]) + 1:
+				end_i += 1
+			var count: int = int(xs[end_i]) - start_x + 1
+			var center: Vector2 = Vector2((float(start_x) + float(count) * 0.5) * cell_size, (float(y) + 0.5) * cell_size)
+			_add_rect_shape(body, center, Vector2(float(count) * cell_size, cell_size), false)
+			i = end_i + 1
 
 
 func _add_rect_shape(body: StaticBody2D, center: Vector2, size: Vector2, one_way: bool, angle: float = 0.0) -> void:

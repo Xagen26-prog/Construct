@@ -273,8 +273,26 @@ func draw_layer(layer: Control, kind: int) -> void:
 		ItemVisuals.draw_entry(layer, row.entry, GameConfig.cell_to_center(row.cell))
 	for row in room.get_ordered_entries(GameConfig.LAYER_OBJECTS):
 		ItemVisuals.draw_entry(layer, row.entry, GameConfig.cell_to_center(row.cell))
+	_draw_tile_layer_marks(layer, room)
 	_draw_overlays(layer, room)
 	layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_tile_layer_marks(layer: Control, room: RoomData) -> void:
+	## Метки слоёв тайла на карте: физ. слой (красный), навигация (бирюзовый), окклюзия (сиреневый).
+	var back: Dictionary = room.layers.get(GameConfig.LAYER_BACK, {})
+	for cell in back.keys():
+		var entry: Variant = back[cell]
+		if not (entry is Dictionary) or str((entry as Dictionary).get("id", "")) != "map_ground":
+			continue
+		var props: Dictionary = (entry as Dictionary).get("props", {})
+		var rect: Rect2 = GameConfig.cell_rect(cell as Vector2i)
+		if bool(props.get("tile_solid", false)):
+			layer.draw_rect(Rect2(rect.position + Vector2(3.0, 3.0), Vector2(10.0, 10.0)), Color(1.0, 0.32, 0.32, 0.9))
+		if bool(props.get("tile_nav", false)):
+			layer.draw_rect(Rect2(rect.position + Vector2(rect.size.x - 13.0, 3.0), Vector2(10.0, 10.0)), Color(0.2, 0.85, 0.9, 0.9))
+		if bool(props.get("tile_occluder", false)):
+			layer.draw_rect(Rect2(rect.position + Vector2(3.0, rect.size.y - 13.0), Vector2(10.0, 10.0)), Color(0.72, 0.5, 1.0, 0.9))
 
 
 func _point_to_segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:

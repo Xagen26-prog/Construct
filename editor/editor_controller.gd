@@ -51,6 +51,9 @@ var tile_atlas_flip_h: bool = false
 var tile_atlas_flip_v: bool = false  ## отразить тайл по вертикали
 var tile_atlas_rot: int = 0  ## поворот тайла ×90° по часовой (0..3)
 var tile_atlas_transpose: bool = false  ## поменять оси тайла (как Transpose в TileMap Godot)
+var tile_atlas_solid: bool = false  ## физ. слой: клетка тайла становится твёрдой
+var tile_atlas_nav: bool = false  ## навигация: клетка тайла проходима
+var tile_atlas_occluder: bool = false  ## окклюзия: тайл закрывает обзор
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
 var tile_atlas_terrain: bool = false  ## кисть-автотайл: блок 4×4, тайл по соседям
@@ -1120,6 +1123,9 @@ func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false, atlas_override:
 		"flip_v": tile_atlas_flip_v,
 		"rot": tile_atlas_rot,
 		"transpose": tile_atlas_transpose,
+		"tile_solid": tile_atlas_solid,
+		"tile_nav": tile_atlas_nav,
+		"tile_occluder": tile_atlas_occluder,
 		"terrain": terrain_text,
 		"terrain_corners": tile_atlas_terrain_corners and terrain_mode,
 		"terrain_prio": tile_atlas_terrain_prio if terrain_mode else 1,
@@ -1139,6 +1145,13 @@ func set_tile_transform(flip_v: bool, rot: int, transpose: bool) -> void:
 	tile_atlas_flip_v = flip_v
 	tile_atlas_rot = posmod(rot, 4)
 	tile_atlas_transpose = transpose
+
+
+func set_tile_layers(solid: bool, nav: bool, occluder: bool) -> void:
+	## Слои тайла: физ. слой (твёрдая клетка), навигация (проходимая клетка), окклюзия.
+	tile_atlas_solid = solid
+	tile_atlas_nav = nav
+	tile_atlas_occluder = occluder
 
 
 func _terrain_blocked(before: Variant) -> bool:
@@ -1198,6 +1211,9 @@ func clear_tile_atlas() -> void:
 	tile_atlas_flip_v = false
 	tile_atlas_rot = 0
 	tile_atlas_transpose = false
+	tile_atlas_solid = false
+	tile_atlas_nav = false
+	tile_atlas_occluder = false
 	tile_atlas_terrain = false
 	tile_atlas_terrain_corners = false
 	tile_atlas_terrain_prio = 1

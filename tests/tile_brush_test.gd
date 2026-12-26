@@ -338,6 +338,28 @@ func _run() -> void:
 	_check(TileBrush.tile_draw_transform(cell_rect, 48.0, 1, false) == Transform2D(Vector2(0.0, 1.0), Vector2(-1.0, 0.0), Vector2(144.0, 96.0)), "rotate 90 clockwise matrix")
 	_check(TileBrush.tile_draw_transform(cell_rect, 48.0, 0, true) == Transform2D(Vector2(0.0, 1.0), Vector2(1.0, 0.0), Vector2(96.0, 96.0)), "transpose swaps axes")
 
+	# Слои тайла: физ. слой (твёрдые клетки), навигация и окклюзия.
+	var layers_room: RoomData = RoomData.new(6, 6, "start", "map")
+	var layers_controller: EditorController = EditorController.new(layers_room)
+	layers_controller.set_active_item("map_ground")
+	layers_controller.set_tile_layers(true, true, true)
+	layers_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false)
+	layers_controller.paint_at(Vector2i(1, 1))
+	layers_controller.paint_at(Vector2i(2, 1))
+	var layers_entry: Variant = layers_room.get_entry(GameConfig.LAYER_BACK, Vector2i(1, 1))
+	_check(layers_entry != null and bool(layers_entry.props.get("tile_solid", false)) and bool(layers_entry.props.get("tile_nav", false)) and bool(layers_entry.props.get("tile_occluder", false)), "tile layer flags stored")
+	var layers_loaded: Dictionary = RoomData.from_dict(JSON.parse_string(JSON.stringify(layers_room.to_dict())))
+	var layers_loaded_room: RoomData = layers_loaded.get("room", null)
+	var layers_loaded_entry: Variant = layers_loaded_room.get_entry(GameConfig.LAYER_BACK, Vector2i(1, 1)) if layers_loaded_room != null else null
+	_check(layers_loaded_entry != null and bool(layers_loaded_entry.props.get("tile_solid", false)), "tile layer flags survive save and load")
+	var runtime: RoomRuntime = RoomRuntime.new()
+	runtime.build(layers_room, null, false)
+	var tile_body: StaticBody2D = runtime.get_node_or_null("GroundTiles") as StaticBody2D
+	_check(tile_body != null, "solid ground tiles build a static body")
+	_check(tile_body != null and tile_body.get_child_count() == 1, "two adjacent solid tiles merge into one collision shape")
+	runtime.clear()
+	runtime.free()
+
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
 	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})
