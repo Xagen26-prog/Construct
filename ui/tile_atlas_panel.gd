@@ -47,6 +47,7 @@ var _size_row: HBoxContainer = null
 var _size_spin: SpinBox = null
 var _weight_row: HBoxContainer = null
 var _weight_spin: SpinBox = null
+var _weight_edit_check: CheckButton = null  ## режим правки весов: тап выбирает любой тайл
 var _flip_check: CheckButton = null
 var _terrain_check: CheckButton = null
 var _terrain_row: HBoxContainer = null
@@ -197,6 +198,13 @@ func _build() -> void:
 	weight_hint.add_theme_font_size_override("font_size", 13)
 	weight_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	_weight_row.add_child(weight_hint)
+	# Правка весов: тап по любому тайлу делает его активным для SpinBox «Вес тайла».
+	_weight_edit_check = CheckButton.new()
+	_weight_edit_check.text = "Правка весов"
+	_weight_edit_check.custom_minimum_size = Vector2(150.0, 48.0)
+	_weight_edit_check.add_theme_font_size_override("font_size", 15)
+	_weight_edit_check.toggled.connect(func(_pressed: bool) -> void: _update_preview_size())
+	_weight_row.add_child(_weight_edit_check)
 
 	# Настройки автотайла: внутренние углы (диагонали) и приоритет территории.
 	_terrain_row = HBoxContainer.new()
@@ -308,6 +316,8 @@ func _refresh_mode() -> void:
 	_sets_row.visible = not _import_mode and not _atlas_list.is_empty()
 	_sync_sets_option()
 	_weight_row.visible = not _import_mode
+	if _weight_edit_check != null:
+		_weight_edit_check.set_pressed_no_signal(false)
 	_flip_check.visible = not _import_mode
 	_terrain_check.visible = not _import_mode
 	_terrain_check.set_pressed_no_signal(false)
@@ -335,11 +345,19 @@ func _on_size_changed(value: float) -> void:
 	_update_preview_size()
 
 
+func _weight_edit_mode() -> bool:
+	return _weight_edit_check != null and _weight_edit_check.button_pressed
+
+
 func _on_weight_changed(value: float) -> void:
-	## Меняет вес тайла, который последним добавлен Shift+кликом.
-	if _weight_cell.x < 0 or not _variants.has(_weight_cell):
+	## Меняет вес активного тайла: тайла набора или любого тайла в режиме «Правка весов».
+	var allowed: bool = _weight_cell.x >= 0 and (_variants.has(_weight_cell) or _weight_edit_mode())
+	if not allowed:
 		return
 	_variant_weights[_weight_cell] = clampf(value, 0.1, 100.0)
+	if _weight_edit_mode():
+		# Вес любого тайла атласа сразу сохраняется в JSON рядом с атласом.
+		TileBrush.save_tile_weights(_path, _variant_weights)
 	_update_preview_size()
 
 
@@ -351,7 +369,7 @@ func _sync_weight_spin() -> void:
 	## Показывает вес активного тайла набора в SpinBox.
 	if _weight_spin == null:
 		return
-	var active: bool = _weight_cell.x >= 0 and _variants.has(_weight_cell)
+	var active: bool = _weight_cell.x >= 0 and (_variants.has(_weight_cell) or _weight_edit_mode())
 	_weight_spin.editable = active
 	_weight_spin.set_value_no_signal(_weight_of(_weight_cell) if active else 1.0)
 
@@ -400,6 +418,8 @@ func _update_preview_size() -> void:
 			_info_label.text = "%s · сетка %d×%d · клетка %d px" % [_path.get_file(), grid.x, grid.y, _tile_w]
 			if _import_mode:
 				_info_label.text += " · тап — один тайл, протяжка — штамп"
+			elif _weight_edit_mode():
+				_info_label.text += " · правка весов: тап — выбрать тайл, вес сразу пишется в JSON"
 			elif not _variants.is_empty():
 				_info_label.text += " · случайно из выбранных: %d" % _variants.size()
 			elif _terrain_check != null and _terrain_check.button_pressed:
@@ -437,6 +457,20 @@ func draw_preview(canvas: Control) -> void:
 		var weight_text: String = String.num(_weight_of(variant_cell), 1)
 		canvas.draw_string(ThemeDB.fallback_font, variant_rect.position + Vector2(4.0, 15.0), weight_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.05, 0.05, 0.95))
 		canvas.draw_string(ThemeDB.fallback_font, variant_rect.position + Vector2(3.0, 14.0), weight_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 1.0, 1.0, 0.95))
+	# Веса всех тайлов атласа из JSON: подпись в углу тайла (не только выбранных Shift).
+	for weight_cell in _variant_weights.keys():
+		if not (weight_cell is Vector2i) or _variants.has(weight_cell):
+			continue
+		if absf(_weight_of(weight_cell) - 1.0) < 0.05:
+			continue
+		var w_cell: Vector2i = weight_cell
+		var w_rect: Rect2 = Rect2(Vector2(w_cell) * cell_px, cell_px)
+		if _weight_edit_mode() and w_cell == _weight_cell:
+			canvas.draw_rect(w_rect, Color(1.0, 0.82, 0.3, 0.25))
+			canvas.draw_rect(w_rect.grow(-1.0), Color(1.0, 0.82, 0.3, 0.95), false, 2.5)
+		var w_text: String = String.num(_weight_of(w_cell), 1)
+		canvas.draw_string(ThemeDB.fallback_font, w_rect.position + Vector2(4.0, 15.0), w_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.05, 0.05, 0.95))
+		canvas.draw_string(ThemeDB.fallback_font, w_rect.position + Vector2(3.0, 14.0), w_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.85, 0.4, 0.95))
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var sel_max: Vector2i = Vector2i(maxi(_sel_start.x, _sel_end.x), maxi(_sel_start.y, _sel_end.y))
 	var rect: Rect2 = Rect2(Vector2(sel_min) * cell_px, Vector2(sel_max - sel_min + Vector2i.ONE) * cell_px)
@@ -464,6 +498,12 @@ func handle_preview_input(event: InputEvent) -> void:
 		if mb.pressed:
 			var cell: Vector2i = _cell_at(mb.position)
 			if cell.x < 0:
+				return
+			if _weight_edit_mode() and not mb.shift_pressed:
+				# Режим правки весов: тап выбирает любой тайл атласа для SpinBox «Вес тайла».
+				_weight_cell = cell
+				_dragging = false
+				_update_preview_size()
 				return
 			if mb.shift_pressed:
 				# Shift+клик добавляет или убирает тайл из набора для чередования.
