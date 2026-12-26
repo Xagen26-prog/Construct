@@ -27,36 +27,79 @@ static func _int_in_range(value: Variant, fallback: int) -> int:
 	return fallback
 
 
-static func tile_size_of(image_path: String) -> Vector2i:
-	## Размер клетки из JSON; если файла нет или он битый — 48x48.
-	var tile_w: int = DEFAULT_TILE_SIZE
-	var tile_h: int = DEFAULT_TILE_SIZE
+static func _read_sidecar(image_path: String) -> Dictionary:
+	## Содержимое JSON рядом с атласом (размер клетки и веса тайлов).
 	if image_path == "":
-		return Vector2i(tile_w, tile_h)
+		return {}
 	var json_path: String = size_json_path(image_path)
-	if FileAccess.file_exists(json_path):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(json_path))
-		if parsed is Dictionary:
-			var data: Dictionary = parsed
-			tile_w = _int_in_range(data.get("tile_w", DEFAULT_TILE_SIZE), DEFAULT_TILE_SIZE)
-			tile_h = _int_in_range(data.get("tile_h", DEFAULT_TILE_SIZE), DEFAULT_TILE_SIZE)
-	return Vector2i(tile_w, tile_h)
+	if not FileAccess.file_exists(json_path):
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(json_path))
+	return parsed if parsed is Dictionary else {}
 
 
-static func save_tile_size(image_path: String, size: Vector2i) -> bool:
-	## Сохраняет {"tile_w":..,"tile_h":..} рядом с атласом.
+static func _write_sidecar(image_path: String, data: Dictionary) -> bool:
 	if image_path == "":
 		return false
-	var tile_w: int = clampi(size.x, MIN_TILE_SIZE, MAX_TILE_SIZE)
-	var tile_h: int = clampi(size.y, MIN_TILE_SIZE, MAX_TILE_SIZE)
-	var json_path: String = size_json_path(image_path)
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.WRITE)
+	var file: FileAccess = FileAccess.open(size_json_path(image_path), FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify({"tile_w": tile_w, "tile_h": tile_h}))
+	file.store_string(JSON.stringify(data))
 	file.close()
 	_atlas_cache.erase(image_path)
 	return true
+
+
+static func tile_size_of(image_path: String) -> Vector2i:
+	## Размер клетки из JSON; если файла нет или он битый — 48x48.
+	var data: Dictionary = _read_sidecar(image_path)
+	return Vector2i(
+		_int_in_range(data.get("tile_w", DEFAULT_TILE_SIZE), DEFAULT_TILE_SIZE),
+		_int_in_range(data.get("tile_h", DEFAULT_TILE_SIZE), DEFAULT_TILE_SIZE)
+	)
+
+
+static func save_tile_size(image_path: String, size: Vector2i) -> bool:
+	## Сохраняет {"tile_w":..,"tile_h":..} рядом с атласом, не теряя веса тайлов.
+	if image_path == "":
+		return false
+	var data: Dictionary = _read_sidecar(image_path)
+	data["tile_w"] = clampi(size.x, MIN_TILE_SIZE, MAX_TILE_SIZE)
+	data["tile_h"] = clampi(size.y, MIN_TILE_SIZE, MAX_TILE_SIZE)
+	return _write_sidecar(image_path, data)
+
+
+static func tile_weights_of(image_path: String) -> Dictionary:
+	## Веса тайлов из JSON: {Vector2i(col, row): float}. Нет веса — 1.
+	var result: Dictionary = {}
+	var raw: Variant = _read_sidecar(image_path).get("weights", {})
+	if not (raw is Dictionary):
+		return result
+	for key in (raw as Dictionary).keys():
+		var parts: PackedStringArray = str(key).split(",")
+		if parts.size() != 2:
+			continue
+		var col: int = int(parts[0].strip_edges())
+		var row: int = int(parts[1].strip_edges())
+		var weight: float = clampf(float((raw as Dictionary)[key]), 0.0, 100.0)
+		if col >= 0 and row >= 0 and weight > 0.0:
+			result[Vector2i(col, row)] = weight
+	return result
+
+
+static func save_tile_weights(image_path: String, weights: Dictionary) -> bool:
+	## Сохраняет веса тайлов в тот же JSON рядом с атласом.
+	var clean: Dictionary = {}
+	for key in weights.keys():
+		if not (key is Vector2i):
+			continue
+		var cell: Vector2i = key
+		var weight: float = clampf(float(weights[key]), 0.0, 100.0)
+		if cell.x >= 0 and cell.y >= 0 and weight > 0.0:
+			clean["%d,%d" % [cell.x, cell.y]] = weight
+	var data: Dictionary = _read_sidecar(image_path)
+	data["weights"] = clean
+	return _write_sidecar(image_path, data)
 
 
 static func atlas_info(image_path: String) -> Dictionary:

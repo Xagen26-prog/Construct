@@ -146,6 +146,26 @@ func _run() -> void:
 	_check(all_in_set, "painted tiles come only from variant set")
 	_check(seen.size() >= 2, "variants alternate randomly over stroke")
 
+	# Веса: тяжёлый тайл выпадает чаще, веса сохраняются в JSON рядом с атласом.
+	var heavy: Vector2i = Vector2i(1, 0)
+	_check(TileBrush.save_tile_weights(atlas_path, {Vector2i(0, 0): 1.0, heavy: 100.0}), "save tile weights json")
+	var loaded_weights: Dictionary = TileBrush.tile_weights_of(atlas_path)
+	_check(is_equal_approx(float(loaded_weights.get(heavy, 0.0)), 100.0), "tile weights read from json")
+	_check(TileBrush.save_tile_size(atlas_path, Vector2i(16, 16)), "save size keeps weights")
+	_check(is_equal_approx(float(TileBrush.tile_weights_of(atlas_path).get(heavy, 0.0)), 100.0), "size save does not lose weights")
+	var weighted_room: RoomData = RoomData.new(10, 10, "start", "map")
+	var weighted_controller: EditorController = EditorController.new(weighted_room)
+	weighted_controller.set_active_item("map_ground")
+	weighted_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [Vector2i(0, 0), heavy], {Vector2i(0, 0): 1.0, heavy: 100.0})
+	var heavy_hits: int = 0
+	for x in range(8):
+		for y in range(2):
+			weighted_controller.paint_at(Vector2i(x, y))
+			var weighted_entry: Variant = weighted_room.get_entry(GameConfig.LAYER_BACK, Vector2i(x, y))
+			if weighted_entry != null and _tile_of(weighted_entry.props) == heavy:
+				heavy_hits += 1
+	_check(heavy_hits > 12, "heavy variant is picked more often (%d of 16)" % heavy_hits)
+
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
 	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})

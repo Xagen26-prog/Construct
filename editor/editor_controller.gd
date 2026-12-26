@@ -49,6 +49,7 @@ var tile_atlas_tile: Vector2i = Vector2i.ZERO
 var tile_atlas_size: Vector2i = Vector2i.ONE
 var tile_atlas_flip_h: bool = false
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
+var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
@@ -1093,20 +1094,23 @@ func _tile_entry(tile_pos: Vector2i) -> Dictionary:
 	})
 
 
-func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = []) -> void:
+func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}) -> void:
 	## Выбирает атлас, тайл и размер штампа для кисти тайлов.
-	## variants — набор тайлов для случайного чередования (как Probability в TileMap).
+	## variants — набор тайлов для случайного чередования (как Probability в TileMap),
+	## weights — вес каждого тайла набора (больше вес — чаще выпадает).
 	tile_atlas_path = atlas_path
 	tile_atlas_tile = Vector2i(maxi(tile.x, 0), maxi(tile.y, 0))
 	tile_atlas_size = Vector2i(maxi(stamp_size.x, 1), maxi(stamp_size.y, 1))
 	tile_atlas_flip_h = flip_h
 	tile_atlas_variants = []
+	tile_atlas_weights = {}
 	for raw in variants:
 		if raw is Vector2i:
 			var v: Vector2i = raw
 			var clean: Vector2i = Vector2i(maxi(v.x, 0), maxi(v.y, 0))
 			if not tile_atlas_variants.has(clean):
 				tile_atlas_variants.append(clean)
+				tile_atlas_weights[clean] = clampf(float(weights.get(clean, 1.0)), 0.1, 100.0)
 
 
 func clear_tile_atlas() -> void:
@@ -1115,13 +1119,24 @@ func clear_tile_atlas() -> void:
 	tile_atlas_size = Vector2i.ONE
 	tile_atlas_flip_h = false
 	tile_atlas_variants = []
+	tile_atlas_weights = {}
 
 
 func _pick_tile_variant() -> Vector2i:
-	## Случайный тайл из набора; если набор пуст — обычный выбранный тайл.
+	## Случайный тайл из набора с учётом весов; если набор пуст — обычный тайл.
 	if tile_atlas_variants.is_empty():
 		return tile_atlas_tile
-	return tile_atlas_variants[_tile_rng.randi_range(0, tile_atlas_variants.size() - 1)]
+	var total: float = 0.0
+	for variant in tile_atlas_variants:
+		total += float(tile_atlas_weights.get(variant, 1.0))
+	if total <= 0.0:
+		return tile_atlas_variants[_tile_rng.randi_range(0, tile_atlas_variants.size() - 1)]
+	var roll: float = _tile_rng.randf() * total
+	for variant in tile_atlas_variants:
+		roll -= float(tile_atlas_weights.get(variant, 1.0))
+		if roll <= 0.0:
+			return variant
+	return tile_atlas_variants.back()
 
 
 func is_tile_brush() -> bool:

@@ -3,8 +3,9 @@ extends Window
 ## Окно атласа тайлов: размер клетки при импорте и выбор тайла/штампа.
 ## Мобильный ввод первичный: цели нажатия не меньше 48 px, зум и прокрутка.
 
-signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array)
-## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно).
+signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary)
+## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно),
+## weights — вес каждого тайла набора (как Probability в TileMap).
 
 const CELL_MIN_PX: float = 48.0
 
@@ -29,6 +30,8 @@ var _zoom: float = 1.0
 var _sel_start: Vector2i = Vector2i.ZERO
 var _sel_end: Vector2i = Vector2i.ZERO
 var _variants: Array = []  ## тайлы для случайного чередования (Shift+клик)
+var _variant_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
+var _weight_cell: Vector2i = Vector2i(-1, -1)  ## чей вес правит SpinBox
 var _dragging: bool = false
 var _built: bool = false
 
@@ -36,6 +39,8 @@ var _preview: AtlasPreview = null
 var _scroll: ScrollContainer = null
 var _size_row: HBoxContainer = null
 var _size_spin: SpinBox = null
+var _weight_row: HBoxContainer = null
+var _weight_spin: SpinBox = null
 var _flip_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
@@ -52,6 +57,8 @@ func open(atlas_path: String, import_mode: bool) -> void:
 	_sel_start = Vector2i.ZERO
 	_sel_end = Vector2i.ZERO
 	_variants = []
+	_variant_weights = TileBrush.tile_weights_of(atlas_path)
+	_weight_cell = Vector2i(-1, -1)
 	_dragging = false
 	if not _built:
 		_build()
@@ -101,6 +108,30 @@ func _build() -> void:
 	_size_spin.value_changed.connect(_on_size_changed)
 	_size_row.add_child(_size_spin)
 
+	# Вес тайла набора: влияет на то, как часто он выпадает при рисовании.
+	_weight_row = HBoxContainer.new()
+	_weight_row.add_theme_constant_override("separation", 10)
+	root.add_child(_weight_row)
+	var weight_label: Label = Label.new()
+	weight_label.text = "Вес тайла"
+	weight_label.custom_minimum_size = Vector2(160.0, 48.0)
+	weight_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	weight_label.add_theme_font_size_override("font_size", 15)
+	_weight_row.add_child(weight_label)
+	_weight_spin = SpinBox.new()
+	_weight_spin.min_value = 0.1
+	_weight_spin.max_value = 100.0
+	_weight_spin.step = 0.1
+	_weight_spin.value = 1.0
+	_weight_spin.custom_minimum_size = Vector2(140.0, 48.0)
+	_weight_spin.value_changed.connect(_on_weight_changed)
+	_weight_row.add_child(_weight_spin)
+	var weight_hint: Label = Label.new()
+	weight_hint.text = "Shift+клик — выбрать тайл набора"
+	weight_hint.add_theme_font_size_override("font_size", 13)
+	weight_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
+	_weight_row.add_child(weight_hint)
+
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)
 	root.add_child(top_row)
@@ -146,7 +177,9 @@ func _build() -> void:
 
 func _refresh_mode() -> void:
 	_size_row.visible = _import_mode
+	_weight_row.visible = not _import_mode
 	_flip_check.visible = not _import_mode
+	_sync_weight_spin()
 	_ok_button.text = "Далее" if _import_mode else "Выбрать"
 	title = "Атлас: размер клетки" if _import_mode else "Атлас: выбор тайла"
 	_update_preview_size()
@@ -156,6 +189,27 @@ func _on_size_changed(value: float) -> void:
 	_tile_w = clampi(int(round(value)), TileBrush.MIN_TILE_SIZE, TileBrush.MAX_TILE_SIZE)
 	_tile_h = _tile_w
 	_update_preview_size()
+
+
+func _on_weight_changed(value: float) -> void:
+	## Меняет вес тайла, который последним добавлен Shift+кликом.
+	if _weight_cell.x < 0 or not _variants.has(_weight_cell):
+		return
+	_variant_weights[_weight_cell] = clampf(value, 0.1, 100.0)
+	_update_preview_size()
+
+
+func _weight_of(cell: Vector2i) -> float:
+	return clampf(float(_variant_weights.get(cell, 1.0)), 0.1, 100.0)
+
+
+func _sync_weight_spin() -> void:
+	## Показывает вес активного тайла набора в SpinBox.
+	if _weight_spin == null:
+		return
+	var active: bool = _weight_cell.x >= 0 and _variants.has(_weight_cell)
+	_weight_spin.editable = active
+	_weight_spin.set_value_no_signal(_weight_of(_weight_cell) if active else 1.0)
 
 
 func _on_zoom_pressed(factor: float) -> void:
@@ -199,6 +253,7 @@ func _update_preview_size() -> void:
 				_info_label.text += " · случайно из выбранных: %d" % _variants.size()
 			else:
 				_info_label.text += " · Shift+клик — несколько тайлов для чередования"
+		_sync_weight_spin()
 
 
 func draw_preview(canvas: Control) -> void:
@@ -225,6 +280,10 @@ func draw_preview(canvas: Control) -> void:
 		var variant_rect: Rect2 = Rect2(Vector2(variant_cell) * cell_px, cell_px)
 		canvas.draw_rect(variant_rect, Color(0.35, 0.9, 0.45, 0.3))
 		canvas.draw_rect(variant_rect.grow(-1.0), Color(0.45, 1.0, 0.55, 0.95), false, 2.5)
+		# Подпись веса в углу тайла (шрифт по умолчанию).
+		var weight_text: String = String.num(_weight_of(variant_cell), 1)
+		canvas.draw_string(ThemeDB.fallback_font, variant_rect.position + Vector2(4.0, 15.0), weight_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.05, 0.05, 0.95))
+		canvas.draw_string(ThemeDB.fallback_font, variant_rect.position + Vector2(3.0, 14.0), weight_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 1.0, 1.0, 0.95))
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var sel_max: Vector2i = Vector2i(maxi(_sel_start.x, _sel_end.x), maxi(_sel_start.y, _sel_end.y))
 	var rect: Rect2 = Rect2(Vector2(sel_min) * cell_px, Vector2(sel_max - sel_min + Vector2i.ONE) * cell_px)
@@ -257,8 +316,11 @@ func handle_preview_input(event: InputEvent) -> void:
 				# Shift+клик добавляет или убирает тайл из набора для чередования.
 				if _variants.has(cell):
 					_variants.erase(cell)
+					if _weight_cell == cell:
+						_weight_cell = _variants.back() if not _variants.is_empty() else Vector2i(-1, -1)
 				else:
 					_variants.append(cell)
+					_weight_cell = cell
 				_dragging = false
 				_update_preview_size()
 				return
@@ -300,7 +362,12 @@ func _on_ok_pressed() -> void:
 	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
 	if not _variants.is_empty():
 		# Набор для чередования: каждый тап ставит один случайный тайл из набора.
-		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate())
+		# Веса сохраняются в JSON рядом с атласом.
+		var weights: Dictionary = {}
+		for variant_cell in _variants:
+			weights[variant_cell] = _weight_of(variant_cell)
+		TileBrush.save_tile_weights(_path, _variant_weights)
+		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate(), weights)
 	else:
-		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [])
+		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [], {})
 	hide()

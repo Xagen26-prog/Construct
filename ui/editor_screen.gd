@@ -734,10 +734,10 @@ func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
 	_tile_panel.open(atlas_path, import_mode)
 
 
-func _on_tile_atlas_chosen(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = []) -> void:
+func _on_tile_atlas_chosen(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}) -> void:
 	if controller == null:
 		return
-	controller.set_tile_atlas(atlas_path, tile, stamp_size, flip_h, variants)
+	controller.set_tile_atlas(atlas_path, tile, stamp_size, flip_h, variants, weights)
 	_set_ground_button(atlas_path, "атлас «%s»" % atlas_path.get_file().get_basename())
 	_activate_ground_brush()
 
