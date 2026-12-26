@@ -73,6 +73,11 @@ var _info_label: Label = null
 func set_atlases(atlases: Array) -> void:
 	## Список всех атласов-наборов для переключения внутри палитры.
 	_atlas_list = atlases.duplicate(true)
+	_fill_sets_option()
+
+
+func _fill_sets_option() -> void:
+	## Заполняет выпадающий список наборов (вызывается и после постройки окна).
 	if _sets_option == null:
 		return
 	_sets_option.clear()
@@ -90,7 +95,8 @@ func _sync_sets_option() -> void:
 	_sets_option.select(-1)
 	for i in range(_atlas_list.size()):
 		if str((_atlas_list[i] as Dictionary).get("path", "")) == _path:
-			_sets_option.select(i)
+			if i < _sets_option.item_count:
+				_sets_option.select(i)
 			break
 
 
@@ -172,6 +178,7 @@ func open(atlas_path: String, import_mode: bool, keep_variants: bool = false) ->
 	_dragging = false
 	if not _built:
 		_build()
+		_fill_sets_option()
 	if _size_spin != null:
 		_size_spin.set_value_no_signal(float(_tile_w))
 	_refresh_mode()
@@ -238,7 +245,7 @@ func _build() -> void:
 	_toolbar_scroll = ScrollContainer.new()
 	_toolbar_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toolbar_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_toolbar_scroll.stretch_ratio = 0.7
+	_toolbar_scroll.size_flags_stretch_ratio = 0.7
 	_toolbar_scroll.custom_minimum_size = Vector2(0.0, 112.0)
 	_toolbar_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_toolbar_scroll.focus_mode = Control.FOCUS_NONE
@@ -434,7 +441,7 @@ func _build() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.stretch_ratio = 1.0
+	_scroll.size_flags_stretch_ratio = 1.0
 	_scroll.custom_minimum_size = Vector2(0.0, 120.0)
 	_scroll.focus_mode = Control.FOCUS_NONE
 	root.add_child(_scroll)
