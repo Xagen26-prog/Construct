@@ -788,10 +788,11 @@ func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
 	_tile_panel.open(atlas_path, import_mode)
 
 
-func _on_tile_options_changed(corners: bool, prio: int, flip_v: bool = false, rot: int = 0, transpose: bool = false, solid: bool = false, nav: bool = false, occluder: bool = false) -> void:
-	## Настройки кисти из палитры: углы и приоритет автотайла, ориентация и слои тайла.
+func _on_tile_options_changed(corners: bool, prio: int, flip_v: bool = false, rot: int = 0, transpose: bool = false, solid: bool = false, nav: bool = false, occluder: bool = false, terrain_marked: bool = false, terrain_name: String = "", terrain_match: int = 0) -> void:
+	## Настройки кисти из палитры: углы и приоритет автотайла (или разметка стрелками),
+	## ориентация и слои тайла.
 	if controller != null:
-		controller.set_tile_terrain_options(corners, prio)
+		controller.set_tile_terrain_options(corners, prio, terrain_marked, terrain_name, terrain_match)
 		controller.set_tile_transform(flip_v, rot, transpose)
 		controller.set_tile_layers(solid, nav, occluder)
 

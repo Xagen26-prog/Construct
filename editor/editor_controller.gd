@@ -56,9 +56,12 @@ var tile_atlas_nav: bool = false  ## навигация: клетка тайла
 var tile_atlas_occluder: bool = false  ## окклюзия: тайл закрывает обзор
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
-var tile_atlas_terrain: bool = false  ## кисть-автотайл: блок 4×4, тайл по соседям
-var tile_atlas_terrain_corners: bool = false  ## автотайл учитывает внутренние углы (диагонали)
+var tile_atlas_terrain: bool = false  ## кисть-автотайл: тайл по соседям (сетка 4×4 или разметка)
+var tile_atlas_terrain_corners: bool = false  ## сетка 4×4: учитывать внутренние углы (диагонали)
 var tile_atlas_terrain_prio: int = 1  ## приоритет территории 1..9 (старшая важнее)
+var tile_atlas_terrain_marked: bool = false  ## разметка стрелками (как Terrains в Godot)
+var tile_atlas_terrain_name: String = ""  ## имя размеченной территории в JSON атласа
+var tile_atlas_terrain_match: int = 0  ## режим разметки: 0 — стороны и углы, 1 — стороны, 2 — углы
 ## Штамп-паттерн с карты: клетки {"dx", "dy", "entry"} и его размер в клетках.
 var pattern_cells: Array = []
 var pattern_size: Vector2i = Vector2i.ZERO
@@ -467,7 +470,9 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 			ground_props["tile_atlas"] = tile_atlas_path
 			ground_props["tile"] = [tile_atlas_tile.x, tile_atlas_tile.y]
 			ground_props["flip_h"] = tile_atlas_flip_h
-			ground_props["terrain"] = "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y] if tile_atlas_terrain else ""
+			ground_props["terrain"] = _tile_terrain_key() if tile_atlas_terrain else ""
+			ground_props["terrain_marked"] = tile_atlas_terrain and tile_atlas_terrain_marked
+			ground_props["terrain_match"] = tile_atlas_terrain_match if (tile_atlas_terrain and tile_atlas_terrain_marked) else 0
 		else:
 			ground_props["texture"] = "" if ground_set != "" else ground_texture
 			ground_props["autotile"] = ground_set
@@ -1113,9 +1118,17 @@ func _has_tile_variant(atlas_path: String, tile: Vector2i) -> bool:
 	return false
 
 
+func _tile_terrain_key() -> String:
+	## Ключ территории клетки: имя размеченной территории или база блока 4×4 "col,row".
+	if tile_atlas_terrain_marked:
+		return tile_atlas_terrain_name
+	return "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y]
+
+
 func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false, atlas_override: String = "") -> Dictionary:
 	## Запись клетки кисти тайлов: путь атласа, индекс тайла и метка автотайла.
-	var terrain_text: String = "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y] if terrain_mode else ""
+	var marked: bool = terrain_mode and tile_atlas_terrain_marked
+	var terrain_text: String = _tile_terrain_key() if terrain_mode else ""
 	return Registry.make_entry("map_ground", {
 		"tile_atlas": atlas_override if atlas_override != "" else tile_atlas_path,
 		"tile": [tile_pos.x, tile_pos.y],
@@ -1127,17 +1140,23 @@ func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false, atlas_override:
 		"tile_nav": tile_atlas_nav,
 		"tile_occluder": tile_atlas_occluder,
 		"terrain": terrain_text,
-		"terrain_corners": tile_atlas_terrain_corners and terrain_mode,
+		"terrain_corners": tile_atlas_terrain_corners and terrain_mode and not marked,
+		"terrain_marked": marked,
+		"terrain_match": tile_atlas_terrain_match if marked else 0,
 		"terrain_prio": tile_atlas_terrain_prio if terrain_mode else 1,
 		"layer": ground_layer,
 		"tint": ground_tint,
 	})
 
 
-func set_tile_terrain_options(corners: bool, prio: int) -> void:
-	## Настройки автотайла: учитывать внутренние углы и приоритет территории (1..9).
+func set_tile_terrain_options(corners: bool, prio: int, marked: bool = false, terrain_name: String = "", match_mode: int = 0) -> void:
+	## Настройки автотайла: внутренние углы и приоритет территории (1..9);
+	## marked — разметка стрелками: имя территории и режим (0 — стороны и углы, 1 — стороны, 2 — углы).
 	tile_atlas_terrain_corners = corners
 	tile_atlas_terrain_prio = clampi(prio, 1, 9)
+	tile_atlas_terrain_marked = marked
+	tile_atlas_terrain_name = terrain_name
+	tile_atlas_terrain_match = clampi(match_mode, 0, 2)
 
 
 func set_tile_transform(flip_v: bool, rot: int, transpose: bool) -> void:
@@ -1164,7 +1183,7 @@ func _terrain_blocked(before: Variant) -> bool:
 	var old_terrain: String = str(props.get("terrain", ""))
 	if old_terrain == "":
 		return false
-	if str(props.get("tile_atlas", "")) == tile_atlas_path and old_terrain == "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y]:
+	if str(props.get("tile_atlas", "")) == tile_atlas_path and old_terrain == _tile_terrain_key() and bool(props.get("terrain_marked", false)) == tile_atlas_terrain_marked:
 		return false
 	return TileBrush._terrain_prio(props.get("terrain_prio", 1)) > tile_atlas_terrain_prio
 
@@ -1178,7 +1197,7 @@ func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, fl
 	tile_atlas_tile = Vector2i(maxi(tile.x, 0), maxi(tile.y, 0))
 	tile_atlas_size = Vector2i(maxi(stamp_size.x, 1), maxi(stamp_size.y, 1))
 	tile_atlas_flip_h = flip_h
-	tile_atlas_terrain = terrain and atlas_path != "" and not (tile_atlas_size.x > 1 or tile_atlas_size.y > 1)
+	tile_atlas_terrain = terrain and atlas_path != "" and not (tile_atlas_size.x > 1 or tile_atlas_size.y > 1) and (not tile_atlas_terrain_marked or tile_atlas_terrain_name != "")
 	tile_atlas_variants = []
 	tile_atlas_weights = {}
 	for raw in variants:
@@ -1217,6 +1236,9 @@ func clear_tile_atlas() -> void:
 	tile_atlas_terrain = false
 	tile_atlas_terrain_corners = false
 	tile_atlas_terrain_prio = 1
+	tile_atlas_terrain_marked = false
+	tile_atlas_terrain_name = ""
+	tile_atlas_terrain_match = 0
 	tile_atlas_variants = []
 	tile_atlas_weights = {}
 

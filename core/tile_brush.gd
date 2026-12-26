@@ -8,12 +8,21 @@ const ASSET_KIND: String = "atlas"
 const DEFAULT_TILE_SIZE: int = 48
 const MIN_TILE_SIZE: int = 8
 const MAX_TILE_SIZE: int = 256
+## Разметка автотайла (как peering bits в Godot): биты 0..3 — стороны (верх, право, низ, лево),
+## биты 4..7 — углы (лево-верх, право-верх, право-низ, лево-низ).
+const TERRAIN_BIT_SIDES: int = 15
+const TERRAIN_BIT_CORNERS: int = 240
+const TERRAIN_MATCH_BOTH: int = 0  ## стороны и углы
+const TERRAIN_MATCH_SIDES: int = 1  ## только стороны
+const TERRAIN_MATCH_CORNERS: int = 2  ## только углы
 
 static var _atlas_cache: Dictionary = {}  # путь -> {"texture": Texture2D, "tile_w": int, "tile_h": int}
+static var _terrain_cache: Dictionary = {}  # путь -> {имя территории: {Vector2i: биты}}
 
 
 static func clear_caches() -> void:
 	_atlas_cache.clear()
+	_terrain_cache.clear()
 
 
 static func size_json_path(image_path: String) -> String:
@@ -47,6 +56,7 @@ static func _write_sidecar(image_path: String, data: Dictionary) -> bool:
 	file.store_string(JSON.stringify(data))
 	file.close()
 	_atlas_cache.erase(image_path)
+	_terrain_cache.erase(image_path)
 	return true
 
 
@@ -66,6 +76,76 @@ static func save_tile_size(image_path: String, size: Vector2i) -> bool:
 	var data: Dictionary = _read_sidecar(image_path)
 	data["tile_w"] = clampi(size.x, MIN_TILE_SIZE, MAX_TILE_SIZE)
 	data["tile_h"] = clampi(size.y, MIN_TILE_SIZE, MAX_TILE_SIZE)
+	return _write_sidecar(image_path, data)
+
+
+static func _terrains_of(image_path: String) -> Dictionary:
+	## Все территории атласа из JSON: {имя: {Vector2i(col,row): int биты}}. Кэшируется.
+	if image_path == "":
+		return {}
+	if _terrain_cache.has(image_path):
+		return _terrain_cache[image_path]
+	var result: Dictionary = {}
+	var raw: Variant = _read_sidecar(image_path).get("terrains", {})
+	if raw is Dictionary:
+		for name_key in (raw as Dictionary).keys():
+			var terrain_name: String = str(name_key)
+			var tiles_raw: Variant = (raw as Dictionary)[name_key]
+			if terrain_name == "" or not (tiles_raw is Dictionary):
+				continue
+			var tiles: Dictionary = {}
+			for tile_key in (tiles_raw as Dictionary).keys():
+				var parts: PackedStringArray = str(tile_key).split(",")
+				if parts.size() != 2:
+					continue
+				var col: int = int(parts[0].strip_edges())
+				var row: int = int(parts[1].strip_edges())
+				if col >= 0 and row >= 0:
+					tiles[Vector2i(col, row)] = clampi(int(round(float((tiles_raw as Dictionary)[tile_key]))), 0, 255)
+			result[terrain_name] = tiles
+	_terrain_cache[image_path] = result
+	return result
+
+
+static func terrain_names_of(image_path: String) -> Array:
+	## Имена территорий (разметка стрелками) из JSON рядом с атласом.
+	var names: Array = _terrains_of(image_path).keys()
+	names.sort()
+	return names
+
+
+static func terrain_tiles_of(image_path: String, terrain_name: String) -> Dictionary:
+	## Тайлы территории: {Vector2i(col,row): биты соседей}. Пусто — территории нет.
+	if terrain_name == "":
+		return {}
+	var all: Dictionary = _terrains_of(image_path)
+	if not all.has(terrain_name):
+		return {}
+	return (all[terrain_name] as Dictionary).duplicate()
+
+
+static func save_terrain_tiles(image_path: String, terrain_name: String, tiles: Dictionary) -> bool:
+	## Сохраняет тайлы одной территории в JSON рядом с атласом, не теряя остальные данные.
+	## Пустой словарь оставляет территорию без тайлов (её можно наполнить позже).
+	if image_path == "" or terrain_name == "":
+		return false
+	var data: Dictionary = _read_sidecar(image_path)
+	var all: Dictionary = {}
+	var raw: Variant = data.get("terrains", {})
+	if raw is Dictionary:
+		for name_key in (raw as Dictionary).keys():
+			var old_tiles: Variant = (raw as Dictionary)[name_key]
+			if old_tiles is Dictionary:
+				all[str(name_key)] = (old_tiles as Dictionary).duplicate(true)
+	var clean: Dictionary = {}
+	for key in tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var cell: Vector2i = key
+		if cell.x >= 0 and cell.y >= 0:
+			clean["%d,%d" % [cell.x, cell.y]] = clampi(int(round(float(tiles[key]))), 0, 255)
+	all[terrain_name] = clean
+	data["terrains"] = all
 	return _write_sidecar(image_path, data)
 
 
@@ -136,10 +216,12 @@ static func _terrain_prio(raw: Variant) -> int:
 	return 1
 
 
-static func _terrain_matches(n_props: Dictionary, atlas_path: String, terrain: String, prio: int) -> bool:
+static func _terrain_matches(n_props: Dictionary, atlas_path: String, terrain: String, prio: int, marked: bool = false) -> bool:
 	## Сосед относится к той же территории: тот же автотайл или территория с большим приоритетом
 	## (старшая территория «съедает» край младшей, как приоритет террейнов в Godot).
 	if str(n_props.get("tile_atlas", "")) != atlas_path:
+		return false
+	if bool(n_props.get("terrain_marked", false)) != marked:
 		return false
 	var n_terrain: String = str(n_props.get("terrain", ""))
 	if n_terrain == "":
@@ -147,6 +229,67 @@ static func _terrain_matches(n_props: Dictionary, atlas_path: String, terrain: S
 	if n_terrain == terrain:
 		return true
 	return _terrain_prio(n_props.get("terrain_prio", 1)) > prio
+
+
+static func _neighbor_is_own(back: Dictionary, at: Vector2i, atlas_path: String, terrain: String, prio: int, marked: bool) -> bool:
+	## Своя ли клетка at для территории: тот же автотайл или старшая территория.
+	var neighbor: Variant = back.get(at)
+	if not (neighbor is Dictionary):
+		return false
+	if str((neighbor as Dictionary).get("id", "")) != "map_ground":
+		return false
+	return _terrain_matches((neighbor as Dictionary).get("props", {}), atlas_path, terrain, prio, marked)
+
+
+static func peering_pattern(back: Dictionary, cell: Vector2i, atlas_path: String, terrain: String, prio: int = 1) -> int:
+	## Картина соседей клетки для разметки (8 бит): 0..3 — стороны (верх, право, низ, лево),
+	## 4..7 — углы (лево-верх, право-верх, право-низ, лево-низ).
+	var pattern: int = 0
+	var sides: Array = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	for i in range(4):
+		if _neighbor_is_own(back, cell + (sides[i] as Vector2i), atlas_path, terrain, prio, true):
+			pattern |= 1 << i
+	var corners: Array = [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1)]
+	for k in range(4):
+		if _neighbor_is_own(back, cell + (corners[k] as Vector2i), atlas_path, terrain, prio, true):
+			pattern |= 1 << (4 + k)
+	return pattern
+
+
+static func _bit_count(value: int) -> int:
+	var count: int = 0
+	var rest: int = value
+	while rest != 0:
+		count += rest & 1
+		rest >>= 1
+	return count
+
+
+static func peering_tile_pos(pattern: int, tiles: Dictionary, match_mode: int = TERRAIN_MATCH_BOTH) -> Vector2i:
+	## Тайл территории по картине соседей: tiles = {Vector2i: биты}.
+	## Ищет тайл, у которого отмеченные биты совпадают с картиной (в режиме — только его биты).
+	## Точное совпадение важнее; если его нет — тайл с наименьшим числом несовпадений,
+	## при равенстве — первый по порядку в атласе. (-1,-1) — тайлов нет.
+	if tiles.is_empty():
+		return Vector2i(-1, -1)
+	var compare_bits: int = 255
+	if match_mode == TERRAIN_MATCH_SIDES:
+		compare_bits = TERRAIN_BIT_SIDES
+	elif match_mode == TERRAIN_MATCH_CORNERS:
+		compare_bits = TERRAIN_BIT_CORNERS
+	var positions: Array = tiles.keys()
+	positions.sort()
+	var best: Vector2i = Vector2i(-1, -1)
+	var best_score: int = 99
+	for pos in positions:
+		var diff: int = (int(tiles[pos]) ^ pattern) & compare_bits
+		var score: int = _bit_count(diff)
+		if score < best_score:
+			best = pos
+			best_score = score
+			if score == 0:
+				break
+	return best
 
 
 static func terrain_tile_pos(back: Dictionary, cell: Vector2i, atlas_path: String, terrain: String, base: Vector2i, corners: bool = false, prio: int = 1) -> Vector2i:
@@ -221,9 +364,19 @@ static func draw_plan(room: RoomData) -> Array:
 		var terrain_text: String = str(props.get("terrain", ""))
 		if terrain_text != "":
 			# Автотайл: тайл выбирается по соседям той же территории.
-			var base: Vector2i = _terrain_base(terrain_text)
-			if base.x >= 0 and base.y >= 0:
-				tile_pos = terrain_tile_pos(back, cell, atlas_path, terrain_text, base, bool(props.get("terrain_corners", false)), _terrain_prio(props.get("terrain_prio", 1)))
+			var terrain_prio: int = _terrain_prio(props.get("terrain_prio", 1))
+			if bool(props.get("terrain_marked", false)):
+				# Разметка стрелками: тайл территории с подходящими битами соседей.
+				var tiles: Dictionary = terrain_tiles_of(atlas_path, terrain_text)
+				if not tiles.is_empty():
+					var pattern: int = peering_pattern(back, cell, atlas_path, terrain_text, terrain_prio)
+					var marked_pos: Vector2i = peering_tile_pos(pattern, tiles, int(round(float(props.get("terrain_match", 0)))))
+					if marked_pos.x >= 0:
+						tile_pos = marked_pos
+			else:
+				var base: Vector2i = _terrain_base(terrain_text)
+				if base.x >= 0 and base.y >= 0:
+					tile_pos = terrain_tile_pos(back, cell, atlas_path, terrain_text, base, bool(props.get("terrain_corners", false)), terrain_prio)
 		var info: Dictionary = atlas_info(atlas_path)
 		var texture: Texture2D = info.texture
 		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:

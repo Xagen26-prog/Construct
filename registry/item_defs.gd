@@ -569,6 +569,8 @@ const ITEMS: Array = [
 			{"key": "tile_occluder", "label": "Окклюзия: закрывает обзор", "type": "bool", "default": false},
 			{"key": "terrain", "label": "Автотайл (блок 4x4)", "type": "string", "max_len": 32, "default": ""},
 			{"key": "terrain_corners", "label": "Автотайл: внутренние углы", "type": "bool", "default": false},
+			{"key": "terrain_marked", "label": "Автотайл: разметка стрелками (как в Godot)", "type": "bool", "default": false},
+			{"key": "terrain_match", "label": "Автотайл: режим разметки (0 — стороны и углы, 1 — стороны, 2 — углы)", "type": "int", "min": 0, "max": 2, "step": 1, "default": 0},
 			{"key": "terrain_prio", "label": "Автотайл: приоритет территории", "type": "int", "min": 1, "max": 9, "step": 1, "default": 1},
 		],
 	},

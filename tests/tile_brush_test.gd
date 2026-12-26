@@ -275,6 +275,71 @@ func _run() -> void:
 	# У (3,2) сосед слева (2,2) — старшая территория (приоритет 7), бит лево=8 → col 0, row 2.
 	_check(TileBrush.terrain_tile_pos(prio_back, Vector2i(3, 2), atlas_path, "0,0", Vector2i(0, 0), false, 1) == Vector2i(0, 2), "higher priority neighbor counts as own terrain")
 
+	# Автотайл разметкой (как Terrains в Godot): биты соседей у тайлов в JSON атласа.
+	# Биты: 0 верх, 1 право, 2 низ, 3 лево, 4 угол ЛВ, 5 угол ПВ, 6 угол ПН, 7 угол ЛН.
+	var marked_tiles: Dictionary = {
+		Vector2i(0, 0): 0,   # соседей нет — одиночный тайл
+		Vector2i(1, 0): 2,   # свой сосед справа
+		Vector2i(0, 1): 8,   # свой сосед слева
+		Vector2i(1, 1): 9,   # верх (1) + лево (8): внутренний угол, диагональ лево-верх пустая
+	}
+	_check(TileBrush.save_terrain_tiles(atlas_path, "земля", marked_tiles), "save terrain peering tiles")
+	_check(TileBrush.terrain_names_of(atlas_path) == ["земля"], "terrain name listed from json")
+	_check(TileBrush.save_terrain_tiles(atlas_path, "пустая", {}), "save empty terrain")
+	_check(TileBrush.terrain_names_of(atlas_path) == ["земля", "пустая"], "empty terrain kept in list")
+	_check(TileBrush.save_tile_size(atlas_path, Vector2i(16, 16)), "size save keeps terrains")
+	TileBrush.clear_caches()
+	var loaded_tiles: Dictionary = TileBrush.terrain_tiles_of(atlas_path, "земля")
+	_check(loaded_tiles.size() == 4 and int(loaded_tiles.get(Vector2i(1, 1), 0)) == 9, "terrain peering tiles read from json")
+	var marked_room: RoomData = RoomData.new(6, 6, "start", "map")
+	var marked_controller: EditorController = EditorController.new(marked_room)
+	marked_controller.set_active_item("map_ground")
+	marked_controller.set_tile_terrain_options(false, 1, true, "земля", 0)
+	marked_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [], {}, true)
+	_check(marked_controller.tile_atlas_terrain and marked_controller.tile_atlas_terrain_marked, "marked terrain brush flag set")
+	_check(marked_controller.paint_at(Vector2i(2, 2)), "paint marked terrain cell")
+	_check(marked_controller.paint_at(Vector2i(3, 2)), "paint marked terrain neighbor")
+	var marked_entry: Variant = marked_room.get_entry(GameConfig.LAYER_BACK, Vector2i(2, 2))
+	_check(marked_entry != null and str(marked_entry.props.get("terrain", "")) == "земля" and bool(marked_entry.props.get("terrain_marked", false)), "marked terrain cell stores terrain name")
+	var marked_back: Dictionary = marked_room.layers.get(GameConfig.LAYER_BACK, {})
+	# Левый (2,2): свой сосед справа → бит 2. Правый (3,2): свой сосед слева → бит 8.
+	_check(TileBrush.peering_pattern(marked_back, Vector2i(2, 2), atlas_path, "земля", 1) == 2, "peering pattern sees right neighbor only")
+	_check(TileBrush.peering_pattern(marked_back, Vector2i(3, 2), atlas_path, "земля", 1) == 8, "peering pattern sees left neighbor only")
+	TileBrush.clear_caches()
+	var marked_plan: Array = TileBrush.draw_plan(marked_room)
+	var marked_left_src: Rect2 = Rect2()
+	var marked_right_src: Rect2 = Rect2()
+	for op in marked_plan:
+		var marked_dest: Rect2 = op[1]
+		if marked_dest.position == Vector2(2.0, 2.0) * float(GameConfig.CELL_SIZE):
+			marked_left_src = op[2]
+		if marked_dest.position == Vector2(3.0, 2.0) * float(GameConfig.CELL_SIZE):
+			marked_right_src = op[2]
+	_check(marked_left_src == Rect2(16.0, 0.0, 16.0, 16.0), "peering picks right-neighbor tile")
+	_check(marked_right_src == Rect2(0.0, 16.0, 16.0, 16.0), "peering picks left-neighbor tile")
+
+	# Внутренний угол: верх и лево свои, диагональ пустая → тайл с битами 9 (верх + лево).
+	_check(marked_controller.erase_at(Vector2i(3, 2)), "erase marked terrain right neighbor")
+	marked_controller.paint_at(Vector2i(2, 1))
+	marked_controller.paint_at(Vector2i(1, 2))
+	var marked_back2: Dictionary = marked_room.layers.get(GameConfig.LAYER_BACK, {})
+	_check(TileBrush.peering_pattern(marked_back2, Vector2i(2, 2), atlas_path, "земля", 1) == 9, "peering pattern sees top, left and empty inner corner")
+	TileBrush.clear_caches()
+	var corner_marked_plan: Array = TileBrush.draw_plan(marked_room)
+	var corner_marked_src: Rect2 = Rect2()
+	for op in corner_marked_plan:
+		if (op[1] as Rect2).position == Vector2(2.0, 2.0) * float(GameConfig.CELL_SIZE):
+			corner_marked_src = op[2]
+	_check(corner_marked_src == Rect2(16.0, 16.0, 16.0, 16.0), "peering picks inner corner tile")
+
+	# Режимы разметки: точное совпадение нужных бит важнее лишних.
+	_check(TileBrush.peering_tile_pos(2, {Vector2i(0, 0): 2, Vector2i(1, 0): 18}, TileBrush.TERRAIN_MATCH_BOTH) == Vector2i(0, 0), "exact match wins in both mode")
+	_check(TileBrush.peering_tile_pos(2, {Vector2i(0, 0): 0, Vector2i(1, 0): 2}, TileBrush.TERRAIN_MATCH_SIDES) == Vector2i(1, 0), "sides-only match ignores unrelated corners")
+	_check(TileBrush.peering_tile_pos(2, {Vector2i(0, 0): 0, Vector2i(1, 0): 18}, TileBrush.TERRAIN_MATCH_CORNERS) == Vector2i(0, 0), "corners-only match ignores sides")
+	# Битам «стороны» 0 не нужны стороны: в режиме «только стороны» подойдёт любой тайл без сторон.
+	_check(TileBrush.peering_tile_pos(0, {Vector2i(0, 0): 5, Vector2i(1, 0): 1}, TileBrush.TERRAIN_MATCH_SIDES) == Vector2i(1, 0), "sides-only match picks fewest mismatches")
+	_check(TileBrush.peering_tile_pos(0, {}, TileBrush.TERRAIN_MATCH_BOTH) == Vector2i(-1, -1), "empty terrain has no tile")
+
 	# Смешивание наборов: одна кисть чередует тайлы из двух атласов, у каждого свой вес.
 	var source2: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
 	source2.fill(Color(0.2, 0.5, 0.9, 1.0))

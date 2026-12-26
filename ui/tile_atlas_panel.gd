@@ -6,8 +6,10 @@ extends Window
 signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary, terrain: bool)
 ## tile_options_changed — настройки кисти: углы автотайла, приоритет территории (1..9),
 ## отражение по вертикали, поворот тайла (0..3), транспонирование и слои тайла
-## (физ. слой, навигация, окклюзия).
-signal tile_options_changed(corners: bool, prio: int, flip_v: bool, rot: int, transpose: bool, solid: bool, nav: bool, occluder: bool)
+## (физ. слой, навигация, окклюзия); разметка автотайла стрелками:
+## terrain_marked — включена, terrain_name — имя территории, terrain_match — режим
+## (0 — стороны и углы, 1 — стороны, 2 — углы).
+signal tile_options_changed(corners: bool, prio: int, flip_v: bool, rot: int, transpose: bool, solid: bool, nav: bool, occluder: bool, terrain_marked: bool, terrain_name: String, terrain_match: int)
 ## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно),
 ## weights — вес каждого тайла набора (как Probability в TileMap).
 
@@ -56,6 +58,14 @@ var _terrain_check: CheckButton = null
 var _terrain_row: HFlowContainer = null
 var _terrain_corners_check: CheckButton = null
 var _terrain_prio_spin: SpinBox = null
+var _terrain_kind_option: OptionButton = null  ## раскладка автотайла: 0 — сетка 4×4, 1 — разметка стрелками
+var _peering_row: HFlowContainer = null
+var _terrain_name_option: OptionButton = null
+var _terrain_match_option: OptionButton = null
+var _bits_row: HFlowContainer = null
+var _bits_member_check: CheckButton = null
+var _bit_checks: Array = []  ## 8 переключателей бит соседей (стороны и углы)
+var _syncing_bits: bool = false  ## защита от сигналов при обновлении галочек
 var _transform_row: HFlowContainer = null
 var _flip_v_check: CheckButton = null
 var _transpose_check: CheckButton = null
@@ -351,6 +361,64 @@ func _build() -> void:
 	prio_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_terrain_row.add_child(prio_hint)
 
+	# Разметка автотайла стрелками (как Terrains в Godot): территория, режим и биты тайла.
+	_peering_row = _make_row()
+	toolbar.add_child(_peering_row)
+	var terrain_label: Label = Label.new()
+	terrain_label.text = "Территория"
+	terrain_label.custom_minimum_size = Vector2(110.0, 48.0)
+	terrain_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	terrain_label.add_theme_font_size_override("font_size", 15)
+	_peering_row.add_child(terrain_label)
+	_terrain_name_option = OptionButton.new()
+	_terrain_name_option.custom_minimum_size = Vector2(190.0, 48.0)
+	_terrain_name_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_terrain_name_option.clip_text = true
+	_terrain_name_option.add_theme_font_size_override("font_size", 15)
+	_terrain_name_option.item_selected.connect(_on_terrain_name_selected)
+	_peering_row.add_child(_terrain_name_option)
+	var new_terrain_button: Button = Button.new()
+	new_terrain_button.text = "＋ Новая"
+	new_terrain_button.custom_minimum_size = Vector2(120.0, 48.0)
+	new_terrain_button.add_theme_font_size_override("font_size", 15)
+	new_terrain_button.pressed.connect(_on_new_terrain_pressed)
+	_peering_row.add_child(new_terrain_button)
+	var match_label: Label = Label.new()
+	match_label.text = "Режим"
+	match_label.custom_minimum_size = Vector2(70.0, 48.0)
+	match_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	match_label.add_theme_font_size_override("font_size", 15)
+	_peering_row.add_child(match_label)
+	_terrain_match_option = OptionButton.new()
+	_terrain_match_option.custom_minimum_size = Vector2(190.0, 48.0)
+	_terrain_match_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_terrain_match_option.clip_text = true
+	_terrain_match_option.add_theme_font_size_override("font_size", 15)
+	_terrain_match_option.add_item("Стороны и углы")
+	_terrain_match_option.add_item("Только стороны")
+	_terrain_match_option.add_item("Только углы")
+	_terrain_match_option.item_selected.connect(func(_index: int) -> void: _update_preview_size())
+	_peering_row.add_child(_terrain_match_option)
+
+	# Биты соседей выбранного тайла: стороны (верх, право, низ, лево) и углы.
+	_bits_row = _make_row()
+	toolbar.add_child(_bits_row)
+	_bits_member_check = CheckButton.new()
+	_bits_member_check.text = "Тайл в территории"
+	_bits_member_check.custom_minimum_size = Vector2(190.0, 48.0)
+	_bits_member_check.add_theme_font_size_override("font_size", 15)
+	_bits_member_check.toggled.connect(_on_member_toggled)
+	_bits_row.add_child(_bits_member_check)
+	var bit_labels: Array = ["Верх", "Право", "Низ", "Лево", "Угол ЛВ", "Угол ПВ", "Угол ПН", "Угол ЛН"]
+	for k in range(bit_labels.size()):
+		var bit_check: CheckButton = CheckButton.new()
+		bit_check.text = str(bit_labels[k])
+		bit_check.custom_minimum_size = Vector2(100.0 if k < 4 else 112.0, 48.0)
+		bit_check.add_theme_font_size_override("font_size", 15)
+		bit_check.toggled.connect(_on_bit_toggled.bind(k))
+		_bits_row.add_child(bit_check)
+		_bit_checks.append(bit_check)
+
 	# Ориентация тайла на карте (как флаги тайла в TileMap Godot).
 	_transform_row = _make_row()
 	toolbar.add_child(_transform_row)
@@ -398,11 +466,19 @@ func _build() -> void:
 	_flip_check.add_theme_font_size_override("font_size", 15)
 	top_row.add_child(_flip_check)
 	_terrain_check = CheckButton.new()
-	_terrain_check.text = "Автотайл 4×4"
-	_terrain_check.custom_minimum_size = Vector2(150.0, 48.0)
+	_terrain_check.text = "Автотайл"
+	_terrain_check.custom_minimum_size = Vector2(120.0, 48.0)
 	_terrain_check.add_theme_font_size_override("font_size", 15)
-	_terrain_check.toggled.connect(func(_pressed: bool) -> void: _update_preview_size())
+	_terrain_check.toggled.connect(func(_pressed: bool) -> void: _refresh_terrain_controls())
 	top_row.add_child(_terrain_check)
+	_terrain_kind_option = OptionButton.new()
+	_terrain_kind_option.custom_minimum_size = Vector2(190.0, 48.0)
+	_terrain_kind_option.clip_text = true
+	_terrain_kind_option.add_theme_font_size_override("font_size", 15)
+	_terrain_kind_option.add_item("Сетка 4×4")
+	_terrain_kind_option.add_item("Разметка стрелками")
+	_terrain_kind_option.item_selected.connect(func(_index: int) -> void: _refresh_terrain_controls())
+	top_row.add_child(_terrain_kind_option)
 
 	# Нижняя строка закреплена: кнопки выбора и закрытия видны всегда, даже на узком окне.
 	var actions_row: HFlowContainer = _make_row()
@@ -451,6 +527,153 @@ func _build() -> void:
 	_scroll.add_child(_preview)
 
 
+func _terrain_marked_mode() -> bool:
+	## Включён ли автотайл разметкой стрелками (а не сеткой 4×4).
+	return _terrain_check != null and _terrain_check.button_pressed and _terrain_kind_option != null and _terrain_kind_option.selected == 1
+
+
+func _terrain_match_mode() -> int:
+	return clampi(_terrain_match_option.selected, 0, 2) if _terrain_match_option != null else 0
+
+
+func _current_terrain_name() -> String:
+	## Имя выбранной территории из списка; "" — нет территории.
+	if _terrain_name_option == null or _terrain_name_option.selected < 0 or _terrain_name_option.selected >= _terrain_name_option.item_count:
+		return ""
+	return str(_terrain_name_option.get_item_metadata(_terrain_name_option.selected))
+
+
+func _fill_terrains() -> void:
+	## Заполняет список территорий атласа; выбранное имя сохраняется, если оно есть.
+	if _terrain_name_option == null:
+		return
+	var keep: String = _current_terrain_name()
+	_terrain_name_option.clear()
+	var names: Array = TileBrush.terrain_names_of(_path)
+	for terrain_name in names:
+		_terrain_name_option.add_item("%s (%d)" % [str(terrain_name), TileBrush.terrain_tiles_of(_path, str(terrain_name)).size()])
+		_terrain_name_option.set_item_metadata(_terrain_name_option.item_count - 1, str(terrain_name))
+	_terrain_name_option.select(-1)
+	for i in range(names.size()):
+		if str(names[i]) == keep:
+			_terrain_name_option.select(i)
+			break
+	if _terrain_name_option.selected < 0 and _terrain_name_option.item_count > 0:
+		_terrain_name_option.select(0)
+
+
+func _sync_terrain_bits() -> void:
+	## Показывает в галочках разметку выбранного тайла в текущей территории.
+	if _bits_member_check == null:
+		return
+	_syncing_bits = true
+	var single: bool = _sel_start == _sel_end
+	var terrain_name: String = _current_terrain_name()
+	var bits: int = 0
+	var member: bool = false
+	if single and terrain_name != "":
+		var tiles: Dictionary = TileBrush.terrain_tiles_of(_path, terrain_name)
+		if tiles.has(_sel_start):
+			member = true
+			bits = int(tiles[_sel_start])
+	var allow: bool = single and terrain_name != ""
+	_bits_member_check.set_pressed_no_signal(member)
+	_bits_member_check.disabled = not allow
+	for k in range(_bit_checks.size()):
+		var bit_check: CheckButton = _bit_checks[k]
+		bit_check.set_pressed_no_signal(member and (bits & (1 << k)) != 0)
+		bit_check.disabled = not allow or not member
+	_syncing_bits = false
+
+
+func _apply_terrain_bits(member: bool, bits: int) -> void:
+	## Записывает разметку выбранного тайла в JSON атласа; member = false убирает тайл из территории.
+	var terrain_name: String = _current_terrain_name()
+	if terrain_name == "" or _sel_start != _sel_end or _path == "":
+		return
+	var tiles: Dictionary = TileBrush.terrain_tiles_of(_path, terrain_name)
+	if member:
+		tiles[_sel_start] = bits & 255
+	else:
+		tiles.erase(_sel_start)
+	TileBrush.save_terrain_tiles(_path, terrain_name, tiles)
+	_fill_terrains()
+	_sync_terrain_bits()
+	_update_preview_size()
+
+
+func _selected_terrain_bits() -> int:
+	var terrain_name: String = _current_terrain_name()
+	if terrain_name == "" or _sel_start != _sel_end:
+		return 0
+	return int(TileBrush.terrain_tiles_of(_path, terrain_name).get(_sel_start, 0))
+
+
+func _on_member_toggled(pressed: bool) -> void:
+	## Галочка «Тайл в территории»: включает тайл в территорию или убирает из неё.
+	if _syncing_bits:
+		return
+	_apply_terrain_bits(pressed, _selected_terrain_bits())
+
+
+func _on_bit_toggled(pressed: bool, bit: int) -> void:
+	## Галочка бита соседа: верх, право, низ, лево (0..3), углы (4..7) у выбранного тайла.
+	if _syncing_bits:
+		return
+	if _sel_start != _sel_end or _current_terrain_name() == "":
+		return
+	var bits: int = _selected_terrain_bits()
+	if pressed:
+		bits |= 1 << bit
+	else:
+		bits &= ~(1 << bit)
+	_apply_terrain_bits(true, bits)
+
+
+func _on_terrain_name_selected(_index: int) -> void:
+	_sync_terrain_bits()
+	_update_preview_size()
+
+
+func _on_new_terrain_pressed() -> void:
+	## Новая территория с пустым набором тайлов: имя вида «Территория 2».
+	if _path == "":
+		return
+	var names: Array = TileBrush.terrain_names_of(_path)
+	var num: int = names.size() + 1
+	var new_name: String = "Территория %d" % num
+	while names.has(new_name):
+		num += 1
+		new_name = "Территория %d" % num
+	TileBrush.save_terrain_tiles(_path, new_name, {})
+	_fill_terrains()
+	for i in range(_terrain_name_option.item_count):
+		if str(_terrain_name_option.get_item_metadata(i)) == new_name:
+			_terrain_name_option.select(i)
+			break
+	_sync_terrain_bits()
+	_update_preview_size()
+
+
+func _refresh_terrain_controls() -> void:
+	## Видимость настроек автотайла: сетка 4×4 (углы) или разметка стрелками (территория и биты).
+	if _terrain_row == null:
+		return
+	var can_use: bool = not _import_mode
+	var enabled: bool = can_use and _terrain_check != null and _terrain_check.button_pressed
+	var marked: bool = enabled and _terrain_kind_option != null and _terrain_kind_option.selected == 1
+	if _terrain_kind_option != null:
+		_terrain_kind_option.visible = can_use
+	_terrain_row.visible = enabled
+	_terrain_corners_check.visible = not marked
+	if _peering_row != null:
+		_peering_row.visible = marked
+	if _bits_row != null:
+		_bits_row.visible = marked
+	_sync_terrain_bits()
+	_update_preview_size()
+
+
 func _refresh_mode() -> void:
 	_size_row.visible = _import_mode
 	_sets_row.visible = not _import_mode and not _atlas_list.is_empty()
@@ -462,9 +685,14 @@ func _refresh_mode() -> void:
 	_terrain_check.visible = not _import_mode
 	_terrain_check.set_pressed_no_signal(false)
 	if _terrain_row != null:
-		_terrain_row.visible = not _import_mode
 		_terrain_corners_check.set_pressed_no_signal(false)
 		_terrain_prio_spin.set_value_no_signal(1.0)
+	if _terrain_kind_option != null:
+		_terrain_kind_option.select(0)
+	if _terrain_match_option != null:
+		_terrain_match_option.select(0)
+	_fill_terrains()
+	_refresh_terrain_controls()
 	if _transform_row != null:
 		_transform_row.visible = not _import_mode
 		_flip_v_check.set_pressed_no_signal(false)
@@ -568,7 +796,12 @@ func _update_preview_size() -> void:
 			elif not _variants.is_empty():
 				_info_label.text += " · случайно из выбранных: %d (наборы можно смешивать)" % _variants.size()
 			elif _terrain_check != null and _terrain_check.button_pressed:
-				_info_label.text += " · автотайл: блок 4×4 от тайла, верх=1 право=2 низ=4 лево=8"
+				if _terrain_marked_mode():
+					var match_names: Array = ["стороны и углы", "только стороны", "только углы"]
+					var current_name: String = _current_terrain_name()
+					_info_label.text += " · автотайл: разметка, территория «%s», %s" % [current_name if current_name != "" else "не выбрана", str(match_names[_terrain_match_mode()])]
+				else:
+					_info_label.text += " · автотайл: блок 4×4 от тайла, верх=1 право=2 низ=4 лево=8"
 			else:
 				_info_label.text += " · Shift+клик — несколько тайлов для чередования"
 		_sync_weight_spin()
@@ -592,6 +825,12 @@ func draw_preview(canvas: Control) -> void:
 		canvas.draw_line(Vector2(0.0, y), Vector2(total.x, y), Color(1.0, 1.0, 1.0, 0.35), 1.0)
 	if _import_mode:
 		return
+	# Разметка автотайла: тайлы текущей территории — голубая рамка.
+	if _terrain_marked_mode() and _current_terrain_name() != "":
+		var marked_tiles: Dictionary = TileBrush.terrain_tiles_of(_path, _current_terrain_name())
+		for marked_key in marked_tiles.keys():
+			var marked_rect: Rect2 = Rect2(Vector2(marked_key as Vector2i) * cell_px, cell_px)
+			canvas.draw_rect(marked_rect.grow(-2.0), Color(0.35, 0.75, 1.0, 0.95), false, 2.5)
 	# Тайлы, выбранные Shift+кликом (в том числе из других наборов): зелёная рамка и вес.
 	for variant in _variants:
 		if not (variant is Dictionary):
@@ -684,20 +923,22 @@ func handle_preview_input(event: InputEvent) -> void:
 			_dragging = true
 			_sel_start = cell
 			_sel_end = cell
+			_sync_terrain_bits()
 			_update_preview_size()
 		elif _dragging:
 			_dragging = false
 			var end_cell: Vector2i = _cell_at(mb.position)
 			if end_cell.x >= 0:
 				_sel_end = end_cell
+			_sync_terrain_bits()
 			_preview.queue_redraw()
-	elif event is InputEventMouseMotion and _dragging:
-		var motion: InputEventMouseMotion = event
-		_preview.accept_event()
-		var hover: Vector2i = _cell_at(motion.position)
-		if hover.x >= 0 and hover != _sel_end:
-			_sel_end = hover
-			_preview.queue_redraw()
+		elif event is InputEventMouseMotion and _dragging:
+			var motion: InputEventMouseMotion = event
+			_preview.accept_event()
+			var hover: Vector2i = _cell_at(motion.position)
+			if hover.x >= 0 and hover != _sel_end:
+				_sel_end = hover
+				_preview.queue_redraw()
 
 
 func _on_ok_pressed() -> void:
@@ -716,6 +957,14 @@ func _on_ok_pressed() -> void:
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var stamp_size: Vector2i = Vector2i(absi(_sel_end.x - _sel_start.x) + 1, absi(_sel_end.y - _sel_start.y) + 1)
 	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
+	var marked: bool = _terrain_marked_mode()
+	var terrain_name: String = _current_terrain_name() if marked else ""
+	var terrain_match: int = _terrain_match_mode() if marked else 0
+	if marked and (terrain_name == "" or TileBrush.terrain_tiles_of(_path, terrain_name).is_empty()):
+		# Разметка без тайлов: подсказываем, что отметить, и не меняем кисть.
+		if _info_label != null:
+			_info_label.text = "Разметка: создайте территорию (＋ Новая) и отметьте тайлы: «Тайл в территории» и стрелки соседей"
+		return
 	# Настройки кисти передаю́тся до выбора тайла, чтобы контроллер их уже знал.
 	tile_options_changed.emit(
 		_terrain_corners_check != null and _terrain_corners_check.button_pressed,
@@ -725,10 +974,13 @@ func _on_ok_pressed() -> void:
 		_transpose_check != null and _transpose_check.button_pressed,
 		_solid_check != null and _solid_check.button_pressed,
 		_nav_check != null and _nav_check.button_pressed,
-		_occluder_check != null and _occluder_check.button_pressed
+		_occluder_check != null and _occluder_check.button_pressed,
+		marked,
+		terrain_name,
+		terrain_match
 	)
 	if _terrain_check != null and _terrain_check.button_pressed:
-		# Автотайл: один тайл — левый верхний угол блока 4×4 форм.
+		# Автотайл: тайл выбирается по соседям (сетка 4×4 или разметка стрелками).
 		tile_chosen.emit(_path, sel_min, Vector2i.ONE, flip_h, [], {}, true)
 	elif not _variants.is_empty():
 		# Набор для чередования: каждый тап ставит один случайный тайл из набора.
