@@ -549,6 +549,7 @@ const ITEMS: Array = [
 		"props": [
 			{"key": "texture", "label": "Текстура (плиткой)", "type": "string", "asset": true, "max_len": 260, "default": ""},
 			{"key": "tile_size", "label": "Размер картинки, px (48 = 1 клетка)", "type": "int", "min": 48, "max": 1536, "step": 48, "default": 48},
+			{"key": "autotile", "label": "Набор переходов (автотайл 4x3)", "type": "string", "asset": true, "max_len": 260, "default": ""},
 			{"key": "layer", "label": "Слой (верхний рисуется поверх нижнего)", "type": "int", "min": 1, "max": 9, "step": 1, "default": 1},
 			{"key": "under", "label": "under", "type": "string", "hidden": true, "max_len": 8000, "default": ""},
 			{"key": "soft", "label": "Мягкость границы (0 = острая)", "type": "float", "min": 0.0, "max": 1.0, "step": 0.25, "default": 1.0},

@@ -36,6 +36,7 @@ var tool: String = "brush"
 var active_item_id: String = "stone"
 var ground_texture: String = ""  ## текстура для «Покрытия карты» (путь из библиотеки)
 var ground_tint: String = "#ffffff"
+var ground_set: String = ""  ## набор переходов (автотайл 4x3); если задан — вместо текстуры
 var ground_layer: int = 1  ## слой покрытия: верхний рисуется поверх нижнего
 var ground_soft: float = 1.0  ## глубина плавного перехода на стыке покрытий (в клетках, 0 — резкая граница)
 var ground_rot: int = 0  ## поворот покрытия, ×90° по часовой
@@ -438,7 +439,8 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 		entry["props"] = props
 	elif item_id == "map_ground":
 		var ground_props: Dictionary = entry.get("props", {})
-		ground_props["texture"] = ground_texture
+		ground_props["texture"] = "" if ground_set != "" else ground_texture
+		ground_props["autotile"] = ground_set
 		ground_props["tint"] = ground_tint
 		ground_props["rot"] = ground_rot
 		ground_props["soft"] = ground_soft

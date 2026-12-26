@@ -499,7 +499,11 @@ func _refresh_ground_menu() -> void:
 			old_child.queue_free()
 			popup.remove_child(old_child)
 	popup.add_item("Просто цвет (без текстуры)", 0)
-	_ground_assets = BackgroundController.list_custom_assets()
+	_ground_assets = []
+	for asset_item in BackgroundController.list_custom_assets():
+		if str(asset_item.kind) != "tileset":
+			_ground_assets.append(asset_item)
+	_ground_sets = BackgroundController.list_custom_assets("tileset")
 	for index in range(_ground_assets.size()):
 		var asset: Dictionary = _ground_assets[index]
 		var label: String = "%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)]
@@ -512,6 +516,16 @@ func _refresh_ground_menu() -> void:
 		popup.add_separator("Нет картинок: добавь в «Параметры → Фон…»")
 	popup.add_separator()
 	popup.add_item("+ Добавить картинку…", 2000)
+	popup.add_separator("Наборы переходов (автотайл 4×3)")
+	for set_index in range(_ground_sets.size()):
+		var set_asset: Dictionary = _ground_sets[set_index]
+		var set_label: String = "%s %s" % ["✓" if controller != null and controller.ground_set == str(set_asset.path) else "  ", str(set_asset.title)]
+		var set_thumb: Texture2D = _ground_thumbnail(str(set_asset.path))
+		if set_thumb != null:
+			popup.add_icon_item(set_thumb, set_label, 5000 + set_index)
+		else:
+			popup.add_item(set_label, 5000 + set_index)
+	popup.add_item("+ Добавить набор переходов…", 2001)
 	if not _ground_assets.is_empty():
 		var delete_popup: PopupMenu = PopupMenu.new()
 		delete_popup.name = "GroundDeleteMenu"
@@ -526,6 +540,15 @@ func _refresh_ground_menu() -> void:
 		delete_popup.id_pressed.connect(_on_ground_delete_chosen)
 		popup.add_child(delete_popup)
 		popup.add_submenu_node_item("Удалить картинку…", delete_popup)
+	if not _ground_sets.is_empty():
+		var delete_sets_popup: PopupMenu = PopupMenu.new()
+		delete_sets_popup.name = "GroundDeleteSetMenu"
+		delete_sets_popup.add_theme_font_size_override("font_size", 15)
+		for set_index in range(_ground_sets.size()):
+			delete_sets_popup.add_item(str((_ground_sets[set_index] as Dictionary).title), 500 + set_index)
+		delete_sets_popup.id_pressed.connect(_on_ground_delete_chosen)
+		popup.add_child(delete_sets_popup)
+		popup.add_submenu_node_item("Удалить набор…", delete_sets_popup)
 	popup.add_separator("Слой (верхний поверх нижнего)")
 	for layer_number in range(1, 5):
 		var layer_title: String = "%s Слой %d%s" % ["✓" if controller != null and controller.ground_layer == layer_number else "  ", layer_number, " (основа)" if layer_number == 1 else ""]
@@ -541,6 +564,8 @@ func _refresh_ground_menu() -> void:
 
 
 var _ground_thumbs: Dictionary = {}
+var _ground_sets: Array = []
+var _ground_import_kind: String = "base"
 
 
 func _ground_thumbnail(path: String) -> Texture2D:
@@ -571,17 +596,24 @@ func _set_ground_button(path: String, title: String) -> void:
 
 
 func _on_ground_delete_chosen(index: int) -> void:
-	if index < 0 or index >= _ground_assets.size():
+	var asset: Dictionary = {}
+	if index >= 500:
+		if index - 500 >= _ground_sets.size():
+			return
+		asset = _ground_sets[index - 500]
+	elif index >= 0 and index < _ground_assets.size():
+		asset = _ground_assets[index]
+	else:
 		return
-	var asset: Dictionary = _ground_assets[index]
 	var path: String = str(asset.path)
 	var result: Dictionary = BackgroundController.delete_custom_asset(path)
 	_status_text = str(result.get("message", ""))
 	if bool(result.get("ok", false)):
 		GroundBlend.clear_caches()
 		_ground_thumbs.erase(path)
-		if controller != null and controller.ground_texture == path:
+		if controller != null and (controller.ground_texture == path or controller.ground_set == path):
 			controller.ground_texture = ""
+			controller.ground_set = ""
 			_set_ground_button("", "цвет")
 		_status_text = "Картинка «%s» удалена. Клетки, где она была, станут тёмными: перекрась их." % str(asset.title)
 	_refresh_info()
@@ -590,8 +622,17 @@ func _on_ground_delete_chosen(index: int) -> void:
 func _on_ground_menu_id_pressed(id: int) -> void:
 	if controller == null:
 		return
-	if id == 2000:
+	if id == 2000 or id == 2001:
+		_ground_import_kind = "tileset" if id == 2001 else "base"
 		_open_ground_file_dialog()
+		return
+	if id >= 5000:
+		var set_index: int = id - 5000
+		if set_index < _ground_sets.size():
+			var chosen_set: Dictionary = _ground_sets[set_index]
+			controller.ground_set = str(chosen_set.path)
+			_set_ground_button(str(chosen_set.path), "набор «%s»" % str(chosen_set.title))
+			_activate_ground_brush()
 		return
 	if id >= 4000:
 		controller.ground_layer = id - 4000
@@ -606,6 +647,7 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		controller.ground_tile_cells = id - 1000
 		_activate_ground_brush()
 		return
+	controller.ground_set = ""
 	if id <= 0 or id > _ground_assets.size():
 		controller.ground_texture = ""
 		_set_ground_button("", "цвет")
@@ -629,13 +671,19 @@ func _open_ground_file_dialog() -> void:
 
 
 func _on_ground_file_selected(path: String) -> void:
-	var result: Dictionary = BackgroundController.import_image(path, "base")
+	var result: Dictionary = BackgroundController.import_image(path, _ground_import_kind)
 	if not bool(result.get("ok", false)):
 		_status_text = str(result.get("message", "Не удалось добавить картинку."))
 		_refresh_info()
 		return
-	controller.ground_texture = str(result.get("path", ""))
-	_set_ground_button(controller.ground_texture, controller.ground_texture.get_file().get_basename())
+	var imported: String = str(result.get("path", ""))
+	if _ground_import_kind == "tileset":
+		controller.ground_set = imported
+		_set_ground_button(imported, "набор «%s»" % imported.get_file().get_basename())
+	else:
+		controller.ground_set = ""
+		controller.ground_texture = imported
+		_set_ground_button(imported, imported.get_file().get_basename())
 	_activate_ground_brush()
 
 

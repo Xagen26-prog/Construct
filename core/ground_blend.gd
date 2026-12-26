@@ -68,11 +68,11 @@ static func layer_of(props: Dictionary) -> int:
 
 static func key_of(props: Dictionary) -> String:
 	## «Одно и то же покрытие»: текстура, цвет, прозрачность, поворот, отражения, блок, слой.
-	return "%s|%s|%s|%s|%s|%s|%s|%d" % [
+	return "%s|%s|%s|%s|%s|%s|%s|%d|%s" % [
 		str(props.get("texture", "")), str(props.get("tint", "#ffffff")),
 		str(snappedf(float(props.get("opacity", 1.0)), 0.01)),
 		str(posmod(int(props.get("rot", 0)), 4)), str(bool(props.get("flip_x", false))),
-		str(bool(props.get("flip_y", false))), str(block_of(props)), layer_of(props)]
+		str(bool(props.get("flip_y", false))), str(block_of(props)), layer_of(props), str(props.get("autotile", ""))]
 
 
 static func block_of(props: Dictionary) -> int:
@@ -236,6 +236,9 @@ static func _build_plan(room: RoomData, back: Dictionary) -> Array:
 	for key in keys:
 		var props: Dictionary = sets[key].props
 		var cells: Dictionary = sets[key].cells
+		if str(props.get("autotile", "")) != "":
+			_plan_autotile(plan, props, cells, room, room_rect)
+			continue
 		var soft_level: int = clampi(int(round(float(props.get("soft", 1.0)) * 4.0)), 0, 4)
 		var prepared: Dictionary = _prepare(key, props)
 		var size: int = int(prepared.size)
@@ -265,7 +268,7 @@ static func _build_plan(room: RoomData, back: Dictionary) -> Array:
 			var start_y: int = posmod((2 * v.y - 1) * (TILE / 2), size)
 			var texture: ImageTexture = _tile_texture(key, prepared, index, soft_level, start_x, start_y)
 			var source_pos: Vector2 = (dest.position - Vector2((float(v.x) - 0.5) * cell_size, (float(v.y) - 0.5) * cell_size)) * (float(TILE) / cell_size)
-			plan.append([texture, dest, Rect2(source_pos, dest.size * (float(TILE) / cell_size))])
+			plan.append([texture, dest, Rect2(source_pos, dest.size * (float(TILE) / cell_size)), Color.WHITE])
 	return plan
 
 
@@ -278,4 +281,72 @@ static func draw(canvas: CanvasItem, room: RoomData) -> void:
 	if room == null or room.view_mode != "map":
 		return
 	for op in _plan_for(room):
-		canvas.draw_texture_rect_region(op[0], op[1], op[2])
+		canvas.draw_texture_rect_region(op[0], op[1], op[2], op[3])
+
+
+# ---------------------------------------------------------------------------
+# Автотайл (47 вариантов): набор 4 столбца x 3 строки, квадраты по четвертинкам
+# ---------------------------------------------------------------------------
+# Набор: (0,0) угол ЛВ  (1,0) верх  (2,0) угол ПВ  (3,0) внутренний угол
+#        (0,1) лево     (1,1) центр (2,1) право
+#        (0,2) угол ЛН  (1,2) низ   (2,2) угол ПН
+# Клетка рисуется 4 четвертинками; каждая выбирается по 3 соседям (2 стороны + диагональ),
+# отсюда все 47 вариантов «blob»-автотайла.
+
+const _OUTER: Array = [Vector2i(0, 0), Vector2i(2, 0), Vector2i(0, 2), Vector2i(2, 2)]  # TL TR BL BR
+const _EDGE_V: Array = [Vector2i(1, 0), Vector2i(1, 0), Vector2i(1, 2), Vector2i(1, 2)]  # нет соседа по вертикали, есть по горизонтали
+const _EDGE_H: Array = [Vector2i(0, 1), Vector2i(2, 1), Vector2i(0, 1), Vector2i(2, 1)]  # нет соседа по горизонтали, есть по вертикали
+const _INNER: Vector2i = Vector2i(3, 0)
+const _CENTER: Vector2i = Vector2i(1, 1)
+
+
+static func _plan_autotile(plan: Array, props: Dictionary, cells: Dictionary, room: RoomData, room_rect: Rect2) -> void:
+	var texture: Texture2D = BackgroundController._load_texture(str(props.get("autotile", "")))
+	if texture == null:
+		return
+	var tile: float = float(texture.get_width()) / 4.0
+	if tile < 2.0 or float(texture.get_height()) < tile * 3.0 - 1.0:
+		return
+	var half: float = tile * 0.5
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var quarter: float = cell_size * 0.5
+	var tint_text: String = str(props.get("tint", "#ffffff"))
+	var modulate: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
+	modulate.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
+	var offsets: Array = [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
+	for cell in cells.keys():
+		var c: Vector2i = cell
+		var has: Dictionary = {}
+		var all_present: bool = true
+		for dx in range(-1, 2):
+			for dy in range(-1, 2):
+				if dx == 0 and dy == 0:
+					continue
+				var present: bool = _has_cell(cells, c.x + dx, c.y + dy, room)
+				has[Vector2i(dx, dy)] = present
+				all_present = all_present and present
+		var origin: Vector2 = Vector2(float(c.x) * cell_size, float(c.y) * cell_size)
+		if all_present:
+			plan.append([texture, Rect2(origin, Vector2(cell_size, cell_size)), Rect2(Vector2(_CENTER) * tile, Vector2(tile, tile)), modulate])
+			continue
+		for q in range(4):
+			var off: Vector2i = offsets[q]
+			var v_present: bool = bool(has[Vector2i(0, off.y)])
+			var h_present: bool = bool(has[Vector2i(off.x, 0)])
+			var d_present: bool = bool(has[off])
+			var tile_pos: Vector2i
+			if not v_present and not h_present:
+				tile_pos = _OUTER[q]
+			elif not v_present:
+				tile_pos = _EDGE_V[q]
+			elif not h_present:
+				tile_pos = _EDGE_H[q]
+			elif not d_present:
+				tile_pos = _INNER
+			else:
+				tile_pos = _CENTER
+			var sub: Vector2 = Vector2(half if off.x > 0 else 0.0, half if off.y > 0 else 0.0)
+			var dest: Rect2 = Rect2(origin + Vector2(quarter if off.x > 0 else 0.0, quarter if off.y > 0 else 0.0), Vector2(quarter, quarter)).intersection(room_rect)
+			if dest.size.x <= 0.0 or dest.size.y <= 0.0:
+				continue
+			plan.append([texture, dest, Rect2(Vector2(tile_pos) * tile + sub, Vector2(half, half)), modulate])
