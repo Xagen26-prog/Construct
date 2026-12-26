@@ -129,18 +129,55 @@ static func _terrain_base(raw: String) -> Vector2i:
 	return Vector2i(int(parts[0].strip_edges()), int(parts[1].strip_edges()))
 
 
-static func terrain_tile_pos(back: Dictionary, cell: Vector2i, atlas_path: String, terrain: String, base: Vector2i) -> Vector2i:
-	## Тайл автотайла по 4 соседям (как Terrains в Godot):
+static func _terrain_prio(raw: Variant) -> int:
+	## Приоритет территории клетки: 1..9. Больше — старше.
+	if typeof(raw) == TYPE_INT or typeof(raw) == TYPE_FLOAT:
+		return clampi(int(round(float(raw))), 1, 9)
+	return 1
+
+
+static func _terrain_matches(n_props: Dictionary, atlas_path: String, terrain: String, prio: int) -> bool:
+	## Сосед относится к той же территории: тот же автотайл или территория с большим приоритетом
+	## (старшая территория «съедает» край младшей, как приоритет террейнов в Godot).
+	if str(n_props.get("tile_atlas", "")) != atlas_path:
+		return false
+	var n_terrain: String = str(n_props.get("terrain", ""))
+	if n_terrain == "":
+		return false
+	if n_terrain == terrain:
+		return true
+	return _terrain_prio(n_props.get("terrain_prio", 1)) > prio
+
+
+static func terrain_tile_pos(back: Dictionary, cell: Vector2i, atlas_path: String, terrain: String, base: Vector2i, corners: bool = false, prio: int = 1) -> Vector2i:
+	## Тайл автотайла по соседям (как Terrains в Godot):
 	## бит 0 — верх, 1 — право, 2 — низ, 3 — лево. Блок 4×4 от base: col = mask % 4, row = mask / 4.
+	## corners — внутренние углы: 4 тайла в строке base.y + 4 под блоком,
+	## порядок: лево-верх, право-верх, право-низ, лево-низ.
+	var sides: Array = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	var matched: Array = [false, false, false, false]
 	var mask: int = 0
-	var offsets: Array = [[Vector2i(0, -1), 1], [Vector2i(1, 0), 2], [Vector2i(0, 1), 4], [Vector2i(-1, 0), 8]]
-	for pair in offsets:
-		var neighbor: Variant = back.get(cell + (pair[0] as Vector2i))
-		if not (neighbor is Dictionary) or str((neighbor as Dictionary).get("id", "")) != "map_ground":
-			continue
-		var n_props: Dictionary = (neighbor as Dictionary).get("props", {})
-		if str(n_props.get("tile_atlas", "")) == atlas_path and str(n_props.get("terrain", "")) == terrain:
-			mask |= int(pair[1])
+	for i in range(4):
+		var neighbor: Variant = back.get(cell + (sides[i] as Vector2i))
+		if neighbor is Dictionary and str((neighbor as Dictionary).get("id", "")) == "map_ground":
+			var n_props: Dictionary = (neighbor as Dictionary).get("props", {})
+			if _terrain_matches(n_props, atlas_path, terrain, prio):
+				matched[i] = true
+				mask |= 1 << i
+	if corners:
+		# Внутренний угол: обе стороны на месте, а диагональ — чужая или пустая.
+		var corner_sides: Array = [[3, 0], [0, 1], [1, 2], [2, 3]]
+		var corner_dirs: Array = [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1)]
+		for k in range(4):
+			var pair: Array = corner_sides[k]
+			if not (bool(matched[int(pair[0])]) and bool(matched[int(pair[1])])):
+				continue
+			var diagonal: Variant = back.get(cell + (corner_dirs[k] as Vector2i))
+			var diag_ok: bool = false
+			if diagonal is Dictionary and str((diagonal as Dictionary).get("id", "")) == "map_ground":
+				diag_ok = _terrain_matches((diagonal as Dictionary).get("props", {}), atlas_path, terrain, prio)
+			if not diag_ok:
+				return Vector2i(base.x + k, base.y + 4)
 	return Vector2i(base.x + (mask % 4), base.y + int(mask / 4))
 
 
@@ -169,7 +206,7 @@ static func draw_plan(room: RoomData) -> Array:
 			# Автотайл: тайл выбирается по соседям той же территории.
 			var base: Vector2i = _terrain_base(terrain_text)
 			if base.x >= 0 and base.y >= 0:
-				tile_pos = terrain_tile_pos(back, cell, atlas_path, terrain_text, base)
+				tile_pos = terrain_tile_pos(back, cell, atlas_path, terrain_text, base, bool(props.get("terrain_corners", false)), _terrain_prio(props.get("terrain_prio", 1)))
 		var info: Dictionary = atlas_info(atlas_path)
 		var texture: Texture2D = info.texture
 		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:

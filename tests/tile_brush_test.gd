@@ -218,6 +218,44 @@ func _run() -> void:
 	_check(left_src == Rect2(32.0, 0.0, 16.0, 16.0), "terrain mask right picks block col 2")
 	_check(right_src == Rect2(0.0, 32.0, 16.0, 16.0), "terrain mask left picks block row 2")
 
+	# Автотайл: внутренние углы (ряд base.y + 4 под блоком 4×4).
+	var corner_room: RoomData = RoomData.new(6, 6, "start", "map")
+	var corner_controller: EditorController = EditorController.new(corner_room)
+	corner_controller.set_active_item("map_ground")
+	corner_controller.set_tile_terrain_options(true, 1)
+	corner_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [], {}, true)
+	for cell in [Vector2i(2, 2), Vector2i(2, 1), Vector2i(1, 2)]:
+		corner_controller.paint_at(cell)
+	var corner_entry: Variant = corner_room.get_entry(GameConfig.LAYER_BACK, Vector2i(2, 2))
+	_check(corner_entry != null and bool(corner_entry.props.get("terrain_corners", false)), "terrain corner flag stored")
+	var corner_back: Dictionary = corner_room.layers.get(GameConfig.LAYER_BACK, {})
+	# У клетки (2,2) верх и лево свои, диагональ (1,1) пустая → внутренний угол лево-верх.
+	_check(TileBrush.terrain_tile_pos(corner_back, Vector2i(2, 2), atlas_path, "0,0", Vector2i(0, 0), true, 1) == Vector2i(0, 4), "inner corner tile below block")
+	# Если диагональ своя — обычный тайл блока 4×4 (биты верх+лево → col 1, row 2).
+	corner_controller.paint_at(Vector2i(1, 1))
+	_check(TileBrush.terrain_tile_pos(corner_back, Vector2i(2, 2), atlas_path, "0,0", Vector2i(0, 0), true, 1) == Vector2i(1, 2), "filled corner uses sides mask")
+	_check(TileBrush.terrain_tile_pos(corner_back, Vector2i(2, 2), atlas_path, "0,0", Vector2i(0, 0), false, 1) == Vector2i(1, 2), "sides-only mode ignores corners")
+
+	# Приоритет территории: старшую территорию младшая кисть не перекрашивает.
+	var prio_room: RoomData = RoomData.new(5, 5, "start", "map")
+	var prio_controller: EditorController = EditorController.new(prio_room)
+	prio_controller.set_active_item("map_ground")
+	prio_controller.set_tile_terrain_options(false, 5)
+	prio_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [], {}, true)
+	_check(prio_controller.paint_at(Vector2i(2, 2)), "high priority terrain painted")
+	prio_controller.set_tile_terrain_options(false, 1)
+	prio_controller.set_tile_atlas(atlas_path, Vector2i(0, 1), Vector2i.ONE, false, [], {}, true)
+	_check(not prio_controller.paint_at(Vector2i(2, 2)), "low priority brush cannot overwrite high priority terrain")
+	prio_controller.set_tile_terrain_options(false, 7)
+	prio_controller.set_tile_atlas(atlas_path, Vector2i(0, 1), Vector2i.ONE, false, [], {}, true)
+	_check(prio_controller.paint_at(Vector2i(2, 2)), "higher priority brush overwrites terrain")
+	prio_controller.set_tile_terrain_options(false, 1)
+	prio_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [], {}, true)
+	prio_controller.paint_at(Vector2i(3, 2))
+	var prio_back: Dictionary = prio_room.layers.get(GameConfig.LAYER_BACK, {})
+	# У (3,2) сосед слева (2,2) — старшая территория (приоритет 7), бит лево=8 → col 0, row 2.
+	_check(TileBrush.terrain_tile_pos(prio_back, Vector2i(3, 2), atlas_path, "0,0", Vector2i(0, 0), false, 1) == Vector2i(0, 2), "higher priority neighbor counts as own terrain")
+
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
 	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})

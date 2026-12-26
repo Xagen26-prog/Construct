@@ -4,6 +4,8 @@ extends Window
 ## Мобильный ввод первичный: цели нажатия не меньше 48 px, зум и прокрутка.
 
 signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary, terrain: bool)
+## tile_options_changed — настройки автотайла: внутренние углы и приоритет территории (1..9).
+signal tile_options_changed(corners: bool, prio: int)
 ## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно),
 ## weights — вес каждого тайла набора (как Probability в TileMap).
 
@@ -46,6 +48,9 @@ var _weight_row: HBoxContainer = null
 var _weight_spin: SpinBox = null
 var _flip_check: CheckButton = null
 var _terrain_check: CheckButton = null
+var _terrain_row: HBoxContainer = null
+var _terrain_corners_check: CheckButton = null
+var _terrain_prio_spin: SpinBox = null
 var _keep_open_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
@@ -187,6 +192,34 @@ func _build() -> void:
 	weight_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	_weight_row.add_child(weight_hint)
 
+	# Настройки автотайла: внутренние углы (диагонали) и приоритет территории.
+	_terrain_row = HBoxContainer.new()
+	_terrain_row.add_theme_constant_override("separation", 10)
+	root.add_child(_terrain_row)
+	_terrain_corners_check = CheckButton.new()
+	_terrain_corners_check.text = "Внутренние углы"
+	_terrain_corners_check.custom_minimum_size = Vector2(180.0, 48.0)
+	_terrain_corners_check.add_theme_font_size_override("font_size", 15)
+	_terrain_row.add_child(_terrain_corners_check)
+	var prio_label: Label = Label.new()
+	prio_label.text = "Приоритет территории"
+	prio_label.custom_minimum_size = Vector2(160.0, 48.0)
+	prio_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	prio_label.add_theme_font_size_override("font_size", 15)
+	_terrain_row.add_child(prio_label)
+	_terrain_prio_spin = SpinBox.new()
+	_terrain_prio_spin.min_value = 1
+	_terrain_prio_spin.max_value = 9
+	_terrain_prio_spin.step = 1
+	_terrain_prio_spin.value = 1
+	_terrain_prio_spin.custom_minimum_size = Vector2(90.0, 48.0)
+	_terrain_row.add_child(_terrain_prio_spin)
+	var prio_hint: Label = Label.new()
+	prio_hint.text = "Старшая территория перекрывает младшую"
+	prio_hint.add_theme_font_size_override("font_size", 13)
+	prio_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
+	_terrain_row.add_child(prio_hint)
+
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 8)
 	root.add_child(top_row)
@@ -251,6 +284,10 @@ func _refresh_mode() -> void:
 	_flip_check.visible = not _import_mode
 	_terrain_check.visible = not _import_mode
 	_terrain_check.set_pressed_no_signal(false)
+	if _terrain_row != null:
+		_terrain_row.visible = not _import_mode
+		_terrain_corners_check.set_pressed_no_signal(false)
+		_terrain_prio_spin.set_value_no_signal(1.0)
 	if _keep_open_check != null:
 		_keep_open_check.visible = not _import_mode
 	_sync_weight_spin()
@@ -437,6 +474,11 @@ func _on_ok_pressed() -> void:
 	var stamp_size: Vector2i = Vector2i(absi(_sel_end.x - _sel_start.x) + 1, absi(_sel_end.y - _sel_start.y) + 1)
 	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
 	if _terrain_check != null and _terrain_check.button_pressed:
+		# Настройки автотайла передаю́тся до выбора тайла, чтобы контроллер их уже знал.
+		tile_options_changed.emit(
+			_terrain_corners_check != null and _terrain_corners_check.button_pressed,
+			int(round(_terrain_prio_spin.value)) if _terrain_prio_spin != null else 1
+		)
 		# Автотайл: один тайл — левый верхний угол блока 4×4 форм.
 		tile_chosen.emit(_path, sel_min, Vector2i.ONE, flip_h, [], {}, true)
 	elif not _variants.is_empty():

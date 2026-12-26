@@ -767,11 +767,18 @@ func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
 		_tile_panel = TileAtlasPanel.new()
 		_tile_panel.name = "TileAtlasPanel"
 		_tile_panel.tile_chosen.connect(_on_tile_atlas_chosen)
+		_tile_panel.tile_options_changed.connect(_on_tile_options_changed)
 		add_child(_tile_panel)
 	# Список наборов обновляется при каждом открытии (могли добавить или удалить атлас).
 	_ground_atlases = BackgroundController.list_custom_assets(TileBrush.ASSET_KIND)
 	_tile_panel.set_atlases(_ground_atlases)
 	_tile_panel.open(atlas_path, import_mode)
+
+
+func _on_tile_options_changed(corners: bool, prio: int) -> void:
+	## Настройки автотайла из палитры: внутренние углы и приоритет территории.
+	if controller != null:
+		controller.set_tile_terrain_options(corners, prio)
 
 
 func _on_tile_atlas_chosen(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}, terrain: bool = false) -> void:

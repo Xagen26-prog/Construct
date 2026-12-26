@@ -51,6 +51,8 @@ var tile_atlas_flip_h: bool = false
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
 var tile_atlas_terrain: bool = false  ## кисть-автотайл: блок 4×4, тайл по соседям
+var tile_atlas_terrain_corners: bool = false  ## автотайл учитывает внутренние углы (диагонали)
+var tile_atlas_terrain_prio: int = 1  ## приоритет территории 1..9 (старшая важнее)
 ## Штамп-паттерн с карты: клетки {"dx", "dy", "entry"} и его размер в клетках.
 var pattern_cells: Array = []
 var pattern_size: Vector2i = Vector2i.ZERO
@@ -1098,9 +1100,32 @@ func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false) -> Dictionary:
 		"tile": [tile_pos.x, tile_pos.y],
 		"flip_h": tile_atlas_flip_h,
 		"terrain": terrain_text,
+		"terrain_corners": tile_atlas_terrain_corners and terrain_mode,
+		"terrain_prio": tile_atlas_terrain_prio if terrain_mode else 1,
 		"layer": ground_layer,
 		"tint": ground_tint,
 	})
+
+
+func set_tile_terrain_options(corners: bool, prio: int) -> void:
+	## Настройки автотайла: учитывать внутренние углы и приоритет территории (1..9).
+	tile_atlas_terrain_corners = corners
+	tile_atlas_terrain_prio = clampi(prio, 1, 9)
+
+
+func _terrain_blocked(before: Variant) -> bool:
+	## Территория с большим приоритетом не перекрашивается кистью с меньшим приоритетом.
+	if not tile_atlas_terrain or not (before is Dictionary):
+		return false
+	if str((before as Dictionary).get("id", "")) != "map_ground":
+		return false
+	var props: Dictionary = (before as Dictionary).get("props", {})
+	var old_terrain: String = str(props.get("terrain", ""))
+	if old_terrain == "":
+		return false
+	if str(props.get("tile_atlas", "")) == tile_atlas_path and old_terrain == "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y]:
+		return false
+	return TileBrush._terrain_prio(props.get("terrain_prio", 1)) > tile_atlas_terrain_prio
 
 
 func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}, terrain: bool = false) -> void:
@@ -1130,6 +1155,8 @@ func clear_tile_atlas() -> void:
 	tile_atlas_size = Vector2i.ONE
 	tile_atlas_flip_h = false
 	tile_atlas_terrain = false
+	tile_atlas_terrain_corners = false
+	tile_atlas_terrain_prio = 1
 	tile_atlas_variants = []
 	tile_atlas_weights = {}
 
@@ -1283,6 +1310,8 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 	if item_id == "map_ground":
 		if tile_atlas_path != "":
 			if is_tile_stamp():
+				return false
+			if _terrain_blocked(before_here):
 				return false
 			after_entry = _tile_entry(_pick_tile_variant(), tile_atlas_terrain)
 		else:
