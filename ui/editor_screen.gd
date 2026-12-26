@@ -501,9 +501,9 @@ func _refresh_ground_menu() -> void:
 	popup.add_item("Просто цвет (без текстуры)", 0)
 	_ground_assets = []
 	for asset_item in BackgroundController.list_custom_assets():
-		if str(asset_item.kind) != "tileset":
+		if not str(asset_item.kind).begins_with("tileset"):
 			_ground_assets.append(asset_item)
-	_ground_sets = BackgroundController.list_custom_assets("tileset")
+	_ground_sets = BackgroundController.list_custom_assets("tileset") + BackgroundController.list_custom_assets("tileset47")
 	for index in range(_ground_assets.size()):
 		var asset: Dictionary = _ground_assets[index]
 		var label: String = "%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)]
@@ -525,7 +525,8 @@ func _refresh_ground_menu() -> void:
 			popup.add_icon_item(set_thumb, set_label, 5000 + set_index)
 		else:
 			popup.add_item(set_label, 5000 + set_index)
-	popup.add_item("+ Добавить набор переходов…", 2001)
+	popup.add_item("+ Добавить набор 4×3 (10 тайлов)…", 2001)
+	popup.add_item("+ Добавить набор 47 тайлов (8×6)…", 2002)
 	if not _ground_assets.is_empty():
 		var delete_popup: PopupMenu = PopupMenu.new()
 		delete_popup.name = "GroundDeleteMenu"
@@ -622,8 +623,8 @@ func _on_ground_delete_chosen(index: int) -> void:
 func _on_ground_menu_id_pressed(id: int) -> void:
 	if controller == null:
 		return
-	if id == 2000 or id == 2001:
-		_ground_import_kind = "tileset" if id == 2001 else "base"
+	if id == 2000 or id == 2001 or id == 2002:
+		_ground_import_kind = "tileset47" if id == 2002 else ("tileset" if id == 2001 else "base")
 		_open_ground_file_dialog()
 		return
 	if id >= 5000:
@@ -677,7 +678,7 @@ func _on_ground_file_selected(path: String) -> void:
 		_refresh_info()
 		return
 	var imported: String = str(result.get("path", ""))
-	if _ground_import_kind == "tileset":
+	if _ground_import_kind.begins_with("tileset"):
 		controller.ground_set = imported
 		_set_ground_button(imported, "набор «%s»" % imported.get_file().get_basename())
 	else:

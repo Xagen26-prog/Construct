@@ -22,6 +22,7 @@ static var _plan_signature: int = 0
 
 
 static func clear_caches() -> void:
+	_blob_index.clear()
 	_masks.clear()
 	_prepared.clear()
 	_tiles.clear()
@@ -300,9 +301,72 @@ const _INNER: Vector2i = Vector2i(3, 0)
 const _CENTER: Vector2i = Vector2i(1, 1)
 
 
+static var _blob_index: Dictionary = {}
+
+
+static func blob_index() -> Dictionary:
+	## Маска соседей (N=1 NE=2 E=4 SE=8 S=16 SW=32 W=64 NW=128; угол учитывается, только если
+	## есть обе стороны рядом) -> номер тайла 0..46 в порядке возрастания маски. Раскладка 8 в ряд.
+	if _blob_index.is_empty():
+		var masks: Array = []
+		for raw in range(256):
+			var m: int = raw
+			if (m & 2) != 0 and ((m & 1) == 0 or (m & 4) == 0):
+				m &= ~2
+			if (m & 8) != 0 and ((m & 4) == 0 or (m & 16) == 0):
+				m &= ~8
+			if (m & 32) != 0 and ((m & 16) == 0 or (m & 64) == 0):
+				m &= ~32
+			if (m & 128) != 0 and ((m & 64) == 0 or (m & 1) == 0):
+				m &= ~128
+			if not masks.has(m):
+				masks.append(m)
+		masks.sort()
+		for i in range(masks.size()):
+			_blob_index[int(masks[i])] = i
+	return _blob_index
+
+
+static func _plan_blob47(plan: Array, texture: Texture2D, props: Dictionary, cells: Dictionary, room: RoomData, room_rect: Rect2) -> void:
+	var tile: float = float(texture.get_width()) / 8.0
+	if tile < 2.0 or float(texture.get_height()) < tile * 6.0 - 1.0:
+		return
+	var index_of: Dictionary = blob_index()
+	var cell_size: float = float(GameConfig.CELL_SIZE)
+	var tint_text: String = str(props.get("tint", "#ffffff"))
+	var modulate: Color = Color(tint_text) if Color.html_is_valid(tint_text) else Color.WHITE
+	modulate.a = clampf(float(props.get("opacity", 1.0)), 0.0, 1.0)
+	var dirs: Array = [Vector2i(0, -1), Vector2i(1, -1), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(-1, -1)]
+	for cell in cells.keys():
+		var c: Vector2i = cell
+		var mask: int = 0
+		for bit in range(8):
+			var d: Vector2i = dirs[bit]
+			if _has_cell(cells, c.x + d.x, c.y + d.y, room):
+				mask |= 1 << bit
+		if (mask & 2) != 0 and ((mask & 1) == 0 or (mask & 4) == 0):
+			mask &= ~2
+		if (mask & 8) != 0 and ((mask & 4) == 0 or (mask & 16) == 0):
+			mask &= ~8
+		if (mask & 32) != 0 and ((mask & 16) == 0 or (mask & 64) == 0):
+			mask &= ~32
+		if (mask & 128) != 0 and ((mask & 64) == 0 or (mask & 1) == 0):
+			mask &= ~128
+		var index: int = int(index_of.get(mask, 0))
+		var dest: Rect2 = Rect2(Vector2(c) * cell_size, Vector2(cell_size, cell_size)).intersection(room_rect)
+		if dest.size.x <= 0.0 or dest.size.y <= 0.0:
+			continue
+		var src_origin: Vector2 = Vector2(float(index % 8), float(index / 8)) * tile
+		plan.append([texture, dest, Rect2(src_origin, Vector2(tile, tile)), modulate])
+
+
 static func _plan_autotile(plan: Array, props: Dictionary, cells: Dictionary, room: RoomData, room_rect: Rect2) -> void:
-	var texture: Texture2D = BackgroundController._load_texture(str(props.get("autotile", "")))
+	var set_path: String = str(props.get("autotile", ""))
+	var texture: Texture2D = BackgroundController._load_texture(set_path)
 	if texture == null:
+		return
+	if "/tileset47/" in set_path:
+		_plan_blob47(plan, texture, props, cells, room, room_rect)
 		return
 	var tile: float = float(texture.get_width()) / 4.0
 	if tile < 2.0 or float(texture.get_height()) < tile * 3.0 - 1.0:
