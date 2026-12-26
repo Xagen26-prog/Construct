@@ -46,6 +46,7 @@ var _weight_row: HBoxContainer = null
 var _weight_spin: SpinBox = null
 var _flip_check: CheckButton = null
 var _terrain_check: CheckButton = null
+var _keep_open_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
 
@@ -200,6 +201,13 @@ func _build() -> void:
 	_terrain_check.add_theme_font_size_override("font_size", 15)
 	_terrain_check.toggled.connect(func(_pressed: bool) -> void: _update_preview_size())
 	top_row.add_child(_terrain_check)
+	# По умолчанию окно остаётся открытым: можно выбрать несколько тайлов подряд.
+	_keep_open_check = CheckButton.new()
+	_keep_open_check.text = "Не закрывать после выбора"
+	_keep_open_check.button_pressed = true
+	_keep_open_check.custom_minimum_size = Vector2(200.0, 48.0)
+	_keep_open_check.add_theme_font_size_override("font_size", 15)
+	top_row.add_child(_keep_open_check)
 	var zoom_out_button: Button = Button.new()
 	zoom_out_button.text = "−"
 	zoom_out_button.custom_minimum_size = Vector2(48.0, 48.0)
@@ -243,6 +251,8 @@ func _refresh_mode() -> void:
 	_flip_check.visible = not _import_mode
 	_terrain_check.visible = not _import_mode
 	_terrain_check.set_pressed_no_signal(false)
+	if _keep_open_check != null:
+		_keep_open_check.visible = not _import_mode
 	_sync_weight_spin()
 	_ok_button.text = "Далее" if _import_mode else "Выбрать"
 	title = "Атлас: размер клетки" if _import_mode else "Атлас: выбор тайла"
@@ -439,4 +449,5 @@ func _on_ok_pressed() -> void:
 		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate(), weights, false)
 	else:
 		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [], {}, false)
-	hide()
+	if _keep_open_check == null or not _keep_open_check.button_pressed:
+		hide()
