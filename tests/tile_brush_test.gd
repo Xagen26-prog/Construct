@@ -166,6 +166,32 @@ func _run() -> void:
 				heavy_hits += 1
 	_check(heavy_hits > 12, "heavy variant is picked more often (%d of 16)" % heavy_hits)
 
+	# Штамп с карты (паттерн): копируем 2×2 с карты и ставим в другое место.
+	var pattern_room: RoomData = RoomData.new(12, 12, "start", "map")
+	var pattern_controller: EditorController = EditorController.new(pattern_room)
+	pattern_controller.set_active_item("map_ground")
+	pattern_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i(2, 2), false)
+	pattern_controller.stamp_tile_atlas(Vector2i(1, 1))
+	var copied_ok: int = pattern_controller.copy_tile_pattern(Vector2i(1, 1), Vector2i(2, 2))
+	_check(copied_ok == 4 and pattern_controller.pattern_size == Vector2i(2, 2), "pattern copies 2x2 block")
+	_check(pattern_controller.is_tile_pattern(), "pattern is active after copy")
+	_check(pattern_controller.stamp_tile_pattern(Vector2i(6, 6)), "pattern stamps at new place")
+	var pattern_match: bool = true
+	for dy in range(2):
+		for dx in range(2):
+			var src_entry: Variant = pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(1 + dx, 1 + dy))
+			var dst_entry: Variant = pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(6 + dx, 6 + dy))
+			if src_entry == null or dst_entry == null or _tile_of(src_entry.props) != _tile_of(dst_entry.props):
+				pattern_match = false
+	_check(pattern_match, "pattern keeps tile positions")
+	pattern_controller.undo()
+	var pattern_gone: bool = true
+	for dy in range(2):
+		for dx in range(2):
+			if pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(6 + dx, 6 + dy)) != null:
+				pattern_gone = false
+	_check(pattern_gone, "one undo removes whole pattern stamp")
+
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
 	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})

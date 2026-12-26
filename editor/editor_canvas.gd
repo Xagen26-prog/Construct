@@ -469,7 +469,13 @@ func _draw_overlays(canvas: CanvasItem, room: RoomData) -> void:
 					canvas.draw_rect(floor_rect.grow(-1.0), Color(1.0, 0.82, 0.3, 0.9), false, 2.5 * px)
 		return
 
-	if tool == "brush" and hover_valid:
+	if _drag_kind == "pattern_capture" and _drag_start_cell.x >= 0:
+		# Рамка выделения области для штампа-паттерна.
+		var capture_end: Vector2i = _drag_end_cell if _drag_end_cell.x >= 0 else _drag_start_cell
+		var capture_area: Rect2 = GameConfig.cell_rect(_drag_start_cell).merge(GameConfig.cell_rect(capture_end))
+		canvas.draw_rect(capture_area, Color(0.18, 0.83, 0.75, 0.16))
+		canvas.draw_rect(capture_area, Color(0.18, 0.83, 0.75, 0.95), false, 2.5 * px)
+	elif tool == "brush" and hover_valid:
 		var item_id: String = controller.active_item_id
 		if Registry.has_item(item_id):
 			var ghost: Dictionary = Registry.make_entry(item_id)
@@ -865,12 +871,25 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 	if not controller.room.in_bounds(cell):
 		_pointer_down = false
 		return
+	if controller.pattern_capture_mode:
+		# Выделение области для штампа-паттерна (как Pattern в TileMap Godot).
+		_pointer_down = true
+		_drag_kind = "pattern_capture"
+		_drag_start_cell = cell
+		_drag_end_cell = cell
+		_queue_redraw_all()
+		return
 	_pointer_down = true
 	match controller.tool:
 		"brush":
 			if controller.is_tile_stamp():
 				# Штамп ставится одним тапом целиком, протяжка ему не нужна.
 				controller.stamp_tile_atlas(cell)
+				_pointer_down = false
+				_drag_kind = ""
+			elif controller.is_tile_pattern():
+				# Штамп с карты тоже ставится одним тапом.
+				controller.stamp_tile_pattern(cell)
 				_pointer_down = false
 				_drag_kind = ""
 			else:
@@ -964,6 +983,10 @@ func _pointer_drag(local_pos: Vector2) -> void:
 			if cell != _drag_end_cell:
 				_drag_end_cell = cell
 				_queue_redraw_all()
+		"pattern_capture":
+			if cell != _drag_end_cell:
+				_drag_end_cell = cell
+				_queue_redraw_all()
 
 
 func _begin_pointer_release(local_pos: Vector2) -> void:
@@ -993,6 +1016,15 @@ func _begin_pointer_release(local_pos: Vector2) -> void:
 	elif _drag_kind == "move" and _drag_start_cell.x >= 0:
 		if inside and cell != _drag_start_cell:
 			controller.move_selected(cell)
+	elif _drag_kind == "pattern_capture" and _drag_start_cell.x >= 0:
+		var pattern_end: Vector2i = cell if inside else _drag_end_cell
+		if pattern_end.x < 0:
+			pattern_end = _drag_start_cell
+		var copied_count: int = controller.copy_tile_pattern(_drag_start_cell, pattern_end)
+		controller.status_message.emit(
+			"Штамп с карты готов: %d кл. (%d×%d). Тапните по карте, чтобы поставить его." % [copied_count, controller.pattern_size.x, controller.pattern_size.y]
+			if copied_count > 0 else "В выделении нет тайлов атласа."
+		)
 	_drag_kind = ""
 	_drag_start_cell = INVALID_CELL
 	_drag_end_cell = INVALID_CELL
@@ -1017,6 +1049,8 @@ func _on_selection_changed() -> void:
 func _on_tool_changed(_tool_id: String) -> void:
 	if _carve_active:
 		cancel_carve_line()
+	if _drag_kind == "pattern_capture":
+		controller.pattern_capture_mode = false
 	if _drag_kind == "floor" or _drag_kind == "floor_piece" or _drag_kind == "floor_piece_erase" or _drag_kind == "floor_piece_paint" or _drag_kind == "floor_carve_freehand":
 		controller.end_floor_stroke()
 	_drag_kind = ""

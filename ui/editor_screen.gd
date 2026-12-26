@@ -535,6 +535,12 @@ func _refresh_ground_menu() -> void:
 		var atlas_mark: String = "✓" if controller != null and controller.tile_atlas_path == str(atlas_asset.path) else "  "
 		popup.add_item("%s %s (%d px)" % [atlas_mark, str(atlas_asset.title), atlas_size.x], 6000 + atlas_index)
 	popup.add_item("+ Добавить атлас тайлов…", 2003)
+	popup.add_separator("Штамп с карты (паттерн)")
+	if controller != null and controller.is_tile_pattern():
+		popup.add_item("✓ Штамп с карты (%d×%d)" % [controller.pattern_size.x, controller.pattern_size.y], 2005)
+	else:
+		popup.add_item("Снять штамп с карты", 2005)
+	popup.add_item("Взять штамп с карты (выделить область)", 2004)
 	if not _ground_assets.is_empty():
 		var delete_popup: PopupMenu = PopupMenu.new()
 		delete_popup.name = "GroundDeleteMenu"
@@ -647,9 +653,24 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		_ground_import_kind = "atlas" if id == 2003 else ("tileset47" if id == 2002 else ("tileset" if id == 2001 else "base"))
 		_open_ground_file_dialog()
 		return
+	if id == 2004:
+		# Выделение области на карте: протяните прямоугольник по тайлам атласа.
+		controller.clear_tile_atlas()
+		controller.pattern_capture_mode = true
+		_status_text = "Протяните по карте прямоугольник с тайлами атласа — он станет штампом."
+		_activate_ground_brush()
+		_refresh_info()
+		return
+	if id == 2005:
+		controller.clear_tile_pattern()
+		controller.pattern_capture_mode = false
+		_status_text = "Штамп с карты снят."
+		_refresh_info()
+		return
 	if id >= 6000:
 		var atlas_index: int = id - 6000
 		if atlas_index < _ground_atlases.size():
+			controller.clear_tile_pattern()
 			_open_tile_atlas_panel(str((_ground_atlases[atlas_index] as Dictionary).path), false)
 		return
 	if id >= 5000:
@@ -657,6 +678,7 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		if set_index < _ground_sets.size():
 			var chosen_set: Dictionary = _ground_sets[set_index]
 			controller.clear_tile_atlas()
+			controller.clear_tile_pattern()
 			controller.ground_set = str(chosen_set.path)
 			_set_ground_button(str(chosen_set.path), "набор «%s»" % str(chosen_set.title))
 			_activate_ground_brush()
@@ -675,6 +697,7 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		_activate_ground_brush()
 		return
 	controller.clear_tile_atlas()
+	controller.clear_tile_pattern()
 	controller.ground_set = ""
 	if id <= 0 or id > _ground_assets.size():
 		controller.ground_texture = ""
@@ -737,6 +760,7 @@ func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
 func _on_tile_atlas_chosen(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}) -> void:
 	if controller == null:
 		return
+	controller.clear_tile_pattern()
 	controller.set_tile_atlas(atlas_path, tile, stamp_size, flip_h, variants, weights)
 	_set_ground_button(atlas_path, "атлас «%s»" % atlas_path.get_file().get_basename())
 	_activate_ground_brush()

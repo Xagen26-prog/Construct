@@ -50,6 +50,10 @@ var tile_atlas_size: Vector2i = Vector2i.ONE
 var tile_atlas_flip_h: bool = false
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
+## Штамп-паттерн с карты: клетки {"dx", "dy", "entry"} и его размер в клетках.
+var pattern_cells: Array = []
+var pattern_size: Vector2i = Vector2i.ZERO
+var pattern_capture_mode: bool = false  ## ждём выделения области на карте
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
@@ -1146,6 +1150,70 @@ func is_tile_brush() -> bool:
 func is_tile_stamp() -> bool:
 	## Штамп больше одного тайла ставится одним тапом целиком.
 	return tile_atlas_path != "" and (tile_atlas_size.x > 1 or tile_atlas_size.y > 1)
+
+
+func is_tile_pattern() -> bool:
+	## Есть готовый штамп-паттерн, снятый с карты (как Pattern в TileMap Godot).
+	return not pattern_cells.is_empty()
+
+
+func clear_tile_pattern() -> void:
+	pattern_cells = []
+	pattern_size = Vector2i.ZERO
+
+
+func copy_tile_pattern(start_cell: Vector2i, end_cell: Vector2i) -> int:
+	## Копирует кусок карты с тайлами атласа в штамп-паттерн. Возвращает число клеток.
+	if room == null:
+		return 0
+	var layer_name: String = Registry.layer_for("map_ground")
+	var min_x: int = clampi(mini(start_cell.x, end_cell.x), 0, room.width - 1)
+	var max_x: int = clampi(maxi(start_cell.x, end_cell.x), 0, room.width - 1)
+	var min_y: int = clampi(mini(start_cell.y, end_cell.y), 0, room.height - 1)
+	var max_y: int = clampi(maxi(start_cell.y, end_cell.y), 0, room.height - 1)
+	var copied: Array = []
+	for y in range(min_y, max_y + 1):
+		for x in range(min_x, max_x + 1):
+			var entry: Variant = room.get_entry(layer_name, Vector2i(x, y))
+			if not (entry is Dictionary) or str((entry as Dictionary).get("id", "")) != "map_ground":
+				continue
+			var props: Dictionary = (entry as Dictionary).get("props", {})
+			if str(props.get("tile_atlas", "")) == "":
+				continue
+			copied.append({"dx": x - min_x, "dy": y - min_y, "entry": (entry as Dictionary).duplicate(true)})
+	pattern_capture_mode = false
+	if copied.is_empty():
+		clear_tile_pattern()
+		return 0
+	pattern_cells = copied
+	pattern_size = Vector2i(max_x - min_x + 1, max_y - min_y + 1)
+	return copied.size()
+
+
+func stamp_tile_pattern(cell: Vector2i) -> bool:
+	## Ставит штамп-паттерн: его левый верхний угол в тапнутой клетке, одна команда Undo.
+	if room == null or pattern_cells.is_empty() or not room.in_bounds(cell):
+		return false
+	_flush_preview()
+	var layer_name: String = Registry.layer_for("map_ground")
+	var changes: Array = []
+	for item in pattern_cells:
+		if not (item is Dictionary):
+			continue
+		var data: Dictionary = item
+		var target: Vector2i = cell + Vector2i(int(data.get("dx", 0)), int(data.get("dy", 0)))
+		if not room.in_bounds(target):
+			continue
+		var after_entry: Dictionary = (data.get("entry", {}) as Dictionary).duplicate(true)
+		if after_entry.is_empty():
+			continue
+		var before: Variant = room.get_entry(layer_name, target)
+		if before != null and _entries_equal(before, after_entry):
+			continue
+		changes.append(_make_change(layer_name, target, before, after_entry))
+	if changes.is_empty():
+		return false
+	return _commit(changes, "Штамп с карты (%d)" % changes.size())
 
 
 func stamp_tile_atlas(cell: Vector2i) -> bool:
