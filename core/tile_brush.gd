@@ -121,6 +121,29 @@ static func _tile_pos(raw: Variant) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
+static func _terrain_base(raw: String) -> Vector2i:
+	## База автотайла из props.terrain = "col,row"; (-1,-1) — не автотайл.
+	var parts: PackedStringArray = raw.split(",")
+	if parts.size() != 2:
+		return Vector2i(-1, -1)
+	return Vector2i(int(parts[0].strip_edges()), int(parts[1].strip_edges()))
+
+
+static func terrain_tile_pos(back: Dictionary, cell: Vector2i, atlas_path: String, terrain: String, base: Vector2i) -> Vector2i:
+	## Тайл автотайла по 4 соседям (как Terrains в Godot):
+	## бит 0 — верх, 1 — право, 2 — низ, 3 — лево. Блок 4×4 от base: col = mask % 4, row = mask / 4.
+	var mask: int = 0
+	var offsets: Array = [[Vector2i(0, -1), 1], [Vector2i(1, 0), 2], [Vector2i(0, 1), 4], [Vector2i(-1, 0), 8]]
+	for pair in offsets:
+		var neighbor: Variant = back.get(cell + (pair[0] as Vector2i))
+		if not (neighbor is Dictionary) or str((neighbor as Dictionary).get("id", "")) != "map_ground":
+			continue
+		var n_props: Dictionary = (neighbor as Dictionary).get("props", {})
+		if str(n_props.get("tile_atlas", "")) == atlas_path and str(n_props.get("terrain", "")) == terrain:
+			mask |= int(pair[1])
+	return Vector2i(base.x + (mask % 4), base.y + int(mask / 4))
+
+
 static func draw_plan(room: RoomData) -> Array:
 	## План отрисовки: [текстура, цель, источник, модуляция].
 	## Вызовы группируются по атласу, чтобы текстура переключалась реже.
@@ -141,6 +164,12 @@ static func draw_plan(room: RoomData) -> Array:
 		var tile_pos: Vector2i = _tile_pos(props.get("tile", null))
 		if tile_pos.x < 0 or tile_pos.y < 0:
 			continue
+		var terrain_text: String = str(props.get("terrain", ""))
+		if terrain_text != "":
+			# Автотайл: тайл выбирается по соседям той же территории.
+			var base: Vector2i = _terrain_base(terrain_text)
+			if base.x >= 0 and base.y >= 0:
+				tile_pos = terrain_tile_pos(back, cell, atlas_path, terrain_text, base)
 		var info: Dictionary = atlas_info(atlas_path)
 		var texture: Texture2D = info.texture
 		if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:

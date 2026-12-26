@@ -28,7 +28,7 @@ func _run() -> void:
 	# Атлас 4x3 клетки по 16 px создаётся во временной папке.
 	var temp_dir: String = "user://tile_brush_test"
 	DirAccess.make_dir_recursive_absolute(temp_dir)
-	var source_image: Image = Image.create(64, 48, false, Image.FORMAT_RGBA8)
+	var source_image: Image = Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	source_image.fill(Color(0.8, 0.4, 0.2, 1.0))
 	source_image.set_pixel(1, 1, Color(0.0, 1.0, 0.0, 0.5))
 	var source_path: String = temp_dir + "/atlas_src.png"
@@ -191,6 +191,32 @@ func _run() -> void:
 			if pattern_room.get_entry(GameConfig.LAYER_BACK, Vector2i(6 + dx, 6 + dy)) != null:
 				pattern_gone = false
 	_check(pattern_gone, "one undo removes whole pattern stamp")
+
+	# Автотайл 4×4 (как Terrains в Godot): тайл выбирается по соседям.
+	var terrain_room: RoomData = RoomData.new(6, 6, "start", "map")
+	var terrain_controller: EditorController = EditorController.new(terrain_room)
+	terrain_controller.set_active_item("map_ground")
+	terrain_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [], {}, true)
+	_check(terrain_controller.tile_atlas_terrain, "terrain brush flag set")
+	terrain_controller.paint_at(Vector2i(2, 2))
+	terrain_controller.paint_at(Vector2i(3, 2))
+	var terrain_left: Variant = terrain_room.get_entry(GameConfig.LAYER_BACK, Vector2i(2, 2))
+	var terrain_right: Variant = terrain_room.get_entry(GameConfig.LAYER_BACK, Vector2i(3, 2))
+	_check(terrain_left != null and str(terrain_left.props.get("terrain", "")) == "0,0", "terrain cell stores block base")
+	_check(terrain_right != null and str(terrain_right.props.get("terrain", "")) == "0,0", "terrain neighbor belongs to same terrain")
+	TileBrush.clear_caches()
+	var terrain_plan: Array = TileBrush.draw_plan(terrain_room)
+	var left_src: Rect2 = Rect2()
+	var right_src: Rect2 = Rect2()
+	for op in terrain_plan:
+		var terrain_dest: Rect2 = op[1]
+		if terrain_dest.position == Vector2(2.0, 2.0) * float(GameConfig.CELL_SIZE):
+			left_src = op[2]
+		if terrain_dest.position == Vector2(3.0, 2.0) * float(GameConfig.CELL_SIZE):
+			right_src = op[2]
+	# Левый сосед имеет соседа справа (бит 2 → col+2), правый — соседа слева (бит 8 → row+2).
+	_check(left_src == Rect2(32.0, 0.0, 16.0, 16.0), "terrain mask right picks block col 2")
+	_check(right_src == Rect2(0.0, 32.0, 16.0, 16.0), "terrain mask left picks block row 2")
 
 	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
 	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")

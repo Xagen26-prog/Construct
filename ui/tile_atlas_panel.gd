@@ -3,7 +3,7 @@ extends Window
 ## Окно атласа тайлов: размер клетки при импорте и выбор тайла/штампа.
 ## Мобильный ввод первичный: цели нажатия не меньше 48 px, зум и прокрутка.
 
-signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary)
+signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array, weights: Dictionary, terrain: bool)
 ## variants — несколько тайлов, выбранных Shift+кликом (кисть чередует их случайно),
 ## weights — вес каждого тайла набора (как Probability в TileMap).
 
@@ -42,6 +42,7 @@ var _size_spin: SpinBox = null
 var _weight_row: HBoxContainer = null
 var _weight_spin: SpinBox = null
 var _flip_check: CheckButton = null
+var _terrain_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
 
@@ -140,6 +141,12 @@ func _build() -> void:
 	_flip_check.custom_minimum_size = Vector2(220.0, 48.0)
 	_flip_check.add_theme_font_size_override("font_size", 15)
 	top_row.add_child(_flip_check)
+	_terrain_check = CheckButton.new()
+	_terrain_check.text = "Автотайл 4×4"
+	_terrain_check.custom_minimum_size = Vector2(160.0, 48.0)
+	_terrain_check.add_theme_font_size_override("font_size", 15)
+	_terrain_check.toggled.connect(func(_pressed: bool) -> void: _update_preview_size())
+	top_row.add_child(_terrain_check)
 	var zoom_out_button: Button = Button.new()
 	zoom_out_button.text = "−"
 	zoom_out_button.custom_minimum_size = Vector2(48.0, 48.0)
@@ -179,6 +186,8 @@ func _refresh_mode() -> void:
 	_size_row.visible = _import_mode
 	_weight_row.visible = not _import_mode
 	_flip_check.visible = not _import_mode
+	_terrain_check.visible = not _import_mode
+	_terrain_check.set_pressed_no_signal(false)
 	_sync_weight_spin()
 	_ok_button.text = "Далее" if _import_mode else "Выбрать"
 	title = "Атлас: размер клетки" if _import_mode else "Атлас: выбор тайла"
@@ -251,6 +260,8 @@ func _update_preview_size() -> void:
 				_info_label.text += " · тап — один тайл, протяжка — штамп"
 			elif not _variants.is_empty():
 				_info_label.text += " · случайно из выбранных: %d" % _variants.size()
+			elif _terrain_check != null and _terrain_check.button_pressed:
+				_info_label.text += " · автотайл: блок 4×4 от тайла, верх=1 право=2 низ=4 лево=8"
 			else:
 				_info_label.text += " · Shift+клик — несколько тайлов для чередования"
 		_sync_weight_spin()
@@ -360,14 +371,17 @@ func _on_ok_pressed() -> void:
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
 	var stamp_size: Vector2i = Vector2i(absi(_sel_end.x - _sel_start.x) + 1, absi(_sel_end.y - _sel_start.y) + 1)
 	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
-	if not _variants.is_empty():
+	if _terrain_check != null and _terrain_check.button_pressed:
+		# Автотайл: один тайл — левый верхний угол блока 4×4 форм.
+		tile_chosen.emit(_path, sel_min, Vector2i.ONE, flip_h, [], {}, true)
+	elif not _variants.is_empty():
 		# Набор для чередования: каждый тап ставит один случайный тайл из набора.
 		# Веса сохраняются в JSON рядом с атласом.
 		var weights: Dictionary = {}
 		for variant_cell in _variants:
 			weights[variant_cell] = _weight_of(variant_cell)
 		TileBrush.save_tile_weights(_path, _variant_weights)
-		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate(), weights)
+		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate(), weights, false)
 	else:
-		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [], {})
+		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [], {}, false)
 	hide()

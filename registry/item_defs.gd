@@ -561,6 +561,7 @@ const ITEMS: Array = [
 			{"key": "tile_atlas", "label": "Атлас кисти тайлов", "type": "string", "asset": true, "max_len": 260, "default": ""},
 			{"key": "tile", "label": "Тайл [col, row]", "type": "array", "default": []},
 			{"key": "flip_h", "label": "Отразить тайл по горизонтали", "type": "bool", "default": false},
+			{"key": "terrain", "label": "Автотайл (блок 4x4)", "type": "string", "max_len": 32, "default": ""},
 		],
 	},
 ]

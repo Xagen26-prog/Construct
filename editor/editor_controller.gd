@@ -50,6 +50,7 @@ var tile_atlas_size: Vector2i = Vector2i.ONE
 var tile_atlas_flip_h: bool = false
 var tile_atlas_variants: Array = []  ## тайлы для случайного чередования при рисовании
 var tile_atlas_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
+var tile_atlas_terrain: bool = false  ## кисть-автотайл: блок 4×4, тайл по соседям
 ## Штамп-паттерн с карты: клетки {"dx", "dy", "entry"} и его размер в клетках.
 var pattern_cells: Array = []
 var pattern_size: Vector2i = Vector2i.ZERO
@@ -458,12 +459,14 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 			ground_props["tile_atlas"] = tile_atlas_path
 			ground_props["tile"] = [tile_atlas_tile.x, tile_atlas_tile.y]
 			ground_props["flip_h"] = tile_atlas_flip_h
+			ground_props["terrain"] = "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y] if tile_atlas_terrain else ""
 		else:
 			ground_props["texture"] = "" if ground_set != "" else ground_texture
 			ground_props["autotile"] = ground_set
 			ground_props["tile_atlas"] = ""
 			ground_props["tile"] = []
 			ground_props["flip_h"] = false
+			ground_props["terrain"] = ""
 		ground_props["tint"] = ground_tint
 		ground_props["rot"] = ground_rot
 		ground_props["soft"] = ground_soft
@@ -1087,25 +1090,29 @@ func delete_floor_theme(floor_id: String) -> Dictionary:
 # Кисть, ластик, заливка
 # ---------------------------------------------------------------------------
 
-func _tile_entry(tile_pos: Vector2i) -> Dictionary:
-	## Запись клетки кисти тайлов: путь атласа и индекс тайла.
+func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false) -> Dictionary:
+	## Запись клетки кисти тайлов: путь атласа, индекс тайла и метка автотайла.
+	var terrain_text: String = "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y] if terrain_mode else ""
 	return Registry.make_entry("map_ground", {
 		"tile_atlas": tile_atlas_path,
 		"tile": [tile_pos.x, tile_pos.y],
 		"flip_h": tile_atlas_flip_h,
+		"terrain": terrain_text,
 		"layer": ground_layer,
 		"tint": ground_tint,
 	})
 
 
-func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}) -> void:
+func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool, variants: Array = [], weights: Dictionary = {}, terrain: bool = false) -> void:
 	## Выбирает атлас, тайл и размер штампа для кисти тайлов.
 	## variants — набор тайлов для случайного чередования (как Probability в TileMap),
-	## weights — вес каждого тайла набора (больше вес — чаще выпадает).
+	## weights — вес каждого тайла набора (больше вес — чаще выпадает),
+	## terrain — автотайл: тайл выбирается по соседям из блока 4×4 (как Terrains в Godot).
 	tile_atlas_path = atlas_path
 	tile_atlas_tile = Vector2i(maxi(tile.x, 0), maxi(tile.y, 0))
 	tile_atlas_size = Vector2i(maxi(stamp_size.x, 1), maxi(stamp_size.y, 1))
 	tile_atlas_flip_h = flip_h
+	tile_atlas_terrain = terrain and atlas_path != "" and not (tile_atlas_size.x > 1 or tile_atlas_size.y > 1)
 	tile_atlas_variants = []
 	tile_atlas_weights = {}
 	for raw in variants:
@@ -1122,6 +1129,7 @@ func clear_tile_atlas() -> void:
 	tile_atlas_tile = Vector2i.ZERO
 	tile_atlas_size = Vector2i.ONE
 	tile_atlas_flip_h = false
+	tile_atlas_terrain = false
 	tile_atlas_variants = []
 	tile_atlas_weights = {}
 
@@ -1276,7 +1284,7 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 		if tile_atlas_path != "":
 			if is_tile_stamp():
 				return false
-			after_entry = _tile_entry(_pick_tile_variant())
+			after_entry = _tile_entry(_pick_tile_variant(), tile_atlas_terrain)
 		else:
 			after_entry = _ground_over(before_here, after_entry)
 	if before_here != null and str(before_here.id) == item_id:
