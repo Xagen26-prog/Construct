@@ -195,6 +195,8 @@ func _rebuild() -> void:
 	for schema in props:
 		if schema is Dictionary:
 			var schema_key: String = str(schema.get("key", ""))
+			if bool(schema.get("hidden", false)):
+				continue
 			if item_id == "creature" and schema_key == "creature_id":
 				_build_creature_id_row(values.get(schema_key, schema.get("default", "walker")))
 			else:

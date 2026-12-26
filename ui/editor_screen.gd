@@ -526,6 +526,10 @@ func _refresh_ground_menu() -> void:
 		delete_popup.id_pressed.connect(_on_ground_delete_chosen)
 		popup.add_child(delete_popup)
 		popup.add_submenu_node_item("Удалить картинку…", delete_popup)
+	popup.add_separator("Слой (верхний поверх нижнего)")
+	for layer_number in range(1, 5):
+		var layer_title: String = "%s Слой %d%s" % ["✓" if controller != null and controller.ground_layer == layer_number else "  ", layer_number, " (основа)" if layer_number == 1 else ""]
+		popup.add_item(layer_title, 4000 + layer_number)
 	popup.add_separator("Граница между покрытиями")
 	for pair in [[0.0, "Острая"], [0.5, "Средняя"], [1.0, "Плавная"]]:
 		var soft_title: String = "%s %s" % ["✓" if controller != null and is_equal_approx(controller.ground_soft, float(pair[0])) else "  ", str(pair[1])]
@@ -552,8 +556,17 @@ func _ground_thumbnail(path: String) -> Texture2D:
 	return thumb
 
 
+var _ground_title: String = "цвет"
+
+
+func _update_ground_button_text() -> void:
+	var layer_number: int = controller.ground_layer if controller != null else 1
+	ground_menu_button.text = "Покрытие: %s · слой %d ▾" % [_ground_title, layer_number]
+
+
 func _set_ground_button(path: String, title: String) -> void:
-	ground_menu_button.text = "Покрытие: %s ▾" % title
+	_ground_title = title
+	_update_ground_button_text()
 	ground_menu_button.icon = _ground_thumbnail(path) if path != "" else null
 
 
@@ -565,6 +578,7 @@ func _on_ground_delete_chosen(index: int) -> void:
 	var result: Dictionary = BackgroundController.delete_custom_asset(path)
 	_status_text = str(result.get("message", ""))
 	if bool(result.get("ok", false)):
+		GroundBlend.clear_caches()
 		_ground_thumbs.erase(path)
 		if controller != null and controller.ground_texture == path:
 			controller.ground_texture = ""
@@ -578,6 +592,11 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		return
 	if id == 2000:
 		_open_ground_file_dialog()
+		return
+	if id >= 4000:
+		controller.ground_layer = id - 4000
+		_update_ground_button_text()
+		_activate_ground_brush()
 		return
 	if id >= 3000:
 		controller.ground_soft = float(id - 3000) / 100.0

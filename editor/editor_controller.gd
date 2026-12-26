@@ -36,6 +36,7 @@ var tool: String = "brush"
 var active_item_id: String = "stone"
 var ground_texture: String = ""  ## текстура для «Покрытия карты» (путь из библиотеки)
 var ground_tint: String = "#ffffff"
+var ground_layer: int = 1  ## слой покрытия: верхний рисуется поверх нижнего
 var ground_soft: float = 1.0  ## глубина плавного перехода на стыке покрытий (в клетках, 0 — резкая граница)
 var ground_rot: int = 0  ## поворот покрытия, ×90° по часовой
 var ground_flip_x: bool = false
@@ -441,6 +442,7 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 		ground_props["tint"] = ground_tint
 		ground_props["rot"] = ground_rot
 		ground_props["soft"] = ground_soft
+		ground_props["layer"] = ground_layer
 		ground_props["flip_x"] = ground_flip_x
 		ground_props["flip_y"] = ground_flip_y
 		ground_props["tile_size"] = maxi(ground_tile_cells, 1) * GameConfig.CELL_SIZE
@@ -1060,6 +1062,23 @@ func delete_floor_theme(floor_id: String) -> Dictionary:
 # Кисть, ластик, заливка
 # ---------------------------------------------------------------------------
 
+func _ground_over(before: Variant, after: Dictionary) -> Dictionary:
+	## Покрытие поверх покрытия: нижние слои клетки запоминаются в props.under, чтобы края
+	## верхнего слоя плавно переходили в нижний, а ластик возвращал нижний слой.
+	var result: Dictionary = after.duplicate(true)
+	var props: Dictionary = (result.get("props", {}) as Dictionary).duplicate(true)
+	props["under"] = ""
+	if before is Dictionary and str(before.get("id", "")) == "map_ground":
+		var new_layer: int = GroundBlend.layer_of(props)
+		var kept: Array = []
+		for old_layer_props in GroundBlend.stack_of(before.get("props", {})):
+			if GroundBlend.layer_of(old_layer_props) < new_layer:
+				kept.append(old_layer_props)
+		props["under"] = GroundBlend.encode_under(kept)
+	result["props"] = props
+	return result
+
+
 func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 	## Кладёт деталь в клетку (слой определяется реестром).
 	## Маркеры single переносятся: старый экземпляр удаляется.
@@ -1075,6 +1094,8 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 	var after_entry: Dictionary = _make_entry_with_preset(item_id)
 	if after_entry.is_empty():
 		return false
+	if item_id == "map_ground":
+		after_entry = _ground_over(before_here, after_entry)
 	if before_here != null and str(before_here.id) == item_id:
 		# Покрытие можно перекрашивать другой текстурой; остальные детали — нет.
 		if item_id != "map_ground" or _entries_equal(before_here, after_entry):
@@ -1099,7 +1120,16 @@ func erase_at(cell: Vector2i) -> bool:
 		return false
 	var layer_name: String = str(top.layer)
 	var entry: Dictionary = top.entry
-	var changes: Array = [_make_change(layer_name, cell, entry, null)]
+	var after_erase: Variant = null
+	if str(entry.id) == "map_ground":
+		# Верхний слой покрытия снимается, под ним остаётся нижний.
+		var stack: Array = GroundBlend.stack_of(entry.get("props", {}))
+		if stack.size() > 1:
+			var rest: Array = stack.slice(0, stack.size() - 1)
+			var new_top: Dictionary = (rest[rest.size() - 1] as Dictionary).duplicate(true)
+			new_top["under"] = GroundBlend.encode_under(rest.slice(0, rest.size() - 1))
+			after_erase = {"id": "map_ground", "props": new_top}
+	var changes: Array = [_make_change(layer_name, cell, entry, after_erase)]
 	return _commit(changes, "Ластик: %s" % Registry.title_of(str(entry.id)))
 
 
@@ -1124,9 +1154,10 @@ func fill_rect(start_cell: Vector2i, end_cell: Vector2i, item_id_override: Strin
 		for x in range(min_x, max_x + 1):
 			var cell: Vector2i = Vector2i(x, y)
 			var before: Variant = room.get_entry(layer_name, cell)
-			if before != null and _entries_equal(before, after_entry):
+			var cell_after: Dictionary = _ground_over(before, after_entry) if item_id == "map_ground" else after_entry
+			if before != null and _entries_equal(before, cell_after):
 				continue
-			changes.append(_make_change(layer_name, cell, before, after_entry))
+			changes.append(_make_change(layer_name, cell, before, cell_after))
 	if changes.is_empty():
 		return false
 	return _commit(changes, "Заливка: %s (%d)" % [Registry.title_of(item_id), changes.size()])
