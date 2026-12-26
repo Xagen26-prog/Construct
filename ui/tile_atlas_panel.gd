@@ -37,6 +37,9 @@ var _built: bool = false
 
 var _preview: AtlasPreview = null
 var _scroll: ScrollContainer = null
+var _sets_row: HBoxContainer = null
+var _sets_option: OptionButton = null
+var _atlas_list: Array = []  ## все атласы наборов: [{path, title}], как Atlas Source в TileSet
 var _size_row: HBoxContainer = null
 var _size_spin: SpinBox = null
 var _weight_row: HBoxContainer = null
@@ -45,6 +48,40 @@ var _flip_check: CheckButton = null
 var _terrain_check: CheckButton = null
 var _ok_button: Button = null
 var _info_label: Label = null
+
+
+func set_atlases(atlases: Array) -> void:
+	## Список всех атласов-наборов для переключения внутри палитры.
+	_atlas_list = atlases.duplicate(true)
+	if _sets_option == null:
+		return
+	_sets_option.clear()
+	for atlas_asset in _atlas_list:
+		var title_text: String = str((atlas_asset as Dictionary).get("title", "атлас"))
+		var tile_px: int = TileBrush.tile_size_of(str((atlas_asset as Dictionary).get("path", ""))).x
+		_sets_option.add_item("%s (%d px)" % [title_text, tile_px])
+	_sync_sets_option()
+
+
+func _sync_sets_option() -> void:
+	## Отмечает в списке открытый сейчас атлас.
+	if _sets_option == null:
+		return
+	_sets_option.select(-1)
+	for i in range(_atlas_list.size()):
+		if str((_atlas_list[i] as Dictionary).get("path", "")) == _path:
+			_sets_option.select(i)
+			break
+
+
+func _on_set_selected(index: int) -> void:
+	## Переключение на другой атлас без закрытия окна палитры.
+	if index < 0 or index >= _atlas_list.size():
+		return
+	var next_path: String = str((_atlas_list[index] as Dictionary).get("path", ""))
+	if next_path == "" or next_path == _path:
+		return
+	open(next_path, false)
 
 
 func open(atlas_path: String, import_mode: bool) -> void:
@@ -90,6 +127,22 @@ func _build() -> void:
 	_info_label = Label.new()
 	_info_label.add_theme_font_size_override("font_size", 13)
 	root.add_child(_info_label)
+
+	# Набор тайлов: переключение между всеми атласами (как TileSet с разными Atlas Source).
+	_sets_row = HBoxContainer.new()
+	_sets_row.add_theme_constant_override("separation", 10)
+	root.add_child(_sets_row)
+	var sets_label: Label = Label.new()
+	sets_label.text = "Набор тайлов"
+	sets_label.custom_minimum_size = Vector2(130.0, 48.0)
+	sets_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sets_label.add_theme_font_size_override("font_size", 15)
+	_sets_row.add_child(sets_label)
+	_sets_option = OptionButton.new()
+	_sets_option.custom_minimum_size = Vector2(320.0, 48.0)
+	_sets_option.add_theme_font_size_override("font_size", 15)
+	_sets_option.item_selected.connect(_on_set_selected)
+	_sets_row.add_child(_sets_option)
 
 	_size_row = HBoxContainer.new()
 	_size_row.add_theme_constant_override("separation", 10)
@@ -184,6 +237,8 @@ func _build() -> void:
 
 func _refresh_mode() -> void:
 	_size_row.visible = _import_mode
+	_sets_row.visible = not _import_mode and not _atlas_list.is_empty()
+	_sync_sets_option()
 	_weight_row.visible = not _import_mode
 	_flip_check.visible = not _import_mode
 	_terrain_check.visible = not _import_mode

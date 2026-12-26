@@ -535,6 +535,7 @@ func _refresh_ground_menu() -> void:
 		var atlas_mark: String = "✓" if controller != null and controller.tile_atlas_path == str(atlas_asset.path) else "  "
 		popup.add_item("%s %s (%d px)" % [atlas_mark, str(atlas_asset.title), atlas_size.x], 6000 + atlas_index)
 	popup.add_item("+ Добавить атлас тайлов…", 2003)
+	popup.add_item("Палитра тайлов (все наборы)…", 2006)
 	popup.add_separator("Штамп с карты (паттерн)")
 	if controller != null and controller.is_tile_pattern():
 		popup.add_item("✓ Штамп с карты (%d×%d)" % [controller.pattern_size.x, controller.pattern_size.y], 2005)
@@ -653,6 +654,19 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		_ground_import_kind = "atlas" if id == 2003 else ("tileset47" if id == 2002 else ("tileset" if id == 2001 else "base"))
 		_open_ground_file_dialog()
 		return
+	if id == 2006:
+		# Единая палитра: все атласы-наборы в одном окне с переключателем.
+		_refresh_ground_menu()
+		if _ground_atlases.is_empty():
+			_status_text = "Сначала добавьте атлас тайлов: меню «Земля» → «+ Добавить атлас тайлов…»."
+			_refresh_info()
+			return
+		var palette_path: String = str((_ground_atlases[0] as Dictionary).path)
+		if controller.tile_atlas_path != "":
+			palette_path = controller.tile_atlas_path
+		controller.clear_tile_pattern()
+		_open_tile_atlas_panel(palette_path, false)
+		return
 	if id == 2004:
 		# Выделение области на карте: протяните прямоугольник по тайлам атласа.
 		controller.clear_tile_atlas()
@@ -754,6 +768,9 @@ func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
 		_tile_panel.name = "TileAtlasPanel"
 		_tile_panel.tile_chosen.connect(_on_tile_atlas_chosen)
 		add_child(_tile_panel)
+	# Список наборов обновляется при каждом открытии (могли добавить или удалить атлас).
+	_ground_atlases = BackgroundController.list_custom_assets(TileBrush.ASSET_KIND)
+	_tile_panel.set_atlases(_ground_atlases)
 	_tile_panel.open(atlas_path, import_mode)
 
 
