@@ -868,9 +868,15 @@ func _begin_pointer_press(local_pos: Vector2, button_index: int) -> void:
 	_pointer_down = true
 	match controller.tool:
 		"brush":
-			controller.paint_at(cell)
-			_drag_kind = "stroke"
-			_last_paint_cell = cell
+			if controller.is_tile_stamp():
+				# Штамп ставится одним тапом целиком, протяжка ему не нужна.
+				controller.stamp_tile_atlas(cell)
+				_pointer_down = false
+				_drag_kind = ""
+			else:
+				controller.paint_at(cell)
+				_drag_kind = "stroke"
+				_last_paint_cell = cell
 		"eraser":
 			controller.erase_at(cell)
 			_drag_kind = "stroke"

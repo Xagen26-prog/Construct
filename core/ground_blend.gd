@@ -222,6 +222,9 @@ static func _build_plan(room: RoomData, back: Dictionary) -> Array:
 		if str(entry.get("id", "")) != "map_ground":
 			continue
 		for layer_props in stack_of(entry.get("props", {})):
+			# Клетки кисти тайлов рисует TileBrush, не GroundBlend.
+			if str(layer_props.get("tile_atlas", "")) != "":
+				continue
 			var key: String = key_of(layer_props)
 			if not sets.has(key):
 				sets[key] = {"props": layer_props, "cells": {}}

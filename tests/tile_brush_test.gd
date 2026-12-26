@@ -1,0 +1,139 @@
+extends SceneTree
+## Кисть тайлов из атласа: godot --headless --path . --script res://tests/tile_brush_test.gd
+
+var _failed: int = 0
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_failed += 1
+		push_error("FAIL: " + message)
+		print("FAIL: ", message)
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _tile_of(props: Dictionary) -> Vector2i:
+	var raw: Variant = props.get("tile", [])
+	if raw is Array and (raw as Array).size() >= 2:
+		return Vector2i(int(round(float(raw[0]))), int(round(float(raw[1]))))
+	return Vector2i(-1, -1)
+
+
+func _run() -> void:
+	App.register_input_actions()
+
+	# Атлас 4x3 клетки по 16 px создаётся во временной папке.
+	var temp_dir: String = "user://tile_brush_test"
+	DirAccess.make_dir_recursive_absolute(temp_dir)
+	var source_image: Image = Image.create(64, 48, false, Image.FORMAT_RGBA8)
+	source_image.fill(Color(0.8, 0.4, 0.2, 1.0))
+	source_image.set_pixel(1, 1, Color(0.0, 1.0, 0.0, 0.5))
+	var source_path: String = temp_dir + "/atlas_src.png"
+	source_image.save_png(source_path)
+
+	# Импорт атласа.
+	var imported: Dictionary = BackgroundController.import_image(source_path, TileBrush.ASSET_KIND)
+	_check(bool(imported.get("ok", false)), "import atlas ok")
+	var atlas_path: String = str(imported.get("path", ""))
+	_check("/atlas/" in atlas_path, "atlas stored in atlas folder")
+
+	# Размер клетки: по умолчанию 48, потом из JSON 16.
+	_check(TileBrush.tile_size_of(atlas_path) == Vector2i(48, 48), "default tile size is 48")
+	_check(TileBrush.save_tile_size(atlas_path, Vector2i(16, 16)), "save tile size json")
+	_check(FileAccess.file_exists(TileBrush.size_json_path(atlas_path)), "json file next to atlas")
+	_check(TileBrush.tile_size_of(atlas_path) == Vector2i(16, 16), "tile size read from json")
+	TileBrush.clear_caches()
+
+	# Покраска одного тайла и штампа 2x2.
+	var room: RoomData = RoomData.new(10, 10, "start", "map")
+	var controller: EditorController = EditorController.new(room)
+	controller.set_active_item("map_ground")
+	controller.set_tile_atlas(atlas_path, Vector2i(1, 0), Vector2i.ONE, false)
+	_check(controller.paint_at(Vector2i(2, 3)), "paint single tile")
+	var single: Variant = room.get_entry(GameConfig.LAYER_BACK, Vector2i(2, 3))
+	_check(single != null and str(single.props.get("tile_atlas", "")) == atlas_path, "single cell stores atlas")
+	_check(single != null and _tile_of(single.props) == Vector2i(1, 0), "single cell stores tile")
+
+	controller.set_tile_atlas(atlas_path, Vector2i(0, 1), Vector2i(2, 2), false)
+	_check(controller.stamp_tile_atlas(Vector2i(4, 4)), "stamp 2x2")
+	var expected: Dictionary = {
+		Vector2i(4, 4): Vector2i(0, 1), Vector2i(5, 4): Vector2i(1, 1),
+		Vector2i(4, 5): Vector2i(0, 2), Vector2i(5, 5): Vector2i(1, 2),
+	}
+	for cell in expected.keys():
+		var entry: Variant = room.get_entry(GameConfig.LAYER_BACK, cell)
+		_check(entry != null and str(entry.props.get("tile_atlas", "")) == atlas_path and _tile_of(entry.props) == expected[cell], "stamp cell %s" % str(cell))
+
+	# Один штамп — одна команда Undo/Redo.
+	controller.undo()
+	var all_gone: bool = true
+	for cell in expected.keys():
+		if room.get_entry(GameConfig.LAYER_BACK, cell) != null:
+			all_gone = false
+	_check(all_gone, "one undo removes whole stamp")
+	controller.redo()
+	var all_back: bool = true
+	for cell in expected.keys():
+		if room.get_entry(GameConfig.LAYER_BACK, cell) == null:
+			all_back = false
+	_check(all_back, "one redo restores whole stamp")
+
+	# Сериализация туда и обратно.
+	var dict_text: String = JSON.stringify(room.to_dict())
+	var loaded: Dictionary = RoomData.from_dict(JSON.parse_string(dict_text))
+	_check(bool(loaded.get("ok", false)), "room loads after save")
+	var loaded_room: RoomData = loaded.get("room", null)
+	var loaded_entry: Variant = loaded_room.get_entry(GameConfig.LAYER_BACK, Vector2i(5, 4)) if loaded_room != null else null
+	_check(loaded_entry != null and str(loaded_entry.props.get("tile_atlas", "")) == atlas_path and _tile_of(loaded_entry.props) == Vector2i(1, 1), "tile survives save and load")
+
+	# Старое сохранение без новых полей загружается.
+	var old_room: RoomData = RoomData.new(6, 6, "start", "map")
+	old_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"texture": "", "tint": "#888888", "layer": 1}})
+	var old_loaded: Dictionary = RoomData.from_dict(JSON.parse_string(JSON.stringify(old_room.to_dict())))
+	_check(bool(old_loaded.get("ok", false)), "old room loads")
+	var old_loaded_room: RoomData = old_loaded.get("room", null)
+	_check(old_loaded_room != null and old_loaded_room.get_entry(GameConfig.LAYER_BACK, Vector2i(1, 1)) != null, "old room keeps ground cell")
+
+	# План отрисовки: исходный прямоугольник тайла из атласа.
+	TileBrush.clear_caches()
+	var plan: Array = TileBrush.draw_plan(room)
+	_check(plan.size() == 5, "plan has five tile cells")
+	var found_src: bool = false
+	var found_single: bool = false
+	for op in plan:
+		var dest: Rect2 = op[1]
+		var src: Rect2 = op[2]
+		if dest.position == Vector2(4.0, 4.0) * float(GameConfig.CELL_SIZE) and src == Rect2(0.0, 16.0, 16.0, 16.0):
+			found_src = true
+		if dest.position == Vector2(2.0, 3.0) * float(GameConfig.CELL_SIZE) and src == Rect2(16.0, 0.0, 16.0, 16.0):
+			found_single = true
+	_check(found_src, "plan source rect for stamp tile")
+	_check(found_single, "plan source rect for single tile")
+
+	# Ластик убирает клетку, Undo возвращает, Redo повторяет.
+	_check(controller.erase_at(Vector2i(4, 4)), "eraser removes tile cell")
+	_check(room.get_entry(GameConfig.LAYER_BACK, Vector2i(4, 4)) == null, "cell erased")
+	controller.undo()
+	_check(room.get_entry(GameConfig.LAYER_BACK, Vector2i(4, 4)) != null, "undo restores erased cell")
+	controller.redo()
+	_check(room.get_entry(GameConfig.LAYER_BACK, Vector2i(4, 4)) == null, "redo erases again")
+	controller.undo()
+
+	# Отсутствующий файл и индекс вне атласа пропускаются без ошибок.
+	var missing_room: RoomData = RoomData.new(4, 4, "start", "map")
+	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(1, 1), {"id": "map_ground", "props": {"tile_atlas": "res://missing_atlas/atlas.png", "tile": [0, 0]}})
+	missing_room.set_entry(GameConfig.LAYER_BACK, Vector2i(2, 2), {"id": "map_ground", "props": {"tile_atlas": atlas_path, "tile": [99, 99]}})
+	TileBrush.clear_caches()
+	var missing_plan: Array = TileBrush.draw_plan(missing_room)
+	_check(missing_plan.is_empty(), "missing atlas and out-of-range tile are skipped")
+
+	# Уборка временных файлов.
+	BackgroundController.delete_custom_asset(atlas_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(source_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(temp_dir))
+
+	print("tile_brush_test: ", "OK" if _failed == 0 else "FAILED %d" % _failed)
+	quit(0 if _failed == 0 else 1)

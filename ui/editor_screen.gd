@@ -504,6 +504,7 @@ func _refresh_ground_menu() -> void:
 		if not str(asset_item.kind).begins_with("tileset"):
 			_ground_assets.append(asset_item)
 	_ground_sets = BackgroundController.list_custom_assets("tileset") + BackgroundController.list_custom_assets("tileset47")
+	_ground_atlases = BackgroundController.list_custom_assets(TileBrush.ASSET_KIND)
 	for index in range(_ground_assets.size()):
 		var asset: Dictionary = _ground_assets[index]
 		var label: String = "%s (%dx%d)" % [str(asset.title), int(asset.width), int(asset.height)]
@@ -527,6 +528,13 @@ func _refresh_ground_menu() -> void:
 			popup.add_item(set_label, 5000 + set_index)
 	popup.add_item("+ Добавить набор 4×3 (10 тайлов)…", 2001)
 	popup.add_item("+ Добавить набор 47 тайлов (8×6)…", 2002)
+	popup.add_separator("Атласы тайлов (кисть)")
+	for atlas_index in range(_ground_atlases.size()):
+		var atlas_asset: Dictionary = _ground_atlases[atlas_index]
+		var atlas_size: Vector2i = TileBrush.tile_size_of(str(atlas_asset.path))
+		var atlas_mark: String = "✓" if controller != null and controller.tile_atlas_path == str(atlas_asset.path) else "  "
+		popup.add_item("%s %s (%d px)" % [atlas_mark, str(atlas_asset.title), atlas_size.x], 6000 + atlas_index)
+	popup.add_item("+ Добавить атлас тайлов…", 2003)
 	if not _ground_assets.is_empty():
 		var delete_popup: PopupMenu = PopupMenu.new()
 		delete_popup.name = "GroundDeleteMenu"
@@ -541,12 +549,14 @@ func _refresh_ground_menu() -> void:
 		delete_popup.id_pressed.connect(_on_ground_delete_chosen)
 		popup.add_child(delete_popup)
 		popup.add_submenu_node_item("Удалить картинку…", delete_popup)
-	if not _ground_sets.is_empty():
+	if not _ground_sets.is_empty() or not _ground_atlases.is_empty():
 		var delete_sets_popup: PopupMenu = PopupMenu.new()
 		delete_sets_popup.name = "GroundDeleteSetMenu"
 		delete_sets_popup.add_theme_font_size_override("font_size", 15)
 		for set_index in range(_ground_sets.size()):
 			delete_sets_popup.add_item(str((_ground_sets[set_index] as Dictionary).title), 500 + set_index)
+		for atlas_index in range(_ground_atlases.size()):
+			delete_sets_popup.add_item("Атлас: %s" % str((_ground_atlases[atlas_index] as Dictionary).title), 700 + atlas_index)
 		delete_sets_popup.id_pressed.connect(_on_ground_delete_chosen)
 		popup.add_child(delete_sets_popup)
 		popup.add_submenu_node_item("Удалить набор…", delete_sets_popup)
@@ -566,7 +576,9 @@ func _refresh_ground_menu() -> void:
 
 var _ground_thumbs: Dictionary = {}
 var _ground_sets: Array = []
+var _ground_atlases: Array = []
 var _ground_import_kind: String = "base"
+var _tile_panel: TileAtlasPanel = null
 
 
 func _ground_thumbnail(path: String) -> Texture2D:
@@ -598,7 +610,11 @@ func _set_ground_button(path: String, title: String) -> void:
 
 func _on_ground_delete_chosen(index: int) -> void:
 	var asset: Dictionary = {}
-	if index >= 500:
+	if index >= 700:
+		if index - 700 >= _ground_atlases.size():
+			return
+		asset = _ground_atlases[index - 700]
+	elif index >= 500:
 		if index - 500 >= _ground_sets.size():
 			return
 		asset = _ground_sets[index - 500]
@@ -611,7 +627,11 @@ func _on_ground_delete_chosen(index: int) -> void:
 	_status_text = str(result.get("message", ""))
 	if bool(result.get("ok", false)):
 		GroundBlend.clear_caches()
+		TileBrush.clear_caches()
 		_ground_thumbs.erase(path)
+		if controller != null and controller.tile_atlas_path == path:
+			controller.clear_tile_atlas()
+			_set_ground_button("", "цвет")
 		if controller != null and (controller.ground_texture == path or controller.ground_set == path):
 			controller.ground_texture = ""
 			controller.ground_set = ""
@@ -623,14 +643,20 @@ func _on_ground_delete_chosen(index: int) -> void:
 func _on_ground_menu_id_pressed(id: int) -> void:
 	if controller == null:
 		return
-	if id == 2000 or id == 2001 or id == 2002:
-		_ground_import_kind = "tileset47" if id == 2002 else ("tileset" if id == 2001 else "base")
+	if id == 2000 or id == 2001 or id == 2002 or id == 2003:
+		_ground_import_kind = "atlas" if id == 2003 else ("tileset47" if id == 2002 else ("tileset" if id == 2001 else "base"))
 		_open_ground_file_dialog()
+		return
+	if id >= 6000:
+		var atlas_index: int = id - 6000
+		if atlas_index < _ground_atlases.size():
+			_open_tile_atlas_panel(str((_ground_atlases[atlas_index] as Dictionary).path), false)
 		return
 	if id >= 5000:
 		var set_index: int = id - 5000
 		if set_index < _ground_sets.size():
 			var chosen_set: Dictionary = _ground_sets[set_index]
+			controller.clear_tile_atlas()
 			controller.ground_set = str(chosen_set.path)
 			_set_ground_button(str(chosen_set.path), "набор «%s»" % str(chosen_set.title))
 			_activate_ground_brush()
@@ -648,6 +674,7 @@ func _on_ground_menu_id_pressed(id: int) -> void:
 		controller.ground_tile_cells = id - 1000
 		_activate_ground_brush()
 		return
+	controller.clear_tile_atlas()
 	controller.ground_set = ""
 	if id <= 0 or id > _ground_assets.size():
 		controller.ground_texture = ""
@@ -668,6 +695,12 @@ func _open_ground_file_dialog() -> void:
 		_ground_file_dialog.title = "Картинка для покрытия"
 		_ground_file_dialog.file_selected.connect(_on_ground_file_selected)
 		add_child(_ground_file_dialog)
+	if _ground_import_kind == TileBrush.ASSET_KIND:
+		_ground_file_dialog.title = "Атлас тайлов (PNG или WebP)"
+		_ground_file_dialog.filters = PackedStringArray(["*.png, *.webp ; Изображения"])
+	else:
+		_ground_file_dialog.title = "Картинка для покрытия"
+		_ground_file_dialog.filters = PackedStringArray(["*.png, *.webp, *.jpg, *.jpeg ; Изображения"])
 	_ground_file_dialog.popup_centered_ratio(0.8)
 
 
@@ -678,6 +711,10 @@ func _on_ground_file_selected(path: String) -> void:
 		_refresh_info()
 		return
 	var imported: String = str(result.get("path", ""))
+	if _ground_import_kind == TileBrush.ASSET_KIND:
+		# Сначала размер клетки и предпросмотр сетки, потом выбор тайла.
+		_open_tile_atlas_panel(imported, true)
+		return
 	if _ground_import_kind.begins_with("tileset"):
 		controller.ground_set = imported
 		_set_ground_button(imported, "набор «%s»" % imported.get_file().get_basename())
@@ -685,6 +722,23 @@ func _on_ground_file_selected(path: String) -> void:
 		controller.ground_set = ""
 		controller.ground_texture = imported
 		_set_ground_button(imported, imported.get_file().get_basename())
+	_activate_ground_brush()
+
+
+func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
+	if _tile_panel == null:
+		_tile_panel = TileAtlasPanel.new()
+		_tile_panel.name = "TileAtlasPanel"
+		_tile_panel.tile_chosen.connect(_on_tile_atlas_chosen)
+		add_child(_tile_panel)
+	_tile_panel.open(atlas_path, import_mode)
+
+
+func _on_tile_atlas_chosen(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool) -> void:
+	if controller == null:
+		return
+	controller.set_tile_atlas(atlas_path, tile, stamp_size, flip_h)
+	_set_ground_button(atlas_path, "атлас «%s»" % atlas_path.get_file().get_basename())
 	_activate_ground_brush()
 
 

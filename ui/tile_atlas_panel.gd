@@ -1,0 +1,277 @@
+class_name TileAtlasPanel
+extends Window
+## Окно атласа тайлов: размер клетки при импорте и выбор тайла/штампа.
+## Мобильный ввод первичный: цели нажатия не меньше 48 px, зум и прокрутка.
+
+signal tile_chosen(path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool)
+
+const CELL_MIN_PX: float = 48.0
+
+
+class AtlasPreview extends Control:
+	var panel: TileAtlasPanel = null
+
+	func _draw() -> void:
+		if panel != null:
+			panel.draw_preview(self)
+
+	func _gui_input(event: InputEvent) -> void:
+		if panel != null:
+			panel.handle_preview_input(event)
+
+
+var _path: String = ""
+var _import_mode: bool = false
+var _tile_w: int = TileBrush.DEFAULT_TILE_SIZE
+var _tile_h: int = TileBrush.DEFAULT_TILE_SIZE
+var _zoom: float = 1.0
+var _sel_start: Vector2i = Vector2i.ZERO
+var _sel_end: Vector2i = Vector2i.ZERO
+var _dragging: bool = false
+var _built: bool = false
+
+var _preview: AtlasPreview = null
+var _scroll: ScrollContainer = null
+var _size_row: HBoxContainer = null
+var _size_spin: SpinBox = null
+var _flip_check: CheckButton = null
+var _ok_button: Button = null
+var _info_label: Label = null
+
+
+func open(atlas_path: String, import_mode: bool) -> void:
+	## Открывает окно: import_mode — сначала размер клетки, потом выбор тайла.
+	_path = atlas_path
+	_import_mode = import_mode
+	var size: Vector2i = TileBrush.tile_size_of(atlas_path)
+	_tile_w = size.x
+	_tile_h = size.y
+	_zoom = 1.0
+	_sel_start = Vector2i.ZERO
+	_sel_end = Vector2i.ZERO
+	_dragging = false
+	if not _built:
+		_build()
+	if _size_spin != null:
+		_size_spin.set_value_no_signal(float(_tile_w))
+	_refresh_mode()
+	popup_centered()
+
+
+func _build() -> void:
+	_built = true
+	title = "Атлас тайлов"
+	size = Vector2i(760, 600)
+	min_size = Vector2i(360, 320)
+	transient = true
+	exclusive = false
+	close_requested.connect(hide)
+	var root: VBoxContainer = VBoxContainer.new()
+	root.name = "Root"
+	root.add_theme_constant_override("separation", 8)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.offset_left = 10.0
+	root.offset_top = 10.0
+	root.offset_right = -10.0
+	root.offset_bottom = -10.0
+	add_child(root)
+
+	_info_label = Label.new()
+	_info_label.add_theme_font_size_override("font_size", 13)
+	root.add_child(_info_label)
+
+	_size_row = HBoxContainer.new()
+	_size_row.add_theme_constant_override("separation", 10)
+	root.add_child(_size_row)
+	var size_label: Label = Label.new()
+	size_label.text = "Размер клетки, px"
+	size_label.custom_minimum_size = Vector2(160.0, 48.0)
+	size_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	size_label.add_theme_font_size_override("font_size", 15)
+	_size_row.add_child(size_label)
+	_size_spin = SpinBox.new()
+	_size_spin.min_value = TileBrush.MIN_TILE_SIZE
+	_size_spin.max_value = TileBrush.MAX_TILE_SIZE
+	_size_spin.step = 1
+	_size_spin.value = TileBrush.DEFAULT_TILE_SIZE
+	_size_spin.custom_minimum_size = Vector2(140.0, 48.0)
+	_size_spin.value_changed.connect(_on_size_changed)
+	_size_row.add_child(_size_spin)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 8)
+	root.add_child(top_row)
+	_flip_check = CheckButton.new()
+	_flip_check.text = "Отразить по горизонтали"
+	_flip_check.custom_minimum_size = Vector2(220.0, 48.0)
+	_flip_check.add_theme_font_size_override("font_size", 15)
+	top_row.add_child(_flip_check)
+	var zoom_out_button: Button = Button.new()
+	zoom_out_button.text = "−"
+	zoom_out_button.custom_minimum_size = Vector2(48.0, 48.0)
+	zoom_out_button.add_theme_font_size_override("font_size", 22)
+	zoom_out_button.pressed.connect(_on_zoom_pressed.bind(0.8))
+	top_row.add_child(zoom_out_button)
+	var zoom_in_button: Button = Button.new()
+	zoom_in_button.text = "+"
+	zoom_in_button.custom_minimum_size = Vector2(48.0, 48.0)
+	zoom_in_button.add_theme_font_size_override("font_size", 22)
+	zoom_in_button.pressed.connect(_on_zoom_pressed.bind(1.25))
+	top_row.add_child(zoom_in_button)
+	_ok_button = Button.new()
+	_ok_button.custom_minimum_size = Vector2(120.0, 48.0)
+	_ok_button.add_theme_font_size_override("font_size", 15)
+	_ok_button.pressed.connect(_on_ok_pressed)
+	top_row.add_child(_ok_button)
+	var close_button: Button = Button.new()
+	close_button.text = "Закрыть"
+	close_button.custom_minimum_size = Vector2(100.0, 48.0)
+	close_button.pressed.connect(hide)
+	top_row.add_child(close_button)
+
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.custom_minimum_size = Vector2(320.0, 280.0)
+	_scroll.focus_mode = Control.FOCUS_NONE
+	root.add_child(_scroll)
+	_preview = AtlasPreview.new()
+	_preview.panel = self
+	_preview.mouse_filter = Control.MOUSE_FILTER_STOP
+	_scroll.add_child(_preview)
+
+
+func _refresh_mode() -> void:
+	_size_row.visible = _import_mode
+	_flip_check.visible = not _import_mode
+	_ok_button.text = "Далее" if _import_mode else "Выбрать"
+	title = "Атлас: размер клетки" if _import_mode else "Атлас: выбор тайла"
+	_update_preview_size()
+
+
+func _on_size_changed(value: float) -> void:
+	_tile_w = clampi(int(round(value)), TileBrush.MIN_TILE_SIZE, TileBrush.MAX_TILE_SIZE)
+	_tile_h = _tile_w
+	_update_preview_size()
+
+
+func _on_zoom_pressed(factor: float) -> void:
+	_zoom = clampf(_zoom * factor, 0.25, 8.0)
+	_update_preview_size()
+
+
+func _scale() -> float:
+	## Масштаб превью: клетка на экране всегда не меньше 48 px.
+	var min_side: float = float(maxi(mini(_tile_w, _tile_h), 1))
+	return maxf(_zoom, CELL_MIN_PX / min_side)
+
+
+func _cell_px() -> Vector2:
+	var scale_value: float = _scale()
+	return Vector2(float(_tile_w) * scale_value, float(_tile_h) * scale_value)
+
+
+func _atlas_grid() -> Vector2i:
+	var texture: Texture2D = BackgroundController._load_texture(_path)
+	if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
+		return Vector2i.ZERO
+	return Vector2i(maxi(texture.get_width() / maxi(_tile_w, 1), 1), maxi(texture.get_height() / maxi(_tile_h, 1), 1))
+
+
+func _update_preview_size() -> void:
+	if _preview == null:
+		return
+	var grid: Vector2i = _atlas_grid()
+	var total: Vector2 = Vector2(float(grid.x * _tile_w), float(grid.y * _tile_h)) * _scale()
+	_preview.custom_minimum_size = Vector2(maxf(total.x, 48.0), maxf(total.y, 48.0))
+	_preview.queue_redraw()
+	if _info_label != null:
+		if grid == Vector2i.ZERO:
+			_info_label.text = "Файл атласа не найден: %s" % _path.get_file()
+		else:
+			_info_label.text = "%s · сетка %d×%d · клетка %d px" % [_path.get_file(), grid.x, grid.y, _tile_w]
+
+
+func draw_preview(canvas: Control) -> void:
+	var texture: Texture2D = BackgroundController._load_texture(_path)
+	if texture == null or texture.get_width() <= 0 or texture.get_height() <= 0:
+		return
+	var grid: Vector2i = _atlas_grid()
+	if grid == Vector2i.ZERO:
+		return
+	var cell_px: Vector2 = _cell_px()
+	var total: Vector2 = Vector2(float(grid.x), float(grid.y)) * cell_px
+	canvas.draw_texture_rect(texture, Rect2(Vector2.ZERO, total), false)
+	for col in range(grid.x + 1):
+		var x: float = float(col) * cell_px.x
+		canvas.draw_line(Vector2(x, 0.0), Vector2(x, total.y), Color(1.0, 1.0, 1.0, 0.35), 1.0)
+	for row in range(grid.y + 1):
+		var y: float = float(row) * cell_px.y
+		canvas.draw_line(Vector2(0.0, y), Vector2(total.x, y), Color(1.0, 1.0, 1.0, 0.35), 1.0)
+	if _import_mode:
+		return
+	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
+	var sel_max: Vector2i = Vector2i(maxi(_sel_start.x, _sel_end.x), maxi(_sel_start.y, _sel_end.y))
+	var rect: Rect2 = Rect2(Vector2(sel_min) * cell_px, Vector2(sel_max - sel_min + Vector2i.ONE) * cell_px)
+	canvas.draw_rect(rect, Color(1.0, 0.82, 0.3, 0.28))
+	canvas.draw_rect(rect.grow(-1.0), Color(1.0, 0.82, 0.3, 0.95), false, 2.5)
+
+
+func _cell_at(pos: Vector2) -> Vector2i:
+	var grid: Vector2i = _atlas_grid()
+	if grid == Vector2i.ZERO:
+		return Vector2i(-1, -1)
+	var cell_px: Vector2 = _cell_px()
+	var col: int = clampi(int(floor(pos.x / maxf(cell_px.x, 1.0))), 0, grid.x - 1)
+	var row: int = clampi(int(floor(pos.y / maxf(cell_px.y, 1.0))), 0, grid.y - 1)
+	return Vector2i(col, row)
+
+
+func handle_preview_input(event: InputEvent) -> void:
+	## Тап выбирает один тайл, перетаскивание — прямоугольник (штамп).
+	if _import_mode:
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb: InputEventMouseButton = event
+		_preview.accept_event()
+		if mb.pressed:
+			var cell: Vector2i = _cell_at(mb.position)
+			if cell.x < 0:
+				return
+			_dragging = true
+			_sel_start = cell
+			_sel_end = cell
+			_preview.queue_redraw()
+		elif _dragging:
+			_dragging = false
+			var end_cell: Vector2i = _cell_at(mb.position)
+			if end_cell.x >= 0:
+				_sel_end = end_cell
+			_preview.queue_redraw()
+	elif event is InputEventMouseMotion and _dragging:
+		var motion: InputEventMouseMotion = event
+		_preview.accept_event()
+		var hover: Vector2i = _cell_at(motion.position)
+		if hover.x >= 0 and hover != _sel_end:
+			_sel_end = hover
+			_preview.queue_redraw()
+
+
+func _on_ok_pressed() -> void:
+	if _import_mode:
+		# Размер клетки сохраняется в JSON рядом с атласом, затем выбираем тайл.
+		TileBrush.save_tile_size(_path, Vector2i(_tile_w, _tile_h))
+		TileBrush.clear_caches()
+		_import_mode = false
+		_sel_start = Vector2i.ZERO
+		_sel_end = Vector2i.ZERO
+		_refresh_mode()
+		if _scroll != null:
+			_scroll.scroll_horizontal = 0
+			_scroll.scroll_vertical = 0
+		return
+	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
+	var stamp_size: Vector2i = Vector2i(absi(_sel_end.x - _sel_start.x) + 1, absi(_sel_end.y - _sel_start.y) + 1)
+	var flip_h: bool = _flip_check != null and _flip_check.button_pressed
+	tile_chosen.emit(_path, sel_min, stamp_size, flip_h)
+	hide()

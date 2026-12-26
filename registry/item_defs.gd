@@ -558,6 +558,9 @@ const ITEMS: Array = [
 			{"key": "flip_y", "label": "Отразить по вертикали", "type": "bool", "default": false},
 			{"key": "tint", "label": "Оттенок (#rrggbb)", "type": "string", "max_len": 9, "default": "#ffffff"},
 			{"key": "opacity", "label": "Непрозрачность", "type": "float", "min": 0.1, "max": 1.0, "step": 0.05, "default": 1.0},
+			{"key": "tile_atlas", "label": "Атлас кисти тайлов", "type": "string", "asset": true, "max_len": 260, "default": ""},
+			{"key": "tile", "label": "Тайл [col, row]", "type": "array", "default": []},
+			{"key": "flip_h", "label": "Отразить тайл по горизонтали", "type": "bool", "default": false},
 		],
 	},
 ]

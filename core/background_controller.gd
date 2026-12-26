@@ -27,7 +27,7 @@ const CUSTOM_ROOT_RES: String = "res://assets/backgrounds/custom"
 const CUSTOM_ROOT_USER: String = "user://custom_backgrounds"
 const PRESET_ROOT_RES: String = "res://assets/backgrounds/presets"
 const PRESET_ROOT_USER: String = "user://background_presets"
-const ASSET_KINDS: Array = ["base", "parallax", "prop", "tileset", "tileset47"]
+const ASSET_KINDS: Array = ["base", "parallax", "prop", "tileset", "tileset47", "atlas"]
 const ASSET_EXTENSIONS: Array = ["png", "webp", "jpg", "jpeg"]
 const MAX_TEXTURE_SIZE: int = 2048
 const MAX_PROPS: int = 200
@@ -358,6 +358,17 @@ static func asset_paths_for_room(room: RoomData) -> Array:
 	for path in asset_paths_for_config(config_for_room(room)):
 		if not result.has(path):
 			result.append(path)
+	# Атласы кисти тайлов: картинка и JSON с размером клетки рядом с ней.
+	var back: Dictionary = room.layers.get(GameConfig.LAYER_BACK, {})
+	for cell in back.keys():
+		var entry: Variant = back[cell]
+		if not (entry is Dictionary) or str((entry as Dictionary).get("id", "")) != "map_ground":
+			continue
+		var atlas_path: String = str((entry as Dictionary).get("props", {}).get("tile_atlas", ""))
+		if atlas_path == "" or not atlas_path.begins_with("res://"):
+			continue
+		_add_res_path(result, atlas_path)
+		_add_res_path(result, TileBrush.size_json_path(atlas_path))
 	return result
 
 
@@ -742,6 +753,13 @@ static func delete_custom_asset(path: String) -> Dictionary:
 	if err != OK:
 		return {"ok": false, "message": "Не удалось удалить файл (код %d)." % err}
 	_textures.erase(path)
+	if "/%s/" % TileBrush.ASSET_KIND in path:
+		# У атласа рядом лежит JSON с размером клетки — удаляем и его.
+		var json_path: String = TileBrush.size_json_path(path)
+		if FileAccess.file_exists(json_path):
+			var json_abs: String = ProjectSettings.globalize_path(json_path) if json_path.begins_with("res://") else json_path
+			DirAccess.remove_absolute(json_abs)
+		TileBrush.clear_caches()
 	return {"ok": true, "message": "Картинка удалена."}
 
 

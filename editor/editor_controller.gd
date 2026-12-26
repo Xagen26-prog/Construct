@@ -43,6 +43,11 @@ var ground_rot: int = 0  ## поворот покрытия, ×90° по час�
 var ground_flip_x: bool = false
 var ground_flip_y: bool = false
 var ground_tile_cells: int = 1  ## сколько клеток занимает одна картинка покрытия
+## Кисть тайлов из атласа: путь, левый верхний тайл штампа, размер штампа и отражение.
+var tile_atlas_path: String = ""
+var tile_atlas_tile: Vector2i = Vector2i.ZERO
+var tile_atlas_size: Vector2i = Vector2i.ONE
+var tile_atlas_flip_h: bool = false
 var selected_cell: Variant = null
 ## Vector2i или null.
 var selected_layer: String = ""
@@ -439,8 +444,18 @@ func _make_entry_with_preset(item_id: String) -> Dictionary:
 		entry["props"] = props
 	elif item_id == "map_ground":
 		var ground_props: Dictionary = entry.get("props", {})
-		ground_props["texture"] = "" if ground_set != "" else ground_texture
-		ground_props["autotile"] = ground_set
+		if tile_atlas_path != "":
+			ground_props["texture"] = ""
+			ground_props["autotile"] = ""
+			ground_props["tile_atlas"] = tile_atlas_path
+			ground_props["tile"] = [tile_atlas_tile.x, tile_atlas_tile.y]
+			ground_props["flip_h"] = tile_atlas_flip_h
+		else:
+			ground_props["texture"] = "" if ground_set != "" else ground_texture
+			ground_props["autotile"] = ground_set
+			ground_props["tile_atlas"] = ""
+			ground_props["tile"] = []
+			ground_props["flip_h"] = false
 		ground_props["tint"] = ground_tint
 		ground_props["rot"] = ground_rot
 		ground_props["soft"] = ground_soft
@@ -1064,6 +1079,65 @@ func delete_floor_theme(floor_id: String) -> Dictionary:
 # Кисть, ластик, заливка
 # ---------------------------------------------------------------------------
 
+func _tile_entry(tile_pos: Vector2i) -> Dictionary:
+	## Запись клетки кисти тайлов: путь атласа и индекс тайла.
+	return Registry.make_entry("map_ground", {
+		"tile_atlas": tile_atlas_path,
+		"tile": [tile_pos.x, tile_pos.y],
+		"flip_h": tile_atlas_flip_h,
+		"layer": ground_layer,
+		"tint": ground_tint,
+	})
+
+
+func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, flip_h: bool) -> void:
+	## Выбирает атлас, тайл и размер штампа для кисти тайлов.
+	tile_atlas_path = atlas_path
+	tile_atlas_tile = Vector2i(maxi(tile.x, 0), maxi(tile.y, 0))
+	tile_atlas_size = Vector2i(maxi(stamp_size.x, 1), maxi(stamp_size.y, 1))
+	tile_atlas_flip_h = flip_h
+
+
+func clear_tile_atlas() -> void:
+	tile_atlas_path = ""
+	tile_atlas_tile = Vector2i.ZERO
+	tile_atlas_size = Vector2i.ONE
+	tile_atlas_flip_h = false
+
+
+func is_tile_brush() -> bool:
+	return tile_atlas_path != ""
+
+
+func is_tile_stamp() -> bool:
+	## Штамп больше одного тайла ставится одним тапом целиком.
+	return tile_atlas_path != "" and (tile_atlas_size.x > 1 or tile_atlas_size.y > 1)
+
+
+func stamp_tile_atlas(cell: Vector2i) -> bool:
+	## Ставит весь блок штампа: левый верхний тайл в тапнутой клетке, одна команда Undo.
+	if room == null or tile_atlas_path == "" or not is_tile_stamp() or not room.in_bounds(cell):
+		return false
+	_flush_preview()
+	var layer_name: String = Registry.layer_for("map_ground")
+	var changes: Array = []
+	for dy in range(tile_atlas_size.y):
+		for dx in range(tile_atlas_size.x):
+			var target: Vector2i = cell + Vector2i(dx, dy)
+			if not room.in_bounds(target):
+				continue
+			var col: int = tile_atlas_tile.x + ((tile_atlas_size.x - 1 - dx) if tile_atlas_flip_h else dx)
+			var row: int = tile_atlas_tile.y + dy
+			var before: Variant = room.get_entry(layer_name, target)
+			var after_entry: Dictionary = _tile_entry(Vector2i(col, row))
+			if before != null and _entries_equal(before, after_entry):
+				continue
+			changes.append(_make_change(layer_name, target, before, after_entry))
+	if changes.is_empty():
+		return false
+	return _commit(changes, "Штамп: %s" % tile_atlas_path.get_file().get_basename())
+
+
 func _ground_over(before: Variant, after: Dictionary) -> Dictionary:
 	## Покрытие поверх покрытия: нижние слои клетки запоминаются в props.under, чтобы края
 	## верхнего слоя плавно переходили в нижний, а ластик возвращал нижний слой.
@@ -1097,7 +1171,12 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 	if after_entry.is_empty():
 		return false
 	if item_id == "map_ground":
-		after_entry = _ground_over(before_here, after_entry)
+		if tile_atlas_path != "":
+			if is_tile_stamp():
+				return false
+			after_entry = _tile_entry(tile_atlas_tile)
+		else:
+			after_entry = _ground_over(before_here, after_entry)
 	if before_here != null and str(before_here.id) == item_id:
 		# Покрытие можно перекрашивать другой текстурой; остальные детали — нет.
 		if item_id != "map_ground" or _entries_equal(before_here, after_entry):
