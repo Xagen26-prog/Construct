@@ -275,6 +275,45 @@ func _run() -> void:
 	# У (3,2) сосед слева (2,2) — старшая территория (приоритет 7), бит лево=8 → col 0, row 2.
 	_check(TileBrush.terrain_tile_pos(prio_back, Vector2i(3, 2), atlas_path, "0,0", Vector2i(0, 0), false, 1) == Vector2i(0, 2), "higher priority neighbor counts as own terrain")
 
+	# Смешивание наборов: одна кисть чередует тайлы из двух атласов, у каждого свой вес.
+	var source2: Image = Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	source2.fill(Color(0.2, 0.5, 0.9, 1.0))
+	var source2_path: String = temp_dir + "/atlas2_src.png"
+	source2.save_png(source2_path)
+	var imported2: Dictionary = BackgroundController.import_image(source2_path, TileBrush.ASSET_KIND)
+	_check(bool(imported2.get("ok", false)), "import second atlas ok")
+	var atlas2_path: String = str(imported2.get("path", ""))
+	_check(TileBrush.save_tile_size(atlas2_path, Vector2i(16, 16)), "save second atlas tile size")
+	var mixed_room: RoomData = RoomData.new(10, 10, "start", "map")
+	var mixed_controller: EditorController = EditorController.new(mixed_room)
+	mixed_controller.set_active_item("map_ground")
+	var mixed_key1: String = mixed_controller._tile_weight_key(atlas_path, Vector2i(0, 0))
+	var mixed_key2: String = mixed_controller._tile_weight_key(atlas2_path, Vector2i(1, 1))
+	mixed_controller.set_tile_atlas(atlas_path, Vector2i(0, 0), Vector2i.ONE, false, [
+		{"path": atlas_path, "tile": Vector2i(0, 0)},
+		{"path": atlas2_path, "tile": Vector2i(1, 1)},
+	], {mixed_key1: 1.0, mixed_key2: 100.0})
+	_check(mixed_controller.tile_atlas_variants.size() == 2, "mixed set keeps tiles from both atlases")
+	var mixed_seen: Dictionary = {}
+	var mixed_ok: bool = true
+	for x in range(8):
+		for y in range(2):
+			mixed_controller.paint_at(Vector2i(x, y))
+			var mixed_entry: Variant = mixed_room.get_entry(GameConfig.LAYER_BACK, Vector2i(x, y))
+			if mixed_entry == null:
+				mixed_ok = false
+				continue
+			var cell_atlas: String = str(mixed_entry.props.get("tile_atlas", ""))
+			var cell_tile: Vector2i = _tile_of(mixed_entry.props)
+			if not ((cell_atlas == atlas_path and cell_tile == Vector2i(0, 0)) or (cell_atlas == atlas2_path and cell_tile == Vector2i(1, 1))):
+				mixed_ok = false
+			var seen_key: String = "%s:%s" % [cell_atlas, str(cell_tile)]
+			mixed_seen[seen_key] = int(mixed_seen.get(seen_key, 0)) + 1
+	_check(mixed_ok, "mixed brush paints tiles from both atlases")
+	_check(int(mixed_seen.get("%s:%s" % [atlas2_path, str(Vector2i(1, 1))], 0)) > 12, "heavy tile from second atlas is picked more often")
+	BackgroundController.delete_custom_asset(atlas2_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(source2_path))
+
 	# Ориентация тайла: отражение по вертикали, поворот на 90° и транспонирование.
 	var orient_room: RoomData = RoomData.new(6, 6, "start", "map")
 	var orient_controller: EditorController = EditorController.new(orient_room)

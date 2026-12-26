@@ -1095,11 +1095,26 @@ func delete_floor_theme(floor_id: String) -> Dictionary:
 # Кисть, ластик, заливка
 # ---------------------------------------------------------------------------
 
-func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false) -> Dictionary:
+func _tile_weight_key(atlas_path: String, tile: Vector2i) -> String:
+	## Ключ веса тайла для набора из нескольких атласов: "путь|col,row".
+	return "%s|%d,%d" % [atlas_path, tile.x, tile.y]
+
+
+func _has_tile_variant(atlas_path: String, tile: Vector2i) -> bool:
+	## Есть ли уже такой тайл (атлас + индекс) в наборе для чередования.
+	for variant in tile_atlas_variants:
+		if not (variant is Dictionary):
+			continue
+		if str((variant as Dictionary).get("path", "")) == atlas_path and (variant as Dictionary).get("tile", Vector2i(-1, -1)) == tile:
+			return true
+	return false
+
+
+func _tile_entry(tile_pos: Vector2i, terrain_mode: bool = false, atlas_override: String = "") -> Dictionary:
 	## Запись клетки кисти тайлов: путь атласа, индекс тайла и метка автотайла.
 	var terrain_text: String = "%d,%d" % [tile_atlas_tile.x, tile_atlas_tile.y] if terrain_mode else ""
 	return Registry.make_entry("map_ground", {
-		"tile_atlas": tile_atlas_path,
+		"tile_atlas": atlas_override if atlas_override != "" else tile_atlas_path,
 		"tile": [tile_pos.x, tile_pos.y],
 		"flip_h": tile_atlas_flip_h,
 		"flip_v": tile_atlas_flip_v,
@@ -1154,12 +1169,25 @@ func set_tile_atlas(atlas_path: String, tile: Vector2i, stamp_size: Vector2i, fl
 	tile_atlas_variants = []
 	tile_atlas_weights = {}
 	for raw in variants:
+		# Вариант — Vector2i (тайл текущего атласа) или {path, tile} (тайл любого набора).
+		var variant_path: String = ""
+		var variant_tile: Vector2i = Vector2i(-1, -1)
 		if raw is Vector2i:
-			var v: Vector2i = raw
-			var clean: Vector2i = Vector2i(maxi(v.x, 0), maxi(v.y, 0))
-			if not tile_atlas_variants.has(clean):
-				tile_atlas_variants.append(clean)
-				tile_atlas_weights[clean] = clampf(float(weights.get(clean, 1.0)), 0.1, 100.0)
+			variant_path = atlas_path
+			variant_tile = raw
+		elif raw is Dictionary:
+			variant_path = str((raw as Dictionary).get("path", atlas_path))
+			var raw_tile: Variant = (raw as Dictionary).get("tile", null)
+			if raw_tile is Vector2i:
+				variant_tile = raw_tile
+		if variant_path == "" or variant_tile.x < 0 or variant_tile.y < 0:
+			continue
+		if _has_tile_variant(variant_path, variant_tile):
+			continue
+		var weight_key: String = _tile_weight_key(variant_path, variant_tile)
+		tile_atlas_variants.append({"path": variant_path, "tile": variant_tile})
+		var raw_weight: Variant = weights.get(weight_key, weights.get(variant_tile, 1.0))
+		tile_atlas_weights[weight_key] = clampf(float(raw_weight), 0.1, 100.0)
 
 
 func clear_tile_atlas() -> void:
@@ -1177,21 +1205,33 @@ func clear_tile_atlas() -> void:
 	tile_atlas_weights = {}
 
 
-func _pick_tile_variant() -> Vector2i:
-	## Случайный тайл из набора с учётом весов; если набор пуст — обычный тайл.
+func _pick_tile_variant() -> Dictionary:
+	## Случайный тайл из набора с учётом весов: {"path", "tile"}. Если набор пуст — обычный тайл.
+	# Тайлы набора могут быть из разных атласов: путь хранится у каждого варианта.
+	var fallback: Dictionary = {"path": tile_atlas_path, "tile": tile_atlas_tile}
 	if tile_atlas_variants.is_empty():
-		return tile_atlas_tile
+		return fallback
 	var total: float = 0.0
 	for variant in tile_atlas_variants:
-		total += float(tile_atlas_weights.get(variant, 1.0))
+		var data: Dictionary = variant
+		total += float(tile_atlas_weights.get(_tile_weight_key(str(data.get("path", "")), data.get("tile", Vector2i.ZERO)), 1.0))
+	var picked: Dictionary = fallback
 	if total <= 0.0:
-		return tile_atlas_variants[_tile_rng.randi_range(0, tile_atlas_variants.size() - 1)]
-	var roll: float = _tile_rng.randf() * total
-	for variant in tile_atlas_variants:
-		roll -= float(tile_atlas_weights.get(variant, 1.0))
-		if roll <= 0.0:
-			return variant
-	return tile_atlas_variants.back()
+		picked = tile_atlas_variants[_tile_rng.randi_range(0, tile_atlas_variants.size() - 1)]
+	else:
+		var roll: float = _tile_rng.randf() * total
+		for variant in tile_atlas_variants:
+			var data: Dictionary = variant
+			roll -= float(tile_atlas_weights.get(_tile_weight_key(str(data.get("path", "")), data.get("tile", Vector2i.ZERO)), 1.0))
+			picked = data
+			if roll <= 0.0:
+				break
+	var picked_path: String = str(picked.get("path", ""))
+	var picked_tile: Variant = picked.get("tile", tile_atlas_tile)
+	return {
+		"path": picked_path if picked_path != "" else tile_atlas_path,
+		"tile": picked_tile if picked_tile is Vector2i else tile_atlas_tile,
+	}
 
 
 func is_tile_brush() -> bool:
@@ -1420,7 +1460,8 @@ func paint_at(cell: Vector2i, item_id_override: String = "") -> bool:
 				return false
 			if _terrain_blocked(before_here):
 				return false
-			after_entry = _tile_entry(_pick_tile_variant(), tile_atlas_terrain)
+			var picked: Dictionary = _pick_tile_variant()
+			after_entry = _tile_entry(picked.get("tile", tile_atlas_tile), tile_atlas_terrain, str(picked.get("path", tile_atlas_path)))
 		else:
 			after_entry = _ground_over(before_here, after_entry)
 	if before_here != null and str(before_here.id) == item_id:

@@ -32,8 +32,8 @@ var _tile_h: int = TileBrush.DEFAULT_TILE_SIZE
 var _zoom: float = 1.0
 var _sel_start: Vector2i = Vector2i.ZERO
 var _sel_end: Vector2i = Vector2i.ZERO
-var _variants: Array = []  ## тайлы для случайного чередования (Shift+клик)
-var _variant_weights: Dictionary = {}  ## Vector2i -> float, вес тайла набора
+var _variants: Array = []  ## тайлы для случайного чередования: [{"path": String, "tile": Vector2i}], можно из разных наборов
+var _variant_weights: Dictionary = {}  ## "путь|col,row" -> float, вес тайла набора (любого атласа)
 var _weight_cell: Vector2i = Vector2i(-1, -1)  ## чей вес правит SpinBox
 var _dragging: bool = false
 var _built: bool = false
@@ -94,11 +94,61 @@ func _on_set_selected(index: int) -> void:
 	var next_path: String = str((_atlas_list[index] as Dictionary).get("path", ""))
 	if next_path == "" or next_path == _path:
 		return
-	open(next_path, false)
+	open(next_path, false, true)
 
 
-func open(atlas_path: String, import_mode: bool) -> void:
+func _variant_key(path: String, cell: Vector2i) -> String:
+	return "%s|%d,%d" % [path, cell.x, cell.y]
+
+
+func _merge_atlas_weights(atlas_path: String) -> void:
+	## Добавляет веса из JSON атласа в общий словарь (уже правленные значения не теряются).
+	var loaded: Dictionary = TileBrush.tile_weights_of(atlas_path)
+	for cell in loaded.keys():
+		var key: String = _variant_key(atlas_path, cell as Vector2i)
+		if not _variant_weights.has(key):
+			_variant_weights[key] = clampf(float(loaded[cell]), 0.1, 100.0)
+
+
+func _has_variant(path: String, cell: Vector2i) -> bool:
+	## Есть ли этот тайл в наборе для чередования.
+	for variant in _variants:
+		if not (variant is Dictionary):
+			continue
+		if str((variant as Dictionary).get("path", "")) == path and (variant as Dictionary).get("tile", Vector2i(-1, -1)) == cell:
+			return true
+	return false
+
+
+func _atlas_weights(atlas_path: String) -> Dictionary:
+	## Веса одного набора для записи в JSON: {Vector2i: float}.
+	var result: Dictionary = {}
+	var prefix: String = atlas_path + "|"
+	for key in _variant_weights.keys():
+		var text: String = str(key)
+		if not text.begins_with(prefix):
+			continue
+		var parts: PackedStringArray = text.substr(prefix.length()).split(",")
+		if parts.size() == 2:
+			result[Vector2i(int(parts[0]), int(parts[1]))] = clampf(float(_variant_weights[key]), 0.1, 100.0)
+	return result
+
+
+func _save_variant_weights() -> void:
+	## Сохраняет веса в JSON каждого набора, чьи тайлы есть в наборе для чередования.
+	var saved: Array = [_path]
+	for variant in _variants:
+		if variant is Dictionary:
+			var variant_path: String = str((variant as Dictionary).get("path", ""))
+			if variant_path != "" and not saved.has(variant_path):
+				saved.append(variant_path)
+	for atlas_path in saved:
+		TileBrush.save_tile_weights(atlas_path, _atlas_weights(atlas_path))
+
+
+func open(atlas_path: String, import_mode: bool, keep_variants: bool = false) -> void:
 	## Открывает окно: import_mode — сначала размер клетки, потом выбор тайла.
+	## keep_variants — переключение набора без сброса выбранных тайлов (можно смешивать наборы).
 	_path = atlas_path
 	_import_mode = import_mode
 	var size: Vector2i = TileBrush.tile_size_of(atlas_path)
@@ -107,8 +157,10 @@ func open(atlas_path: String, import_mode: bool) -> void:
 	_zoom = 1.0
 	_sel_start = Vector2i.ZERO
 	_sel_end = Vector2i.ZERO
-	_variants = []
-	_variant_weights = TileBrush.tile_weights_of(atlas_path)
+	if not keep_variants:
+		_variants = []
+		_variant_weights = {}
+	_merge_atlas_weights(atlas_path)
 	_weight_cell = Vector2i(-1, -1)
 	_dragging = false
 	if not _built:
@@ -194,7 +246,7 @@ func _build() -> void:
 	_weight_spin.value_changed.connect(_on_weight_changed)
 	_weight_row.add_child(_weight_spin)
 	var weight_hint: Label = Label.new()
-	weight_hint.text = "Shift+клик — выбрать тайл набора"
+	weight_hint.text = "Shift+клик — в набор (можно из разных наборов)"
 	weight_hint.add_theme_font_size_override("font_size", 13)
 	weight_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	_weight_row.add_child(weight_hint)
@@ -351,27 +403,27 @@ func _weight_edit_mode() -> bool:
 
 func _on_weight_changed(value: float) -> void:
 	## Меняет вес активного тайла: тайла набора или любого тайла в режиме «Правка весов».
-	var allowed: bool = _weight_cell.x >= 0 and (_variants.has(_weight_cell) or _weight_edit_mode())
+	var allowed: bool = _weight_cell.x >= 0 and (_has_variant(_path, _weight_cell) or _weight_edit_mode())
 	if not allowed:
 		return
-	_variant_weights[_weight_cell] = clampf(value, 0.1, 100.0)
+	_variant_weights[_variant_key(_path, _weight_cell)] = clampf(value, 0.1, 100.0)
 	if _weight_edit_mode():
 		# Вес любого тайла атласа сразу сохраняется в JSON рядом с атласом.
-		TileBrush.save_tile_weights(_path, _variant_weights)
+		TileBrush.save_tile_weights(_path, _atlas_weights(_path))
 	_update_preview_size()
 
 
-func _weight_of(cell: Vector2i) -> float:
-	return clampf(float(_variant_weights.get(cell, 1.0)), 0.1, 100.0)
+func _weight_of(path: String, cell: Vector2i) -> float:
+	return clampf(float(_variant_weights.get(_variant_key(path, cell), 1.0)), 0.1, 100.0)
 
 
 func _sync_weight_spin() -> void:
 	## Показывает вес активного тайла набора в SpinBox.
 	if _weight_spin == null:
 		return
-	var active: bool = _weight_cell.x >= 0 and (_variants.has(_weight_cell) or _weight_edit_mode())
+	var active: bool = _weight_cell.x >= 0 and (_has_variant(_path, _weight_cell) or _weight_edit_mode())
 	_weight_spin.editable = active
-	_weight_spin.set_value_no_signal(_weight_of(_weight_cell) if active else 1.0)
+	_weight_spin.set_value_no_signal(_weight_of(_path, _weight_cell) if active else 1.0)
 
 
 func _on_rotate_pressed() -> void:
@@ -421,7 +473,7 @@ func _update_preview_size() -> void:
 			elif _weight_edit_mode():
 				_info_label.text += " · правка весов: тап — выбрать тайл, вес сразу пишется в JSON"
 			elif not _variants.is_empty():
-				_info_label.text += " · случайно из выбранных: %d" % _variants.size()
+				_info_label.text += " · случайно из выбранных: %d (наборы можно смешивать)" % _variants.size()
 			elif _terrain_check != null and _terrain_check.button_pressed:
 				_info_label.text += " · автотайл: блок 4×4 от тайла, верх=1 право=2 низ=4 лево=8"
 			else:
@@ -447,28 +499,35 @@ func draw_preview(canvas: Control) -> void:
 		canvas.draw_line(Vector2(0.0, y), Vector2(total.x, y), Color(1.0, 1.0, 1.0, 0.35), 1.0)
 	if _import_mode:
 		return
-	# Тайлы, выбранные Shift+кликом: зелёная рамка и номер по порядку.
-	for i in range(_variants.size()):
-		var variant_cell: Vector2i = _variants[i]
+	# Тайлы, выбранные Shift+кликом (в том числе из других наборов): зелёная рамка и вес.
+	for variant in _variants:
+		if not (variant is Dictionary):
+			continue
+		if str((variant as Dictionary).get("path", "")) != _path:
+			continue
+		var variant_cell: Vector2i = (variant as Dictionary).get("tile", Vector2i(-1, -1))
+		if variant_cell.x < 0:
+			continue
 		var variant_rect: Rect2 = Rect2(Vector2(variant_cell) * cell_px, cell_px)
 		canvas.draw_rect(variant_rect, Color(0.35, 0.9, 0.45, 0.3))
 		canvas.draw_rect(variant_rect.grow(-1.0), Color(0.45, 1.0, 0.55, 0.95), false, 2.5)
 		# Подпись веса в углу тайла (шрифт по умолчанию).
-		var weight_text: String = String.num(_weight_of(variant_cell), 1)
+		var weight_text: String = String.num(_weight_of(_path, variant_cell), 1)
 		canvas.draw_string(ThemeDB.fallback_font, variant_rect.position + Vector2(4.0, 15.0), weight_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.05, 0.05, 0.95))
 		canvas.draw_string(ThemeDB.fallback_font, variant_rect.position + Vector2(3.0, 14.0), weight_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 1.0, 1.0, 0.95))
-	# Веса всех тайлов атласа из JSON: подпись в углу тайла (не только выбранных Shift).
-	for weight_cell in _variant_weights.keys():
-		if not (weight_cell is Vector2i) or _variants.has(weight_cell):
-			continue
-		if absf(_weight_of(weight_cell) - 1.0) < 0.05:
-			continue
+	# Веса всех тайлов текущего атласа из JSON: подпись в углу тайла.
+	var current_weights: Dictionary = _atlas_weights(_path)
+	for weight_cell in current_weights.keys():
 		var w_cell: Vector2i = weight_cell
+		if _has_variant(_path, w_cell):
+			continue
+		if absf(_weight_of(_path, w_cell) - 1.0) < 0.05:
+			continue
 		var w_rect: Rect2 = Rect2(Vector2(w_cell) * cell_px, cell_px)
 		if _weight_edit_mode() and w_cell == _weight_cell:
 			canvas.draw_rect(w_rect, Color(1.0, 0.82, 0.3, 0.25))
 			canvas.draw_rect(w_rect.grow(-1.0), Color(1.0, 0.82, 0.3, 0.95), false, 2.5)
-		var w_text: String = String.num(_weight_of(w_cell), 1)
+		var w_text: String = String.num(_weight_of(_path, w_cell), 1)
 		canvas.draw_string(ThemeDB.fallback_font, w_rect.position + Vector2(4.0, 15.0), w_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.05, 0.05, 0.95))
 		canvas.draw_string(ThemeDB.fallback_font, w_rect.position + Vector2(3.0, 14.0), w_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.85, 0.4, 0.95))
 	var sel_min: Vector2i = Vector2i(mini(_sel_start.x, _sel_end.x), mini(_sel_start.y, _sel_end.y))
@@ -506,14 +565,25 @@ func handle_preview_input(event: InputEvent) -> void:
 				_update_preview_size()
 				return
 			if mb.shift_pressed:
-				# Shift+клик добавляет или убирает тайл из набора для чередования.
-				if _variants.has(cell):
-					_variants.erase(cell)
+				# Shift+клик добавляет или убирает тайл текущего набора из набора для чередования.
+				if _has_variant(_path, cell):
+					for i in range(_variants.size() - 1, -1, -1):
+						var old_variant: Variant = _variants[i]
+						if old_variant is Dictionary and str((old_variant as Dictionary).get("path", "")) == _path and (old_variant as Dictionary).get("tile", Vector2i(-1, -1)) == cell:
+							_variants.remove_at(i)
 					if _weight_cell == cell:
-						_weight_cell = _variants.back() if not _variants.is_empty() else Vector2i(-1, -1)
+						_weight_cell = Vector2i(-1, -1)
+						for i in range(_variants.size() - 1, -1, -1):
+							var last_variant: Variant = _variants[i]
+							if last_variant is Dictionary and str((last_variant as Dictionary).get("path", "")) == _path:
+								_weight_cell = (last_variant as Dictionary).get("tile", Vector2i(-1, -1))
+								break
 				else:
-					_variants.append(cell)
+					_variants.append({"path": _path, "tile": cell})
 					_weight_cell = cell
+					var weight_key: String = _variant_key(_path, cell)
+					if not _variant_weights.has(weight_key):
+						_variant_weights[weight_key] = 1.0
 				_dragging = false
 				_update_preview_size()
 				return
@@ -567,11 +637,18 @@ func _on_ok_pressed() -> void:
 	elif not _variants.is_empty():
 		# Набор для чередования: каждый тап ставит один случайный тайл из набора.
 		# Веса сохраняются в JSON рядом с атласом.
+		# Набор может содержать тайлы из разных атласов: путь хранится у каждого варианта.
 		var weights: Dictionary = {}
-		for variant_cell in _variants:
-			weights[variant_cell] = _weight_of(variant_cell)
-		TileBrush.save_tile_weights(_path, _variant_weights)
-		tile_chosen.emit(_path, _variants[0], Vector2i.ONE, flip_h, _variants.duplicate(), weights, false)
+		for variant in _variants:
+			if not (variant is Dictionary):
+				continue
+			var variant_path: String = str((variant as Dictionary).get("path", ""))
+			var variant_cell: Vector2i = (variant as Dictionary).get("tile", Vector2i.ZERO)
+			weights[_variant_key(variant_path, variant_cell)] = _weight_of(variant_path, variant_cell)
+		_save_variant_weights()
+		var first_variant: Variant = _variants[0]
+		var first_tile: Vector2i = (first_variant as Dictionary).get("tile", Vector2i.ZERO) if first_variant is Dictionary else Vector2i.ZERO
+		tile_chosen.emit(_path, first_tile, Vector2i.ONE, flip_h, _variants.duplicate(true), weights, false)
 	else:
 		tile_chosen.emit(_path, sel_min, stamp_size, flip_h, [], {}, false)
 	if _keep_open_check == null or not _keep_open_check.button_pressed:
