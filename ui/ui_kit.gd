@@ -102,10 +102,11 @@ static func style_button(button: Button, accent: bool = false, danger: bool = fa
 
 
 static func button(text: String, accent: bool = false, min_height: int = 48, min_width: int = 0, danger: bool = false, teal: bool = false) -> Button:
+	## Плотная кнопка в стиле редактора Godot: чем больше min_height, тем крупнее цель.
 	var node: Button = Button.new()
 	node.text = text
-	node.custom_minimum_size = Vector2(round(float(min_width) / 2.5), round(float(min_height) / 2.5))
-	node.add_theme_font_size_override("font_size", 10)
+	node.custom_minimum_size = Vector2(round(float(min_width) * 0.55), round(float(min_height) * 0.55))
+	node.add_theme_font_size_override("font_size", 12)
 	node.focus_mode = Control.FOCUS_NONE
 	node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	style_button(node, accent, danger, teal)
@@ -113,11 +114,17 @@ static func button(text: String, accent: bool = false, min_height: int = 48, min
 
 
 static func input_height(node: Control, height: int = 48) -> void:
-	node.custom_minimum_size.y = round(float(height) / 2.5)
+	node.custom_minimum_size.y = round(float(height) * 0.55)
 	if node is LineEdit:
-		node.add_theme_font_size_override("font_size", 10)
+		node.add_theme_font_size_override("font_size", 12)
 	elif node is OptionButton:
-		node.add_theme_font_size_override("font_size", 10)
+		node.add_theme_font_size_override("font_size", 12)
+
+
+static func field(node: Control, height: float = 26.0, font_size: int = 12) -> void:
+	## Поле ввода / список / галочка одной плотной высоты, как в инспекторе Godot.
+	node.custom_minimum_size.y = height
+	node.add_theme_font_size_override("font_size", font_size)
 
 
 static func fill_width(node: Control) -> void:

@@ -221,8 +221,8 @@ func _fit_to_screen() -> void:
 func _make_row() -> HFlowContainer:
 	## Строка настроек с переносом: на узком окне кнопки уходят на следующую строку.
 	var row: HFlowContainer = HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", 10)
-	row.add_theme_constant_override("v_separation", 6)
+	row.add_theme_constant_override("h_separation", 6)
+	row.add_theme_constant_override("v_separation", 4)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return row
 
@@ -230,15 +230,15 @@ func _make_row() -> HFlowContainer:
 func _build() -> void:
 	_built = true
 	title = "Атлас тайлов"
-	size = Vector2i(760, 600)
-	min_size = Vector2i(320, 300)
+	size = Vector2i(700, 540)
+	min_size = Vector2i(300, 250)
 	transient = true
 	exclusive = false
 	close_requested.connect(hide)
 	size_changed.connect(_fit_to_screen)
 	var root: VBoxContainer = VBoxContainer.new()
 	root.name = "Root"
-	root.add_theme_constant_override("separation", 8)
+	root.add_theme_constant_override("separation", 4)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.offset_left = 10.0
 	root.offset_top = 10.0
@@ -247,7 +247,7 @@ func _build() -> void:
 	add_child(root)
 
 	_info_label = Label.new()
-	_info_label.add_theme_font_size_override("font_size", 13)
+	_info_label.add_theme_font_size_override("font_size", 11)
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_info_label)
 
@@ -256,7 +256,7 @@ func _build() -> void:
 	_toolbar_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toolbar_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_toolbar_scroll.size_flags_stretch_ratio = 0.7
-	_toolbar_scroll.custom_minimum_size = Vector2(0.0, 112.0)
+	_toolbar_scroll.custom_minimum_size = Vector2(0.0, 84.0)
 	_toolbar_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_toolbar_scroll.focus_mode = Control.FOCUS_NONE
 	root.add_child(_toolbar_scroll)
@@ -271,15 +271,15 @@ func _build() -> void:
 	toolbar.add_child(_sets_row)
 	var sets_label: Label = Label.new()
 	sets_label.text = "Набор тайлов"
-	sets_label.custom_minimum_size = Vector2(130.0, 48.0)
+	sets_label.custom_minimum_size = Vector2(130.0, 26.0)
 	sets_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	sets_label.add_theme_font_size_override("font_size", 15)
+	sets_label.add_theme_font_size_override("font_size", 12)
 	_sets_row.add_child(sets_label)
 	_sets_option = OptionButton.new()
-	_sets_option.custom_minimum_size = Vector2(240.0, 48.0)
+	_sets_option.custom_minimum_size = Vector2(240.0, 26.0)
 	_sets_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sets_option.clip_text = true
-	_sets_option.add_theme_font_size_override("font_size", 15)
+	_sets_option.add_theme_font_size_override("font_size", 12)
 	_sets_option.item_selected.connect(_on_set_selected)
 	_sets_row.add_child(_sets_option)
 
@@ -287,16 +287,16 @@ func _build() -> void:
 	toolbar.add_child(_size_row)
 	var size_label: Label = Label.new()
 	size_label.text = "Размер клетки, px"
-	size_label.custom_minimum_size = Vector2(160.0, 48.0)
+	size_label.custom_minimum_size = Vector2(160.0, 26.0)
 	size_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	size_label.add_theme_font_size_override("font_size", 15)
+	size_label.add_theme_font_size_override("font_size", 12)
 	_size_row.add_child(size_label)
 	_size_spin = SpinBox.new()
 	_size_spin.min_value = TileBrush.MIN_TILE_SIZE
 	_size_spin.max_value = TileBrush.MAX_TILE_SIZE
 	_size_spin.step = 1
 	_size_spin.value = TileBrush.DEFAULT_TILE_SIZE
-	_size_spin.custom_minimum_size = Vector2(140.0, 48.0)
+	_size_spin.custom_minimum_size = Vector2(140.0, 26.0)
 	_size_spin.value_changed.connect(_on_size_changed)
 	_size_row.add_child(_size_spin)
 
@@ -305,28 +305,28 @@ func _build() -> void:
 	toolbar.add_child(_weight_row)
 	var weight_label: Label = Label.new()
 	weight_label.text = "Вес тайла"
-	weight_label.custom_minimum_size = Vector2(130.0, 48.0)
+	weight_label.custom_minimum_size = Vector2(130.0, 26.0)
 	weight_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	weight_label.add_theme_font_size_override("font_size", 15)
+	weight_label.add_theme_font_size_override("font_size", 12)
 	_weight_row.add_child(weight_label)
 	_weight_spin = SpinBox.new()
 	_weight_spin.min_value = 0.1
 	_weight_spin.max_value = 100.0
 	_weight_spin.step = 0.1
 	_weight_spin.value = 1.0
-	_weight_spin.custom_minimum_size = Vector2(120.0, 48.0)
+	_weight_spin.custom_minimum_size = Vector2(120.0, 26.0)
 	_weight_spin.value_changed.connect(_on_weight_changed)
 	_weight_row.add_child(_weight_spin)
 	# Правка весов: тап по любому тайлу делает его активным для SpinBox «Вес тайла».
 	_weight_edit_check = CheckButton.new()
 	_weight_edit_check.text = "Правка весов"
-	_weight_edit_check.custom_minimum_size = Vector2(150.0, 48.0)
-	_weight_edit_check.add_theme_font_size_override("font_size", 15)
+	_weight_edit_check.custom_minimum_size = Vector2(150.0, 26.0)
+	_weight_edit_check.add_theme_font_size_override("font_size", 12)
 	_weight_edit_check.toggled.connect(func(_pressed: bool) -> void: _update_preview_size())
 	_weight_row.add_child(_weight_edit_check)
 	var weight_hint: Label = Label.new()
 	weight_hint.text = "Shift+клик — в набор (можно из разных наборов)"
-	weight_hint.add_theme_font_size_override("font_size", 13)
+	weight_hint.add_theme_font_size_override("font_size", 11)
 	weight_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	weight_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	weight_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -337,25 +337,25 @@ func _build() -> void:
 	toolbar.add_child(_terrain_row)
 	_terrain_corners_check = CheckButton.new()
 	_terrain_corners_check.text = "Внутренние углы"
-	_terrain_corners_check.custom_minimum_size = Vector2(170.0, 48.0)
-	_terrain_corners_check.add_theme_font_size_override("font_size", 15)
+	_terrain_corners_check.custom_minimum_size = Vector2(170.0, 26.0)
+	_terrain_corners_check.add_theme_font_size_override("font_size", 12)
 	_terrain_row.add_child(_terrain_corners_check)
 	var prio_label: Label = Label.new()
 	prio_label.text = "Приоритет территории"
-	prio_label.custom_minimum_size = Vector2(160.0, 48.0)
+	prio_label.custom_minimum_size = Vector2(160.0, 26.0)
 	prio_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	prio_label.add_theme_font_size_override("font_size", 15)
+	prio_label.add_theme_font_size_override("font_size", 12)
 	_terrain_row.add_child(prio_label)
 	_terrain_prio_spin = SpinBox.new()
 	_terrain_prio_spin.min_value = 1
 	_terrain_prio_spin.max_value = 9
 	_terrain_prio_spin.step = 1
 	_terrain_prio_spin.value = 1
-	_terrain_prio_spin.custom_minimum_size = Vector2(90.0, 48.0)
+	_terrain_prio_spin.custom_minimum_size = Vector2(90.0, 26.0)
 	_terrain_row.add_child(_terrain_prio_spin)
 	var prio_hint: Label = Label.new()
 	prio_hint.text = "Старшая территория перекрывает младшую"
-	prio_hint.add_theme_font_size_override("font_size", 13)
+	prio_hint.add_theme_font_size_override("font_size", 11)
 	prio_hint.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	prio_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prio_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -366,34 +366,34 @@ func _build() -> void:
 	toolbar.add_child(_peering_row)
 	var terrain_label: Label = Label.new()
 	terrain_label.text = "Территория"
-	terrain_label.custom_minimum_size = Vector2(110.0, 48.0)
+	terrain_label.custom_minimum_size = Vector2(110.0, 26.0)
 	terrain_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	terrain_label.add_theme_font_size_override("font_size", 15)
+	terrain_label.add_theme_font_size_override("font_size", 12)
 	_peering_row.add_child(terrain_label)
 	_terrain_name_option = OptionButton.new()
-	_terrain_name_option.custom_minimum_size = Vector2(190.0, 48.0)
+	_terrain_name_option.custom_minimum_size = Vector2(190.0, 26.0)
 	_terrain_name_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_terrain_name_option.clip_text = true
-	_terrain_name_option.add_theme_font_size_override("font_size", 15)
+	_terrain_name_option.add_theme_font_size_override("font_size", 12)
 	_terrain_name_option.item_selected.connect(_on_terrain_name_selected)
 	_peering_row.add_child(_terrain_name_option)
 	var new_terrain_button: Button = Button.new()
 	new_terrain_button.text = "＋ Новая"
-	new_terrain_button.custom_minimum_size = Vector2(120.0, 48.0)
-	new_terrain_button.add_theme_font_size_override("font_size", 15)
+	new_terrain_button.custom_minimum_size = Vector2(120.0, 26.0)
+	new_terrain_button.add_theme_font_size_override("font_size", 12)
 	new_terrain_button.pressed.connect(_on_new_terrain_pressed)
 	_peering_row.add_child(new_terrain_button)
 	var match_label: Label = Label.new()
 	match_label.text = "Режим"
-	match_label.custom_minimum_size = Vector2(70.0, 48.0)
+	match_label.custom_minimum_size = Vector2(70.0, 26.0)
 	match_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	match_label.add_theme_font_size_override("font_size", 15)
+	match_label.add_theme_font_size_override("font_size", 12)
 	_peering_row.add_child(match_label)
 	_terrain_match_option = OptionButton.new()
-	_terrain_match_option.custom_minimum_size = Vector2(190.0, 48.0)
+	_terrain_match_option.custom_minimum_size = Vector2(190.0, 26.0)
 	_terrain_match_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_terrain_match_option.clip_text = true
-	_terrain_match_option.add_theme_font_size_override("font_size", 15)
+	_terrain_match_option.add_theme_font_size_override("font_size", 12)
 	_terrain_match_option.add_item("Стороны и углы")
 	_terrain_match_option.add_item("Только стороны")
 	_terrain_match_option.add_item("Только углы")
@@ -405,16 +405,16 @@ func _build() -> void:
 	toolbar.add_child(_bits_row)
 	_bits_member_check = CheckButton.new()
 	_bits_member_check.text = "Тайл в территории"
-	_bits_member_check.custom_minimum_size = Vector2(190.0, 48.0)
-	_bits_member_check.add_theme_font_size_override("font_size", 15)
+	_bits_member_check.custom_minimum_size = Vector2(190.0, 26.0)
+	_bits_member_check.add_theme_font_size_override("font_size", 12)
 	_bits_member_check.toggled.connect(_on_member_toggled)
 	_bits_row.add_child(_bits_member_check)
 	var bit_labels: Array = ["Верх", "Право", "Низ", "Лево", "Угол ЛВ", "Угол ПВ", "Угол ПН", "Угол ЛН"]
 	for k in range(bit_labels.size()):
 		var bit_check: CheckButton = CheckButton.new()
 		bit_check.text = str(bit_labels[k])
-		bit_check.custom_minimum_size = Vector2(100.0 if k < 4 else 112.0, 48.0)
-		bit_check.add_theme_font_size_override("font_size", 15)
+		bit_check.custom_minimum_size = Vector2(100.0 if k < 4 else 112.0, 26.0)
+		bit_check.add_theme_font_size_override("font_size", 12)
 		bit_check.toggled.connect(_on_bit_toggled.bind(k))
 		_bits_row.add_child(bit_check)
 		_bit_checks.append(bit_check)
@@ -424,19 +424,19 @@ func _build() -> void:
 	toolbar.add_child(_transform_row)
 	_flip_v_check = CheckButton.new()
 	_flip_v_check.text = "Отразить по вертикали"
-	_flip_v_check.custom_minimum_size = Vector2(190.0, 48.0)
-	_flip_v_check.add_theme_font_size_override("font_size", 15)
+	_flip_v_check.custom_minimum_size = Vector2(190.0, 26.0)
+	_flip_v_check.add_theme_font_size_override("font_size", 12)
 	_transform_row.add_child(_flip_v_check)
 	_rotate_button = Button.new()
 	_rotate_button.text = "⟳ 0°"
-	_rotate_button.custom_minimum_size = Vector2(90.0, 48.0)
-	_rotate_button.add_theme_font_size_override("font_size", 15)
+	_rotate_button.custom_minimum_size = Vector2(90.0, 26.0)
+	_rotate_button.add_theme_font_size_override("font_size", 12)
 	_rotate_button.pressed.connect(_on_rotate_pressed)
 	_transform_row.add_child(_rotate_button)
 	_transpose_check = CheckButton.new()
 	_transpose_check.text = "Транспонировать"
-	_transpose_check.custom_minimum_size = Vector2(170.0, 48.0)
-	_transpose_check.add_theme_font_size_override("font_size", 15)
+	_transpose_check.custom_minimum_size = Vector2(170.0, 26.0)
+	_transpose_check.add_theme_font_size_override("font_size", 12)
 	_transform_row.add_child(_transpose_check)
 
 	# Слои тайла (как слои TileSet в Godot): физ. слой, навигация, окклюзия.
@@ -444,37 +444,37 @@ func _build() -> void:
 	toolbar.add_child(_layers_row)
 	_solid_check = CheckButton.new()
 	_solid_check.text = "Физ. слой (твёрдый)"
-	_solid_check.custom_minimum_size = Vector2(180.0, 48.0)
-	_solid_check.add_theme_font_size_override("font_size", 15)
+	_solid_check.custom_minimum_size = Vector2(180.0, 26.0)
+	_solid_check.add_theme_font_size_override("font_size", 12)
 	_layers_row.add_child(_solid_check)
 	_nav_check = CheckButton.new()
 	_nav_check.text = "Навигация"
-	_nav_check.custom_minimum_size = Vector2(130.0, 48.0)
-	_nav_check.add_theme_font_size_override("font_size", 15)
+	_nav_check.custom_minimum_size = Vector2(130.0, 26.0)
+	_nav_check.add_theme_font_size_override("font_size", 12)
 	_layers_row.add_child(_nav_check)
 	_occluder_check = CheckButton.new()
 	_occluder_check.text = "Окклюзия"
-	_occluder_check.custom_minimum_size = Vector2(120.0, 48.0)
-	_occluder_check.add_theme_font_size_override("font_size", 15)
+	_occluder_check.custom_minimum_size = Vector2(120.0, 26.0)
+	_occluder_check.add_theme_font_size_override("font_size", 12)
 	_layers_row.add_child(_occluder_check)
 
 	var top_row: HFlowContainer = _make_row()
 	toolbar.add_child(top_row)
 	_flip_check = CheckButton.new()
 	_flip_check.text = "Отразить по горизонтали"
-	_flip_check.custom_minimum_size = Vector2(210.0, 48.0)
-	_flip_check.add_theme_font_size_override("font_size", 15)
+	_flip_check.custom_minimum_size = Vector2(210.0, 26.0)
+	_flip_check.add_theme_font_size_override("font_size", 12)
 	top_row.add_child(_flip_check)
 	_terrain_check = CheckButton.new()
 	_terrain_check.text = "Автотайл"
-	_terrain_check.custom_minimum_size = Vector2(120.0, 48.0)
-	_terrain_check.add_theme_font_size_override("font_size", 15)
+	_terrain_check.custom_minimum_size = Vector2(120.0, 26.0)
+	_terrain_check.add_theme_font_size_override("font_size", 12)
 	_terrain_check.toggled.connect(func(_pressed: bool) -> void: _refresh_terrain_controls())
 	top_row.add_child(_terrain_check)
 	_terrain_kind_option = OptionButton.new()
-	_terrain_kind_option.custom_minimum_size = Vector2(190.0, 48.0)
+	_terrain_kind_option.custom_minimum_size = Vector2(190.0, 26.0)
 	_terrain_kind_option.clip_text = true
-	_terrain_kind_option.add_theme_font_size_override("font_size", 15)
+	_terrain_kind_option.add_theme_font_size_override("font_size", 12)
 	_terrain_kind_option.add_item("Сетка 4×4")
 	_terrain_kind_option.add_item("Разметка стрелками")
 	_terrain_kind_option.item_selected.connect(func(_index: int) -> void: _refresh_terrain_controls())
@@ -487,30 +487,30 @@ func _build() -> void:
 	_keep_open_check = CheckButton.new()
 	_keep_open_check.text = "Не закрывать после выбора"
 	_keep_open_check.button_pressed = true
-	_keep_open_check.custom_minimum_size = Vector2(200.0, 48.0)
-	_keep_open_check.add_theme_font_size_override("font_size", 15)
+	_keep_open_check.custom_minimum_size = Vector2(200.0, 26.0)
+	_keep_open_check.add_theme_font_size_override("font_size", 12)
 	actions_row.add_child(_keep_open_check)
 	var zoom_out_button: Button = Button.new()
 	zoom_out_button.text = "−"
-	zoom_out_button.custom_minimum_size = Vector2(48.0, 48.0)
-	zoom_out_button.add_theme_font_size_override("font_size", 22)
+	zoom_out_button.custom_minimum_size = Vector2(48.0, 26.0)
+	zoom_out_button.add_theme_font_size_override("font_size", 16)
 	zoom_out_button.pressed.connect(_on_zoom_pressed.bind(0.8))
 	actions_row.add_child(zoom_out_button)
 	var zoom_in_button: Button = Button.new()
 	zoom_in_button.text = "+"
-	zoom_in_button.custom_minimum_size = Vector2(48.0, 48.0)
-	zoom_in_button.add_theme_font_size_override("font_size", 22)
+	zoom_in_button.custom_minimum_size = Vector2(48.0, 26.0)
+	zoom_in_button.add_theme_font_size_override("font_size", 16)
 	zoom_in_button.pressed.connect(_on_zoom_pressed.bind(1.25))
 	actions_row.add_child(zoom_in_button)
 	_ok_button = Button.new()
-	_ok_button.custom_minimum_size = Vector2(110.0, 48.0)
-	_ok_button.add_theme_font_size_override("font_size", 15)
+	_ok_button.custom_minimum_size = Vector2(110.0, 26.0)
+	_ok_button.add_theme_font_size_override("font_size", 12)
 	_ok_button.pressed.connect(_on_ok_pressed)
 	actions_row.add_child(_ok_button)
 	var close_button: Button = Button.new()
 	close_button.text = "Закрыть"
-	close_button.custom_minimum_size = Vector2(96.0, 48.0)
-	close_button.add_theme_font_size_override("font_size", 15)
+	close_button.custom_minimum_size = Vector2(96.0, 26.0)
+	close_button.add_theme_font_size_override("font_size", 12)
 	close_button.pressed.connect(hide)
 	actions_row.add_child(close_button)
 
@@ -782,7 +782,7 @@ func _update_preview_size() -> void:
 		return
 	var grid: Vector2i = _atlas_grid()
 	var total: Vector2 = Vector2(float(grid.x * _tile_w), float(grid.y * _tile_h)) * _scale()
-	_preview.custom_minimum_size = Vector2(maxf(total.x, 48.0), maxf(total.y, 48.0))
+	_preview.custom_minimum_size = Vector2(maxf(total.x, 26.0), maxf(total.y, 26.0))
 	_preview.queue_redraw()
 	if _info_label != null:
 		if grid == Vector2i.ZERO:

@@ -40,7 +40,7 @@ var _scroll_context_key: String = ""
 func _ready() -> void:
 	name = "InspectorPanel"
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 12, GamePalette.STROKE, 1, 10, 10))
+	add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 6, GamePalette.STROKE, 1, 6, 6))
 	if not _built:
 		_build_shell()
 
@@ -72,9 +72,9 @@ func _build_shell() -> void:
 		return
 	_built = true
 	var root: VBoxContainer = VBoxContainer.new()
-	root.add_theme_constant_override("separation", 8)
+	root.add_theme_constant_override("separation", 4)
 	add_child(root)
-	root.add_child(UiKit.label("СВОЙСТВА", 13, GamePalette.TEXT_MUTED))
+	root.add_child(UiKit.label("СВОЙСТВА", 11, GamePalette.TEXT_MUTED))
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -83,7 +83,7 @@ func _build_shell() -> void:
 	root.add_child(_scroll)
 	_content = VBoxContainer.new()
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override("separation", 8)
+	_content.add_theme_constant_override("separation", 4)
 	_scroll.add_child(_content)
 
 
@@ -156,29 +156,29 @@ func _rebuild() -> void:
 		_scroll.scroll_vertical = target_scroll
 		call_deferred("_restore_scroll_deferred", target_scroll)
 	if controller == null:
-		_content.add_child(UiKit.label("Нет контроллера.", 14, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label("Нет контроллера.", 12, GamePalette.TEXT_MUTED, true))
 		return
 	if _build_floor_section():
 		_content.add_child(UiKit.separator())
 	var entry: Variant = controller.get_selected_entry()
 	if entry == null or controller.selected_cell == null:
-		var hint: Label = UiKit.label("Выберите деталь инструментом «Выделение» в верхней панели, чтобы изменить её свойства.", 14, GamePalette.TEXT_MUTED, true)
+		var hint: Label = UiKit.label("Выберите деталь инструментом «Выделение» в верхней панели, чтобы изменить её свойства.", 12, GamePalette.TEXT_MUTED, true)
 		_content.add_child(hint)
 		return
 	var item_id: String = str(entry.get("id", ""))
 	var item: Dictionary = Registry.get_item(item_id)
 	if item.is_empty():
-		_content.add_child(UiKit.label("Неизвестная деталь: %s" % item_id, 14, GamePalette.DANGER, true))
+		_content.add_child(UiKit.label("Неизвестная деталь: %s" % item_id, 12, GamePalette.DANGER, true))
 		return
 
 	var cell: Vector2i = controller.selected_cell
 	var title_text: String = str(item.get("name", item_id))
 	if item_id == "walker":
 		title_text = "Патрульный: %s" % controller.active_enemy_preset_name()
-	var title: Label = UiKit.label(title_text, 19, GamePalette.TEXT, true)
+	var title: Label = UiKit.label(title_text, 15, GamePalette.TEXT, true)
 	_content.add_child(title)
 	var layer_title: String = str(GameConfig.LAYER_TITLES.get(controller.selected_layer, controller.selected_layer))
-	var meta: Label = UiKit.label("%s · клетка (%d, %d)" % [layer_title, cell.x, cell.y], 13, GamePalette.TEXT_MUTED, true)
+	var meta: Label = UiKit.label("%s · клетка (%d, %d)" % [layer_title, cell.x, cell.y], 11, GamePalette.TEXT_MUTED, true)
 	_content.add_child(meta)
 	_content.add_child(UiKit.separator())
 	_build_accent_row(cell)
@@ -189,7 +189,7 @@ func _rebuild() -> void:
 
 	var props: Array = item.get("props", [])
 	if props.is_empty():
-		_content.add_child(UiKit.label("У этой детали нет параметров.", 14, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label("У этой детали нет параметров.", 12, GamePalette.TEXT_MUTED, true))
 		return
 	var values: Dictionary = entry.get("props", {})
 	for schema in props:
@@ -215,11 +215,11 @@ func _build_floor_section() -> bool:
 	if not controller.is_floor_tool():
 		return false
 	var floor: FloorLayer = controller.room.floor_layer
-	_content.add_child(UiKit.label("ПОЛ", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("ПОЛ", 11, GamePalette.TEXT_MUTED, true))
 	# Тема пола.
-	_content.add_child(UiKit.label("Тема пола", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Тема пола", 11, GamePalette.TEXT_MUTED, true))
 	var theme_option: OptionButton = OptionButton.new()
-	theme_option.custom_minimum_size = Vector2(0.0, 48.0)
+	theme_option.custom_minimum_size = Vector2(0.0, 26.0)
 	theme_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	theme_option.focus_mode = Control.FOCUS_NONE
 	var selected_theme: int = 0
@@ -233,9 +233,9 @@ func _build_floor_section() -> bool:
 	theme_option.item_selected.connect(_on_floor_theme_selected)
 	_content.add_child(theme_option)
 	# Выбор общего пола комнаты отдельно от темы.
-	_content.add_child(UiKit.label("Общий пол комнаты (отдельно от темы)", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Общий пол комнаты (отдельно от темы)", 11, GamePalette.TEXT_MUTED, true))
 	var look_option: OptionButton = OptionButton.new()
-	look_option.custom_minimum_size = Vector2(0.0, 48.0)
+	look_option.custom_minimum_size = Vector2(0.0, 26.0)
 	look_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	look_option.focus_mode = Control.FOCUS_NONE
 	var look_ids: Array = [""]
@@ -262,9 +262,9 @@ func _build_floor_section() -> bool:
 		delete_theme_button.pressed.connect(_on_floor_delete_theme_pressed)
 		_content.add_child(delete_theme_button)
 	# Отдельный пол для рисования кистью: меняет только нарисованные клетки.
-	_content.add_child(UiKit.label("Пол для рисования кистью", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Пол для рисования кистью", 11, GamePalette.TEXT_MUTED, true))
 	var paint_option: OptionButton = OptionButton.new()
-	paint_option.custom_minimum_size = Vector2(0.0, 48.0)
+	paint_option.custom_minimum_size = Vector2(0.0, 26.0)
 	paint_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	paint_option.focus_mode = Control.FOCUS_NONE
 	var paint_ids: Array = [""]
@@ -292,7 +292,7 @@ func _build_floor_section() -> bool:
 	if controller.tool == "floor_carve":
 		_build_floor_carve_controls()
 	# Свои спрайты пола и кромки -> тема пола.
-	_content.add_child(UiKit.label("Свои спрайты: тема пола", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Свои спрайты: тема пола", 11, GamePalette.TEXT_MUTED, true))
 	var floor_hint: Label = UiKit.label(FloorThemes.HINT_TEXT, 12, GamePalette.TEXT_MUTED, true)
 	floor_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(floor_hint)
@@ -343,17 +343,17 @@ func _build_floor_section() -> bool:
 	var base_check: CheckButton = CheckButton.new()
 	base_check.text = "Базовый пол включён"
 	base_check.button_pressed = floor.enabled_base_floor
-	base_check.custom_minimum_size = Vector2(0.0, 44.0)
+	base_check.custom_minimum_size = Vector2(0.0, 26.0)
 	base_check.focus_mode = Control.FOCUS_NONE
 	base_check.toggled.connect(_on_floor_base_enabled_toggled)
 	_content.add_child(base_check)
-	_content.add_child(UiKit.label("Строка базового пола (Y): %d" % floor.base_floor_y, 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Строка базового пола (Y): %d" % floor.base_floor_y, 11, GamePalette.TEXT_MUTED, true))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_child(row)
 	var minus_button: Button = UiKit.button("−", false, 44, 44)
-	minus_button.add_theme_font_size_override("font_size", 22)
+	minus_button.add_theme_font_size_override("font_size", 14)
 	minus_button.pressed.connect(_on_floor_base_step.bind(-1))
 	row.add_child(minus_button)
 	var slider: HSlider = HSlider.new()
@@ -362,15 +362,15 @@ func _build_floor_section() -> bool:
 	slider.step = 1.0
 	slider.value = float(floor.base_floor_y)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.custom_minimum_size = Vector2(70.0, 44.0)
+	slider.custom_minimum_size = Vector2(60.0, 26.0)
 	slider.focus_mode = Control.FOCUS_NONE
 	row.add_child(slider)
-	var value_label: Label = UiKit.label(str(floor.base_floor_y), 15, GamePalette.TEXT)
+	var value_label: Label = UiKit.label(str(floor.base_floor_y), 12, GamePalette.TEXT)
 	value_label.custom_minimum_size = Vector2(30.0, 0.0)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value_label)
 	var plus_button: Button = UiKit.button("+", false, 44, 44)
-	plus_button.add_theme_font_size_override("font_size", 22)
+	plus_button.add_theme_font_size_override("font_size", 14)
 	plus_button.pressed.connect(_on_floor_base_step.bind(1))
 	row.add_child(plus_button)
 	slider.value_changed.connect(_on_floor_base_slider_value.bind(value_label))
@@ -384,7 +384,7 @@ func _build_floor_section() -> bool:
 	var grid_check: CheckButton = CheckButton.new()
 	grid_check.text = "Показывать сетку"
 	grid_check.button_pressed = controller.show_grid
-	grid_check.custom_minimum_size = Vector2(0.0, 44.0)
+	grid_check.custom_minimum_size = Vector2(0.0, 26.0)
 	grid_check.focus_mode = Control.FOCUS_NONE
 	grid_check.toggled.connect(_on_show_grid_toggled)
 	_content.add_child(grid_check)
@@ -393,7 +393,7 @@ func _build_floor_section() -> bool:
 
 func _build_floor_piece_controls(floor: FloorLayer) -> void:
 	## Плита пола: размер (доля клетки), угол поворота, выбор и удаление.
-	_content.add_child(UiKit.label("Плита пола: размер и поворот", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Плита пола: размер и поворот", 11, GamePalette.TEXT_MUTED, true))
 	var piece_hint: Label = UiKit.label("Клик по пустому месту ставит плиту, клик по плите выбирает её, перетаскивание двигает. Зажмите Shift и ведите мышью — плиты ставятся непрерывно под выбранным углом. Пол берётся из «Пол для рисования кистью».", 12, GamePalette.TEXT_MUTED, true)
 	piece_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(piece_hint)
@@ -435,7 +435,7 @@ func _build_floor_piece_controls(floor: FloorLayer) -> void:
 		size_button2.pressed.connect(_on_floor_piece_size_pressed.bind(preset_size2))
 		size_row2.add_child(size_button2)
 	var current_angle: float = controller.active_floor_piece_angle()
-	var angle_label: Label = UiKit.label("Угол поворота: %d°" % int(round(current_angle)), 13, GamePalette.TEXT_MUTED, true)
+	var angle_label: Label = UiKit.label("Угол поворота: %d°" % int(round(current_angle)), 11, GamePalette.TEXT_MUTED, true)
 	_content.add_child(angle_label)
 	var angle_row: HBoxContainer = HBoxContainer.new()
 	angle_row.add_theme_constant_override("separation", 4)
@@ -451,7 +451,7 @@ func _build_floor_piece_controls(floor: FloorLayer) -> void:
 	angle_slider.step = 1.0
 	angle_slider.value = current_angle
 	angle_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	angle_slider.custom_minimum_size = Vector2(60.0, 40.0)
+	angle_slider.custom_minimum_size = Vector2(50.0, 24.0)
 	angle_slider.focus_mode = Control.FOCUS_NONE
 	angle_row.add_child(angle_slider)
 	var plus15: Button = UiKit.button("+15°", false, 40)
@@ -507,19 +507,19 @@ func _build_floor_piece_controls(floor: FloorLayer) -> void:
 
 
 func _build_floor_carve_controls() -> void:
-	_content.add_child(UiKit.label("Обрезка пола: кромка", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Обрезка пола: кромка", 11, GamePalette.TEXT_MUTED, true))
 	var carve_hint: Label = UiKit.label("Рисуйте по полу — он вырезается. «Делать кромку» рисует обрыв/кромку на месте выреза; без неё край остаётся гладким.", 12, GamePalette.TEXT_MUTED, true)
 	carve_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(carve_hint)
 	var carve_check: CheckButton = CheckButton.new()
 	carve_check.text = "Делать кромку на месте выреза"
 	carve_check.button_pressed = controller.floor_carve_make_edge_enabled()
-	carve_check.custom_minimum_size = Vector2(0.0, 44.0)
+	carve_check.custom_minimum_size = Vector2(0.0, 26.0)
 	carve_check.focus_mode = Control.FOCUS_NONE
 	carve_check.toggled.connect(_on_floor_carve_edge_toggled)
 	_content.add_child(carve_check)
 	# Радиус свободной кисти.
-	var radius_label: Label = UiKit.label("Радиус кисти: %.1f клетки" % controller.floor_carve_radius_value(), 13, GamePalette.TEXT_MUTED, true)
+	var radius_label: Label = UiKit.label("Радиус кисти: %.1f клетки" % controller.floor_carve_radius_value(), 11, GamePalette.TEXT_MUTED, true)
 	_content.add_child(radius_label)
 	var radius_slider: HSlider = HSlider.new()
 	radius_slider.min_value = 0.2
@@ -527,7 +527,7 @@ func _build_floor_carve_controls() -> void:
 	radius_slider.step = 0.1
 	radius_slider.value = controller.floor_carve_radius_value()
 	radius_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	radius_slider.custom_minimum_size = Vector2(60.0, 40.0)
+	radius_slider.custom_minimum_size = Vector2(50.0, 24.0)
 	radius_slider.focus_mode = Control.FOCUS_NONE
 	radius_slider.value_changed.connect(_on_floor_carve_radius_changed.bind(radius_label))
 	radius_slider.drag_ended.connect(_on_floor_carve_radius_drag_ended)
@@ -722,9 +722,9 @@ func _build_accent_row(cell: Vector2i) -> void:
 	## Хранится в метаданных комнаты, в клетки слоёв и JSON-карты не пишется.
 	if controller == null or controller.room == null:
 		return
-	_content.add_child(UiKit.label("Акцентный эффект", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Акцентный эффект", 11, GamePalette.TEXT_MUTED, true))
 	var option: OptionButton = OptionButton.new()
-	option.custom_minimum_size = Vector2(0.0, 48.0)
+	option.custom_minimum_size = Vector2(0.0, 26.0)
 	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	option.focus_mode = Control.FOCUS_NONE
 	option.add_item("Нет")
@@ -744,9 +744,9 @@ func _build_accent_row(cell: Vector2i) -> void:
 
 
 func _build_creature_id_row(current_value: Variant) -> void:
-	_content.add_child(UiKit.label("Существо", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Существо", 11, GamePalette.TEXT_MUTED, true))
 	var option: OptionButton = OptionButton.new()
-	option.custom_minimum_size = Vector2(0.0, 48.0)
+	option.custom_minimum_size = Vector2(0.0, 26.0)
 	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	option.focus_mode = Control.FOCUS_NONE
 	var ids: Array = CreatureLibrary.list_ids()
@@ -786,7 +786,7 @@ func _on_accent_selected(index: int, cell: Vector2i) -> void:
 
 func _section_header(text: String) -> void:
 	_content.add_child(UiKit.separator())
-	_content.add_child(UiKit.label(text, 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label(text, 11, GamePalette.TEXT_MUTED, true))
 
 
 func _build_walker_inspector(item: Dictionary, entry: Dictionary) -> void:
@@ -795,9 +795,9 @@ func _build_walker_inspector(item: Dictionary, entry: Dictionary) -> void:
 
 	_section_header("ЭКЗЕМПЛЯР НА КОМНАТЕ")
 	# Пресет экземпляра: выбор из списка пресетов.
-	_content.add_child(UiKit.label("Пресет экземпляра", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Пресет экземпляра", 11, GamePalette.TEXT_MUTED, true))
 	var preset_option: OptionButton = OptionButton.new()
-	preset_option.custom_minimum_size = Vector2(0.0, 48.0)
+	preset_option.custom_minimum_size = Vector2(0.0, 26.0)
 	preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preset_option.focus_mode = Control.FOCUS_NONE
 	var preset_ids: Array = []
@@ -881,9 +881,9 @@ func _on_instance_preset_selected(index: int, preset_ids: Array) -> void:
 
 
 func _build_walker_sprite_row() -> void:
-	_content.add_child(UiKit.label("Спрайт", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Спрайт", 11, GamePalette.TEXT_MUTED, true))
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 4)
 	_content.add_child(row)
 	_sprite_preview = TextureRect.new()
 	_sprite_preview.custom_minimum_size = Vector2(72.0, 72.0)
@@ -916,7 +916,7 @@ func _build_walker_sprite_row() -> void:
 	edit.text_submitted.connect(_on_sprite_path_submitted)
 	edit.focus_exited.connect(_on_sprite_path_focus_exited.bind(edit))
 	_content.add_child(edit)
-	_content.add_child(UiKit.label("Генерация врага по запросу", 13, GamePalette.TEXT_MUTED, true))
+	_content.add_child(UiKit.label("Генерация врага по запросу", 11, GamePalette.TEXT_MUTED, true))
 	var prompt_row: HBoxContainer = HBoxContainer.new()
 	prompt_row.add_theme_constant_override("separation", 6)
 	_content.add_child(prompt_row)
@@ -999,18 +999,18 @@ func _open_kit_manager_dialog() -> void:
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(360.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 12, GamePalette.STROKE, 1, 16, 16))
 	center.add_child(panel)
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 4)
 	panel.add_child(box)
 	box.add_child(UiKit.label("Менеджер заготовок", 18, GamePalette.TEXT, true))
 	var hint: Label = UiKit.label("PNG/WebP/JPG. Базовый холст 128×128, детали центрируются по якорям. Формат: user://enemy_kits/<slot>/; якоря можно задать в user://enemy_kits/manifest.json (anchors: anchor_body, anchor_head, anchor_visor, anchor_weapon, anchor_shield, anchor_cape).", 12, GamePalette.TEXT_MUTED, true)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
-	box.add_child(UiKit.label("Категория", 13, GamePalette.TEXT_MUTED, true))
+	box.add_child(UiKit.label("Категория", 11, GamePalette.TEXT_MUTED, true))
 	_kit_slot_option = OptionButton.new()
-	_kit_slot_option.custom_minimum_size = Vector2(0.0, 48.0)
+	_kit_slot_option.custom_minimum_size = Vector2(0.0, 26.0)
 	_kit_slot_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_kit_slot_option.focus_mode = Control.FOCUS_NONE
 	for slot in EnemySpriteGenerator.KIT_SLOTS:
@@ -1019,7 +1019,7 @@ func _open_kit_manager_dialog() -> void:
 	_kit_slot_option.select(maxi(EnemySpriteGenerator.KIT_SLOTS.find(_kit_selected_slot), 0))
 	_kit_slot_option.item_selected.connect(_on_kit_slot_selected)
 	box.add_child(_kit_slot_option)
-	_kit_list_label = UiKit.label("", 13, GamePalette.TEXT, true)
+	_kit_list_label = UiKit.label("", 11, GamePalette.TEXT, true)
 	_kit_list_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_kit_list_label)
 	_kit_preview_row = HBoxContainer.new()
@@ -1201,13 +1201,13 @@ func _open_save_preset_dialog() -> void:
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(320.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 12, GamePalette.STROKE, 1, 16, 16))
 	center.add_child(panel)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 	box.add_child(UiKit.label("Сохранить как пресет", 18, GamePalette.TEXT, true))
-	box.add_child(UiKit.label("Имя пресета", 13, GamePalette.TEXT_MUTED, true))
+	box.add_child(UiKit.label("Имя пресета", 11, GamePalette.TEXT_MUTED, true))
 	var name_edit: LineEdit = LineEdit.new()
 	var default_name: String = controller.active_enemy_preset_name()
 	if controller.is_active_enemy_preset_builtin():
@@ -1216,7 +1216,7 @@ func _open_save_preset_dialog() -> void:
 	UiKit.input_height(name_edit, 48)
 	UiKit.fill_width(name_edit)
 	box.add_child(name_edit)
-	var error_label: Label = UiKit.label("", 13, GamePalette.DANGER, true)
+	var error_label: Label = UiKit.label("", 11, GamePalette.DANGER, true)
 	error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	error_label.visible = false
 	box.add_child(error_label)
@@ -1285,14 +1285,14 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 	var label_text: String = str(schema.get("label", key))
 
 	if type_name == "int" or type_name == "float":
-		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label(label_text, 11, GamePalette.TEXT_MUTED, true))
 		var row: HBoxContainer = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_content.add_child(row)
 
 		var minus_button: Button = UiKit.button("−", false, 44, 44)
-		minus_button.add_theme_font_size_override("font_size", 22)
+		minus_button.add_theme_font_size_override("font_size", 14)
 		row.add_child(minus_button)
 
 		var slider: HSlider = HSlider.new()
@@ -1301,17 +1301,17 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 		slider.step = float(schema.get("step", 1))
 		slider.value = float(value)
 		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slider.custom_minimum_size = Vector2(70.0, 44.0)
+		slider.custom_minimum_size = Vector2(60.0, 26.0)
 		slider.focus_mode = Control.FOCUS_NONE
 		row.add_child(slider)
 
-		var value_label: Label = UiKit.label(_format_value(schema, value), 15, GamePalette.TEXT)
+		var value_label: Label = UiKit.label(_format_value(schema, value), 12, GamePalette.TEXT)
 		value_label.custom_minimum_size = Vector2(46.0, 0.0)
 		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(value_label)
 
 		var plus_button: Button = UiKit.button("+", false, 44, 44)
-		plus_button.add_theme_font_size_override("font_size", 22)
+		plus_button.add_theme_font_size_override("font_size", 14)
 		row.add_child(plus_button)
 
 		# Сигналы подключаются после установки значения, чтобы не создать команду.
@@ -1322,9 +1322,9 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 		slider.drag_ended.connect(_on_slider_drag_ended.bind(key, schema, value_label, is_preset))
 
 	elif type_name == "enum":
-		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label(label_text, 11, GamePalette.TEXT_MUTED, true))
 		var option: OptionButton = OptionButton.new()
-		option.custom_minimum_size = Vector2(0.0, 48.0)
+		option.custom_minimum_size = Vector2(0.0, 26.0)
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		option.focus_mode = Control.FOCUS_NONE
 		var selected_index: int = 0
@@ -1343,15 +1343,15 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 		var check: CheckButton = CheckButton.new()
 		check.text = label_text
 		check.button_pressed = bool(value)
-		check.custom_minimum_size = Vector2(0.0, 44.0)
+		check.custom_minimum_size = Vector2(0.0, 26.0)
 		check.focus_mode = Control.FOCUS_NONE
 		check.toggled.connect(_on_bool_toggled.bind(key, is_preset))
 		_content.add_child(check)
 
 	elif type_name == "string" and bool(schema.get("asset", false)):
-		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label(label_text, 11, GamePalette.TEXT_MUTED, true))
 		var asset_option: OptionButton = OptionButton.new()
-		asset_option.custom_minimum_size = Vector2(0.0, 48.0)
+		asset_option.custom_minimum_size = Vector2(0.0, 26.0)
 		asset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		asset_option.focus_mode = Control.FOCUS_NONE
 		asset_option.clip_text = true
@@ -1377,7 +1377,7 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 		_content.add_child(UiKit.label("Новые картинки добавляются в «Параметры → Фон…».", 12, GamePalette.TEXT_MUTED, true))
 
 	elif type_name == "string":
-		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label(label_text, 11, GamePalette.TEXT_MUTED, true))
 		var edit: LineEdit = LineEdit.new()
 		edit.text = str(value)
 		edit.max_length = int(schema.get("max_len", 0))
@@ -1388,7 +1388,7 @@ func _build_prop_row(schema: Dictionary, value: Variant, preset_path: String = "
 		_content.add_child(edit)
 
 	elif type_name == "array" or type_name == "dict":
-		_content.add_child(UiKit.label(label_text, 13, GamePalette.TEXT_MUTED, true))
+		_content.add_child(UiKit.label(label_text, 11, GamePalette.TEXT_MUTED, true))
 		var edit: LineEdit = LineEdit.new()
 		edit.text = JSON.stringify(value if value != null else ([] if type_name == "array" else {}))
 		UiKit.input_height(edit, 48)

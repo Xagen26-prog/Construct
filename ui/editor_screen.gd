@@ -73,6 +73,7 @@ var _narrow_body: VBoxContainer
 var _canvas_col: PanelContainer
 var _narrow_panel: PanelContainer
 var _narrow_host: Control
+var _toolbar_scroll: ScrollContainer = null  ## прокручиваемая панель инструментов над холстом
 var _narrow_tab_buttons: Array = []
 var _narrow_tab: int = 0
 var _narrow: bool = false
@@ -119,6 +120,8 @@ var room_delete_button: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Плотная тема конструктора, как у редактора Godot.
+	theme = UiTheme.build_editor()
 	controller = EditorController.new()
 	_build_ui()
 	_connect_signals()
@@ -145,13 +148,13 @@ func _build_ui() -> void:
 	_wide_margin = MarginContainer.new()
 	_wide_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wide_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_wide_margin.add_theme_constant_override("margin_left", 8)
-	_wide_margin.add_theme_constant_override("margin_right", 8)
-	_wide_margin.add_theme_constant_override("margin_bottom", 8)
-	_wide_margin.add_theme_constant_override("margin_top", 0)
+	_wide_margin.add_theme_constant_override("margin_left", 4)
+	_wide_margin.add_theme_constant_override("margin_right", 4)
+	_wide_margin.add_theme_constant_override("margin_bottom", 4)
+	_wide_margin.add_theme_constant_override("margin_top", 4)
 	_root_vbox.add_child(_wide_margin)
 	_wide_body = HBoxContainer.new()
-	_wide_body.add_theme_constant_override("separation", 8)
+	_wide_body.add_theme_constant_override("separation", 4)
 	_wide_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wide_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_wide_margin.add_child(_wide_body)
@@ -159,76 +162,72 @@ func _build_ui() -> void:
 	_narrow_margin = MarginContainer.new()
 	_narrow_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_narrow_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_narrow_margin.add_theme_constant_override("margin_left", 6)
-	_narrow_margin.add_theme_constant_override("margin_right", 6)
-	_narrow_margin.add_theme_constant_override("margin_bottom", 6)
-	_narrow_margin.add_theme_constant_override("margin_top", 0)
+	_narrow_margin.add_theme_constant_override("margin_left", 4)
+	_narrow_margin.add_theme_constant_override("margin_right", 4)
+	_narrow_margin.add_theme_constant_override("margin_bottom", 4)
+	_narrow_margin.add_theme_constant_override("margin_top", 4)
 	_narrow_margin.visible = false
 	_root_vbox.add_child(_narrow_margin)
 	_narrow_body = VBoxContainer.new()
-	_narrow_body.add_theme_constant_override("separation", 6)
+	_narrow_body.add_theme_constant_override("separation", 4)
 	_narrow_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_narrow_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_narrow_margin.add_child(_narrow_body)
 
-	# --- Палитра и инспектор ---
+	# --- Левая панель (детали) и правая панель (свойства), как доки Godot ---
 	palette = PalettePanel.new()
-	palette.custom_minimum_size = Vector2(200.0, 0.0)
-	palette.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Ширина доков фиксированная, вся лишняя ширина уходит вьюпорту, как в Godot.
+	palette.custom_minimum_size = Vector2(204.0, 0.0)
+	palette.size_flags_horizontal = Control.SIZE_FILL
 	palette.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	palette.setup(controller)
 
 	inspector = InspectorPanel.new()
-	inspector.custom_minimum_size = Vector2(240.0, 0.0)
-	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector.custom_minimum_size = Vector2(236.0, 0.0)
+	inspector.size_flags_horizontal = Control.SIZE_FILL
 	inspector.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inspector.setup(controller)
 
-	# --- Центральная колонка: canvas + строка состояния ---
+	# --- Центральная колонка: панель инструментов и холст, как вьюпорт Godot ---
 	_canvas_col = PanelContainer.new()
-	_canvas_col.custom_minimum_size = Vector2(720.0, 480.0)
-	_canvas_col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_canvas_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_canvas_col.add_theme_stylebox_override("panel", UiKit.panel_style(Color("#0b1322"), 12, GamePalette.STROKE, 1, 8, 8))
+	_canvas_col.custom_minimum_size = Vector2(240.0, 200.0)
+	_canvas_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas_col.add_theme_stylebox_override("panel", UiKit.panel_style(Color("#0b1322"), 6, GamePalette.STROKE, 1, 2, 2))
 	var canvas_column: VBoxContainer = VBoxContainer.new()
-	canvas_column.add_theme_constant_override("separation", 5)
+	canvas_column.name = "CanvasColumn"
+	canvas_column.add_theme_constant_override("separation", 2)
 	canvas_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_canvas_col.add_child(canvas_column)
+	# Панель инструментов строится в _build_topbar(), сюда её кладём над холстом.
+	if _toolbar_scroll != null:
+		canvas_column.add_child(_toolbar_scroll)
 
 	canvas = EditorCanvas.new()
 	canvas.name = "EditorCanvas"
 	canvas.setup(controller)
 	canvas_column.add_child(canvas)
 
-	var info_panel: PanelContainer = PanelContainer.new()
-	info_panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, Color(0, 0, 0, 0), 0, 10, 5))
-	info_panel.custom_minimum_size = Vector2(0.0, 32.0)
-	canvas_column.add_child(info_panel)
-	info_label = UiKit.label("", 13, GamePalette.TEXT_MUTED)
-	info_label.clip_text = true
-	info_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_panel.add_child(info_label)
-
 	# --- Нижняя панель для узкого режима ---
 	_narrow_panel = PanelContainer.new()
-	_narrow_panel.custom_minimum_size = Vector2(0.0, 240.0)
+	_narrow_panel.custom_minimum_size = Vector2(0.0, 200.0)
 	_narrow_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_narrow_panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 12, GamePalette.STROKE, 1, 8, 8))
+	_narrow_panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 6, GamePalette.STROKE, 1, 6, 6))
 	_narrow_body.add_child(_narrow_panel)
 	var narrow_vbox: VBoxContainer = VBoxContainer.new()
-	narrow_vbox.add_theme_constant_override("separation", 6)
+	narrow_vbox.add_theme_constant_override("separation", 4)
 	_narrow_panel.add_child(narrow_vbox)
 	var tabs_row: HBoxContainer = HBoxContainer.new()
-	tabs_row.add_theme_constant_override("separation", 6)
+	tabs_row.add_theme_constant_override("separation", 4)
 	narrow_vbox.add_child(tabs_row)
 	for index in range(2):
-		var tab_button: Button = UiKit.button("Детали" if index == 0 else "Свойства", false, 44)
+		var tab_button: Button = UiKit.button("Детали" if index == 0 else "Свойства", false, 48)
 		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab_button.pressed.connect(_on_narrow_tab_pressed.bind(index))
 		tabs_row.add_child(tab_button)
 		_narrow_tab_buttons.append(tab_button)
+
 	_narrow_host = Control.new()
 	_narrow_host.name = "NarrowHost"
 	_narrow_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -241,6 +240,17 @@ func _build_ui() -> void:
 	_wide_body.add_child(_canvas_col)
 	_wide_body.add_child(inspector)
 
+	# --- Статусная строка внизу окна, как нижняя панель редактора Godot ---
+	var status_panel: PanelContainer = PanelContainer.new()
+	status_panel.name = "StatusBar"
+	status_panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 0, GamePalette.STROKE, 0, 6, 2))
+	_root_vbox.add_child(status_panel)
+	info_label = UiKit.label("", 11, GamePalette.TEXT_MUTED)
+	info_label.clip_text = true
+	info_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_panel.add_child(info_label)
+
 	# --- Слой модальных окон: перекрывает всю верхнюю панель и рабочее поле ---
 	modal_layer = Control.new()
 	modal_layer.name = "ModalLayer"
@@ -251,140 +261,162 @@ func _build_ui() -> void:
 	add_child(modal_layer)
 
 
-func _make_scroll_row(parent: VBoxContainer) -> HBoxContainer:
+func _bar_button(text: String, accent: bool = false, min_width: float = 0.0, font_size: int = 12) -> Button:
+	## Плотная кнопка панели (как кнопки редактора Godot).
+	var node: Button = UiKit.button(text, accent, 48, 0)
+	node.text = text
+	node.custom_minimum_size = Vector2(min_width, 26.0)
+	node.add_theme_font_size_override("font_size", font_size)
+	return node
+
+
+func _bar_menu(text: String, min_width: float = 0.0, font_size: int = 12) -> MenuButton:
+	## Плотная кнопка с выпадающим меню.
+	var node: MenuButton = MenuButton.new()
+	node.text = text
+	node.custom_minimum_size = Vector2(min_width, 26.0)
+	node.focus_mode = Control.FOCUS_NONE
+	node.add_theme_font_size_override("font_size", font_size)
+	var popup: PopupMenu = node.get_popup()
+	popup.add_theme_font_size_override("font_size", 13)
+	return node
+
+
+func _make_scroll_row(parent: Control, min_height: float = 28.0) -> HBoxContainer:
+	## Горизонтальная прокручиваемая строка кнопок: на узком окне она прокручивается.
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0.0, 52.0)
+	scroll.custom_minimum_size = Vector2(0.0, min_height)
+	scroll.focus_mode = Control.FOCUS_NONE
 	parent.add_child(scroll)
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 4)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(row)
 	return row
 
 
 func _build_topbar() -> void:
+	## Одна плотная строка сверху, как главное меню редактора Godot:
+	## меню, документ, история, файлы и «Тест».
 	var top_panel: PanelContainer = PanelContainer.new()
 	top_panel.name = "TopBar"
-	top_panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 0, GamePalette.STROKE, 0, 8, 6))
+	top_panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 0, GamePalette.STROKE, 0, 4, 3))
 	_root_vbox.add_child(top_panel)
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 4)
-	top_panel.add_child(rows)
+	var row1: HBoxContainer = _make_scroll_row(top_panel, 30.0)
+	row1.get_parent().name = "TopBarScroll"
 
-	# ----- Строка 1: проект (тест, файлы, история, меню «Игра») -----
-	var row1: HBoxContainer = _make_scroll_row(rows)
-	test_button = UiKit.button("Тест", true, 48, 92)
-	test_button.pressed.connect(_on_test_pressed)
-	row1.add_child(test_button)
-	save_button = UiKit.button("Сохранить", false, 48, 108)
-	save_button.pressed.connect(_open_files_dialog)
-	row1.add_child(save_button)
-	load_button = UiKit.button("Загрузить", false, 48, 104)
-	load_button.pressed.connect(_open_files_dialog)
-	row1.add_child(load_button)
-	undo_button = UiKit.button("Отмена", false, 48, 92)
-	undo_button.disabled = true
-	undo_button.pressed.connect(_on_undo_pressed)
-	row1.add_child(undo_button)
-	redo_button = UiKit.button("Повтор", false, 48, 92)
-	redo_button.disabled = true
-	redo_button.pressed.connect(_on_redo_pressed)
-	row1.add_child(redo_button)
-	row1.add_child(VSeparator.new())
-	game_menu_button = MenuButton.new()
+	# Меню «Игра»: забег, герой, существо.
+	game_menu_button = _bar_menu("Игра ▾", 62.0)
 	game_menu_button.name = "GameMenuButton"
-	game_menu_button.text = "Игра ▾"
-	game_menu_button.custom_minimum_size = Vector2(110.0, 48.0)
-	game_menu_button.focus_mode = Control.FOCUS_NONE
-	game_menu_button.add_theme_font_size_override("font_size", 14)
 	var game_popup: PopupMenu = game_menu_button.get_popup()
-	game_popup.add_theme_font_size_override("font_size", 16)
 	game_popup.add_item("Забег…", 0)
 	game_popup.add_item("Герой…", 1)
 	game_popup.add_item("Существо…", 2)
 	game_popup.id_pressed.connect(_on_game_menu_id_pressed)
 	row1.add_child(game_menu_button)
 
-	# ----- Строка 2: документ (комната или карта мира) -----
-	room_bar = _make_scroll_row(rows)
-	room_bar.get_parent().name = "RoomBarScroll"
-	room_bar.add_child(UiKit.label("Документ:", 14, GamePalette.TEXT_MUTED))
-	room_prev_button = UiKit.button("◀", false, 48, 48)
-	room_prev_button.add_theme_font_size_override("font_size", 20)
+	# Документ: комната или карта мира.
+	room_bar = HBoxContainer.new()
+	room_bar.name = "RoomBar"
+	room_bar.add_theme_constant_override("separation", 3)
+	row1.add_child(room_bar)
+	room_prev_button = _bar_button("◀", false, 24.0, 10)
+	room_prev_button.tooltip_text = "Предыдущий документ"
 	room_prev_button.pressed.connect(_on_room_prev_pressed)
 	room_bar.add_child(room_prev_button)
 	room_option = OptionButton.new()
-	room_option.custom_minimum_size = Vector2(280.0, 48.0)
+	room_option.custom_minimum_size = Vector2(220.0, 26.0)
 	room_option.focus_mode = Control.FOCUS_NONE
 	room_option.fit_to_longest_item = false
 	room_option.clip_text = true
 	room_option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	room_option.add_theme_font_size_override("font_size", 12)
 	room_option.item_selected.connect(_on_room_selected)
 	room_bar.add_child(room_option)
-	room_next_button = UiKit.button("▶", false, 48, 48)
-	room_next_button.add_theme_font_size_override("font_size", 20)
+	room_next_button = _bar_button("▶", false, 24.0, 10)
+	room_next_button.tooltip_text = "Следующий документ"
 	room_next_button.pressed.connect(_on_room_next_pressed)
 	room_bar.add_child(room_next_button)
-	var add_menu: MenuButton = MenuButton.new()
+	var add_menu: MenuButton = _bar_menu("+ ▾", 34.0)
 	add_menu.name = "AddDocumentButton"
-	add_menu.text = "+ Добавить ▾"
-	add_menu.custom_minimum_size = Vector2(150.0, 48.0)
-	add_menu.focus_mode = Control.FOCUS_NONE
-	add_menu.add_theme_font_size_override("font_size", 14)
+	add_menu.tooltip_text = "Добавить комнату или карту"
 	var add_popup: PopupMenu = add_menu.get_popup()
-	add_popup.add_theme_font_size_override("font_size", 16)
 	add_popup.add_item("Комната (вид сбоку)", 0)
 	add_popup.add_item("Карта мира (вид сверху)", 1)
 	add_popup.id_pressed.connect(_on_add_menu_id_pressed)
 	room_add_button = add_menu
 	room_bar.add_child(add_menu)
-	room_delete_button = UiKit.button("Удалить", false, 48, 100)
+	room_delete_button = _bar_button("Удалить", false, 56.0)
 	room_delete_button.pressed.connect(_on_room_delete_pressed)
 	room_bar.add_child(room_delete_button)
-	room_bar.add_child(VSeparator.new())
-	params_button = UiKit.button("Параметры ▾", false, 48, 140)
+	params_button = _bar_button("Параметры ▾", false, 104.0)
 	params_button.pressed.connect(_toggle_params_popup)
 	room_bar.add_child(params_button)
 	_build_params_popup()
 
-	# ----- Строка 3: инструменты (зависят от типа документа) и масштаб -----
-	var row3: HBoxContainer = _make_scroll_row(rows)
+	row1.add_child(VSeparator.new())
+	undo_button = _bar_button("↶", false, 24.0)
+	undo_button.tooltip_text = "Отменить"
+	undo_button.disabled = true
+	undo_button.pressed.connect(_on_undo_pressed)
+	row1.add_child(undo_button)
+	redo_button = _bar_button("↷", false, 24.0)
+	redo_button.tooltip_text = "Повторить"
+	redo_button.disabled = true
+	redo_button.pressed.connect(_on_redo_pressed)
+	row1.add_child(redo_button)
+	row1.add_child(VSeparator.new())
+	save_button = _bar_button("Сохранить", false, 68.0)
+	save_button.pressed.connect(_open_files_dialog)
+	row1.add_child(save_button)
+	load_button = _bar_button("Загрузить", false, 66.0)
+	load_button.pressed.connect(_open_files_dialog)
+	row1.add_child(load_button)
+	row1.add_child(UiKit.spacer())
+	test_button = _bar_button("▶ Тест", true, 64.0)
+	test_button.pressed.connect(_on_test_pressed)
+	row1.add_child(test_button)
+
+	# Панель инструментов над холстом (как верхняя панель вьюпорта в Godot):
+	# инструменты, настройки покрытия/пресета и масштаб.
+	_toolbar_scroll = ScrollContainer.new()
+	_toolbar_scroll.name = "ViewportToolbarScroll"
+	_toolbar_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_toolbar_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_toolbar_scroll.custom_minimum_size = Vector2(0.0, 30.0)
+	_toolbar_scroll.focus_mode = Control.FOCUS_NONE
+	_toolbar_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row3: HBoxContainer = HBoxContainer.new()
+	row3.name = "ViewportToolbar"
+	row3.add_theme_constant_override("separation", 3)
+	row3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_toolbar_scroll.add_child(row3)
 	for entry in TOOL_BUTTONS:
 		var tool_id: String = str(entry.id)
-		var tool_button: Button = UiKit.button(str(TOOL_TITLES.get(tool_id, tool_id)), false, 48, int(entry.width))
+		var tool_button: Button = _bar_button(str(TOOL_TITLES.get(tool_id, tool_id)), false, 0.0, 11)
 		tool_button.pressed.connect(_on_tool_button_pressed.bind(tool_id))
 		row3.add_child(tool_button)
 		_tool_buttons[tool_id] = tool_button
 	hand_button = _tool_buttons.get("hand", null) as Button
 
 	# Динамическое меню «Патрульный»: встроенный и пользовательские пресеты.
-	enemy_preset_button = MenuButton.new()
+	enemy_preset_button = _bar_menu("Патрульный", 120.0, 11)
 	enemy_preset_button.name = "EnemyPresetButton"
-	enemy_preset_button.text = "Патрульный"
-	enemy_preset_button.custom_minimum_size = Vector2(190.0, 48.0)
-	enemy_preset_button.focus_mode = Control.FOCUS_NONE
 	enemy_preset_button.clip_text = true
-	enemy_preset_button.add_theme_font_size_override("font_size", 14)
 	enemy_preset_menu = enemy_preset_button.get_popup()
-	enemy_preset_menu.add_theme_font_size_override("font_size", 15)
 	enemy_preset_menu.about_to_popup.connect(_refresh_enemy_preset_menu)
 	enemy_preset_menu.id_pressed.connect(_on_enemy_preset_menu_id_pressed)
 	row3.add_child(enemy_preset_button)
 	_refresh_enemy_preset_menu()
 
 	# Покрытие карты мира: текстура из библиотеки + оттенок; красится кистью/рамкой.
-	ground_menu_button = MenuButton.new()
+	ground_menu_button = _bar_menu("Покрытие: цвет ▾", 150.0, 11)
 	ground_menu_button.name = "GroundMenuButton"
-	ground_menu_button.text = "Покрытие: цвет ▾"
-	ground_menu_button.custom_minimum_size = Vector2(220.0, 48.0)
-	ground_menu_button.focus_mode = Control.FOCUS_NONE
 	ground_menu_button.clip_text = true
-	ground_menu_button.add_theme_font_size_override("font_size", 14)
 	var ground_popup: PopupMenu = ground_menu_button.get_popup()
-	ground_popup.add_theme_font_size_override("font_size", 15)
 	ground_popup.about_to_popup.connect(_refresh_ground_menu)
 	ground_popup.id_pressed.connect(_on_ground_menu_id_pressed)
 	row3.add_child(ground_menu_button)
@@ -392,36 +424,35 @@ func _build_topbar() -> void:
 	ground_tint_picker.name = "GroundTintPicker"
 	ground_tint_picker.edit_alpha = false
 	ground_tint_picker.color = Color.WHITE
-	ground_tint_picker.custom_minimum_size = Vector2(64.0, 48.0)
+	ground_tint_picker.custom_minimum_size = Vector2(32.0, 26.0)
 	ground_tint_picker.focus_mode = Control.FOCUS_NONE
 	ground_tint_picker.color_changed.connect(_on_ground_tint_changed)
 	row3.add_child(ground_tint_picker)
-	ground_rot_button = UiKit.button("⟳ 0°", false, 48, 84)
+	ground_rot_button = _bar_button("⟳ 0°", false, 38.0, 11)
 	ground_rot_button.pressed.connect(_on_ground_rotate_pressed)
 	row3.add_child(ground_rot_button)
-	ground_flip_x_button = UiKit.button("↔", false, 48, 56)
+	ground_flip_x_button = _bar_button("↔", false, 24.0, 11)
 	ground_flip_x_button.toggle_mode = true
 	ground_flip_x_button.toggled.connect(_on_ground_flip_x_toggled)
 	row3.add_child(ground_flip_x_button)
-	ground_flip_y_button = UiKit.button("↕", false, 48, 56)
+	ground_flip_y_button = _bar_button("↕", false, 24.0, 11)
 	ground_flip_y_button.toggle_mode = true
 	ground_flip_y_button.toggled.connect(_on_ground_flip_y_toggled)
 	row3.add_child(ground_flip_y_button)
 
 	row3.add_child(VSeparator.new())
-	var zoom_out_button: Button = UiKit.button("−", false, 48, 48)
-	zoom_out_button.add_theme_font_size_override("font_size", 22)
+	var zoom_out_button: Button = _bar_button("−", false, 24.0, 14)
 	zoom_out_button.pressed.connect(_on_zoom_out_pressed)
 	row3.add_child(zoom_out_button)
-	zoom_label = UiKit.label("100%", 14, GamePalette.TEXT)
-	zoom_label.custom_minimum_size = Vector2(50.0, 0.0)
+	zoom_label = UiKit.label("100%", 11, GamePalette.TEXT)
+	zoom_label.custom_minimum_size = Vector2(38.0, 0.0)
 	zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zoom_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row3.add_child(zoom_label)
-	var zoom_in_button: Button = UiKit.button("+", false, 48, 48)
-	zoom_in_button.add_theme_font_size_override("font_size", 22)
+	var zoom_in_button: Button = _bar_button("+", false, 24.0, 14)
 	zoom_in_button.pressed.connect(_on_zoom_in_pressed)
 	row3.add_child(zoom_in_button)
-	var fit_button: Button = UiKit.button("Показать всё", false, 48, 116)
+	var fit_button: Button = _bar_button("Показать всё", false, 0.0, 11)
 	fit_button.pressed.connect(_on_fit_pressed)
 	row3.add_child(fit_button)
 	_sync_tool_buttons()
@@ -429,29 +460,28 @@ func _build_topbar() -> void:
 
 
 func _build_params_popup() -> void:
-	## Параметры документа: тип, вид, размер, фон, сетка, эффекты. Все узлы те же,
-	## что и раньше, поэтому _sync_* и обработчики работают без изменений.
+	## Параметры документа: вид, назначение, размер, фон, сетка, эффекты.
 	params_popup = PopupPanel.new()
 	params_popup.name = "ParamsPopup"
-	params_popup.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, GamePalette.STROKE, 1, 12, 12))
+	params_popup.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 6, GamePalette.STROKE, 1, 8, 8))
 	add_child(params_popup)
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	box.custom_minimum_size = Vector2(320.0, 0.0)
+	box.add_theme_constant_override("separation", 5)
+	box.custom_minimum_size = Vector2(260.0, 0.0)
 	params_popup.add_child(box)
 
-	box.add_child(UiKit.label("Тип документа", 13, GamePalette.TEXT_MUTED))
+	box.add_child(UiKit.label("Тип документа", 11, GamePalette.TEXT_MUTED))
 	view_mode_option = OptionButton.new()
-	view_mode_option.custom_minimum_size = Vector2(0.0, 48.0)
+	UiKit.field(view_mode_option)
 	view_mode_option.focus_mode = Control.FOCUS_NONE
 	view_mode_option.add_item("Комната (вид сбоку)")
 	view_mode_option.add_item("Карта мира (вид сверху)")
 	view_mode_option.item_selected.connect(_on_view_mode_selected)
 	box.add_child(view_mode_option)
 
-	box.add_child(UiKit.label("Назначение комнаты", 13, GamePalette.TEXT_MUTED))
+	box.add_child(UiKit.label("Назначение комнаты", 11, GamePalette.TEXT_MUTED))
 	room_type_option = OptionButton.new()
-	room_type_option.custom_minimum_size = Vector2(0.0, 48.0)
+	UiKit.field(room_type_option)
 	room_type_option.focus_mode = Control.FOCUS_NONE
 	room_type_option.fit_to_longest_item = false
 	for room_type in GameConfig.ROOM_TYPES:
@@ -460,18 +490,22 @@ func _build_params_popup() -> void:
 	room_type_option.item_selected.connect(_on_room_type_selected)
 	box.add_child(room_type_option)
 
-	room_size_button = UiKit.button("Размер…", false, 48, 0)
+	room_size_button = _bar_button("Размер…")
+	room_size_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	room_size_button.pressed.connect(_open_room_size_dialog)
 	box.add_child(room_size_button)
-	background_button = UiKit.button("Фон…", false, 48, 0)
+	background_button = _bar_button("Фон…")
+	background_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	background_button.pressed.connect(_open_background_dialog)
 	box.add_child(background_button)
-	grid_button = UiKit.button("Сетка: вкл", false, 48, 0)
+	grid_button = _bar_button("Сетка: вкл")
+	grid_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_button.toggle_mode = true
 	grid_button.button_pressed = true
 	grid_button.toggled.connect(_set_grid_enabled)
 	box.add_child(grid_button)
-	fx_button = UiKit.button("Эффекты: вкл", false, 48, 0)
+	fx_button = _bar_button("Эффекты: вкл")
+	fx_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fx_button.toggle_mode = true
 	fx_button.button_pressed = true
 	fx_button.toggled.connect(_set_fx_preview_enabled)
@@ -484,9 +518,9 @@ func _toggle_params_popup() -> void:
 	if params_popup.visible:
 		params_popup.hide()
 		return
-	var origin: Vector2 = params_button.get_screen_position() + Vector2(0.0, params_button.size.y + 4.0)
+	var origin: Vector2 = params_button.get_screen_position() + Vector2(0.0, params_button.size.y + 2.0)
 	params_popup.reset_size()
-	params_popup.popup(Rect2i(Vector2i(origin), Vector2i(340, 0)))
+	params_popup.popup(Rect2i(Vector2i(origin), Vector2i(280, 0)))
 
 
 func _refresh_ground_menu() -> void:
@@ -548,7 +582,7 @@ func _refresh_ground_menu() -> void:
 	if not _ground_assets.is_empty():
 		var delete_popup: PopupMenu = PopupMenu.new()
 		delete_popup.name = "GroundDeleteMenu"
-		delete_popup.add_theme_font_size_override("font_size", 15)
+		delete_popup.add_theme_font_size_override("font_size", 13)
 		for index in range(_ground_assets.size()):
 			var del_asset: Dictionary = _ground_assets[index]
 			var del_thumb: Texture2D = _ground_thumbnail(str(del_asset.path))
@@ -562,7 +596,7 @@ func _refresh_ground_menu() -> void:
 	if not _ground_sets.is_empty() or not _ground_atlases.is_empty():
 		var delete_sets_popup: PopupMenu = PopupMenu.new()
 		delete_sets_popup.name = "GroundDeleteSetMenu"
-		delete_sets_popup.add_theme_font_size_override("font_size", 15)
+		delete_sets_popup.add_theme_font_size_override("font_size", 13)
 		for set_index in range(_ground_sets.size()):
 			delete_sets_popup.add_item(str((_ground_sets[set_index] as Dictionary).title), 500 + set_index)
 		for atlas_index in range(_ground_atlases.size()):
@@ -779,6 +813,8 @@ func _open_tile_atlas_panel(atlas_path: String, import_mode: bool) -> void:
 	if _tile_panel == null:
 		_tile_panel = TileAtlasPanel.new()
 		_tile_panel.name = "TileAtlasPanel"
+		# Та же плотная тема конструктора, что и у главного экрана.
+		_tile_panel.theme = theme
 		_tile_panel.tile_chosen.connect(_on_tile_atlas_chosen)
 		_tile_panel.tile_options_changed.connect(_on_tile_options_changed)
 		add_child(_tile_panel)
@@ -940,7 +976,7 @@ func _apply_layout(force: bool = false) -> void:
 		inspector.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		palette.custom_minimum_size.x = 0.0
 		inspector.custom_minimum_size.x = 0.0
-		_narrow_panel.custom_minimum_size.y = clampf(size.y * 0.30, 224.0, 300.0)
+		_narrow_panel.custom_minimum_size.y = clampf(size.y * 0.32, 200.0, 320.0)
 		_show_narrow_tab(_narrow_tab)
 	else:
 		_narrow_margin.visible = false
@@ -956,11 +992,13 @@ func _apply_layout(force: bool = false) -> void:
 		_wide_body.move_child(inspector, 2)
 		palette.visible = true
 		inspector.visible = true
-		palette.custom_minimum_size.x = 200.0
-		inspector.custom_minimum_size.x = 240.0
-		_canvas_col.custom_minimum_size = Vector2(720.0, 480.0)
-		_canvas_col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		_canvas_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		palette.custom_minimum_size.x = 204.0
+		inspector.custom_minimum_size.x = 236.0
+		palette.size_flags_horizontal = Control.SIZE_FILL
+		inspector.size_flags_horizontal = Control.SIZE_FILL
+		_canvas_col.custom_minimum_size = Vector2(240.0, 200.0)
+		_canvas_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_canvas_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_narrow_panel.custom_minimum_size.y = 0.0
 	call_deferred("_fit_canvas_after_layout")
 
@@ -1418,12 +1456,12 @@ func _open_generate_dialog(mode: String) -> void:
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(340.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, GamePalette.STROKE, 1, 10, 10))
 	center.add_child(panel)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
-	box.add_child(UiKit.label("Генерация спрайта врага", 18, GamePalette.TEXT, true))
+	box.add_child(UiKit.label("Генерация спрайта врага", 15, GamePalette.TEXT, true))
 	box.add_child(UiKit.label("Запрос: кого сгенерировать", 13, GamePalette.TEXT_MUTED, true))
 	_gen_prompt_edit = LineEdit.new()
 	_gen_prompt_edit.placeholder_text = "Например: сгенерируй летучую мышь"
@@ -1433,7 +1471,7 @@ func _open_generate_dialog(mode: String) -> void:
 	box.add_child(_gen_prompt_edit)
 	box.add_child(UiKit.label("Режим генерации", 13, GamePalette.TEXT_MUTED, true))
 	_gen_mode_option = OptionButton.new()
-	_gen_mode_option.custom_minimum_size = Vector2(0.0, 48.0)
+	_gen_mode_option.custom_minimum_size = Vector2(0.0, 26.0)
 	_gen_mode_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gen_mode_option.focus_mode = Control.FOCUS_NONE
 	_gen_mode_option.add_item("Быстрый код (без заготовок)")
@@ -1516,13 +1554,13 @@ func _open_delete_preset_dialog() -> void:
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(320.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, GamePalette.STROKE, 1, 10, 10))
 	center.add_child(panel)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	box.add_child(UiKit.label("Удалить пресет?", 18, GamePalette.TEXT, true))
-	var text_label: Label = UiKit.label("Пресет «%s» будет удалён из user://enemy_presets/. Враги в комнате останутся, но без пресета получат базового «Патрульного»." % controller.active_enemy_preset_name(), 14, GamePalette.TEXT_MUTED, true)
+	box.add_child(UiKit.label("Удалить пресет?", 15, GamePalette.TEXT, true))
+	var text_label: Label = UiKit.label("Пресет «%s» будет удалён из user://enemy_presets/. Враги в комнате останутся, но без пресета получат базового «Патрульного»." % controller.active_enemy_preset_name(), 12, GamePalette.TEXT_MUTED, true)
 	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(text_label)
 	var buttons: HBoxContainer = HBoxContainer.new()
@@ -1564,8 +1602,8 @@ func _on_hover_changed(cell: Vector2i) -> void:
 func _update_test_button() -> void:
 	if test_button == null:
 		return
-	test_button.text = "Тест"
-	test_button.custom_minimum_size.x = 92.0
+	test_button.text = "▶ Тест"
+	test_button.custom_minimum_size.x = 64.0
 
 
 func _refresh_info() -> void:
@@ -1665,12 +1703,12 @@ func _open_run_settings_dialog() -> void:
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(390.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, GamePalette.STROKE, 1, 10, 10))
 	center.add_child(panel)
 	var outer: VBoxContainer = VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 10)
 	panel.add_child(outer)
-	outer.add_child(UiKit.label("Настройки забега", 18, GamePalette.TEXT, true))
+	outer.add_child(UiKit.label("Настройки забега", 15, GamePalette.TEXT, true))
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1692,7 +1730,7 @@ func _open_run_settings_dialog() -> void:
 	cap_slider.max_value = float(Bag.MAX_CAPACITY)
 	cap_slider.step = 1.0
 	cap_slider.value = float(_run_bag_capacity)
-	cap_slider.custom_minimum_size = Vector2(0.0, 40.0)
+	cap_slider.custom_minimum_size = Vector2(0.0, 24.0)
 	cap_slider.value_changed.connect(func(value: float) -> void:
 		_run_bag_capacity = clampi(int(round(value)), Bag.MIN_CAPACITY, Bag.MAX_CAPACITY)
 		cap_label.text = "Вместимость сумки: %d" % _run_bag_capacity
@@ -1701,7 +1739,7 @@ func _open_run_settings_dialog() -> void:
 	var auto_check: CheckButton = CheckButton.new()
 	auto_check.text = "Автоэкипировка в пустой слот"
 	auto_check.button_pressed = _run_auto_equip
-	auto_check.custom_minimum_size = Vector2(0.0, 44.0)
+	auto_check.custom_minimum_size = Vector2(0.0, 26.0)
 	auto_check.focus_mode = Control.FOCUS_NONE
 	auto_check.toggled.connect(func(pressed: bool) -> void:
 		_run_auto_equip = pressed
@@ -1719,7 +1757,7 @@ func _open_run_settings_dialog() -> void:
 		slot_label.custom_minimum_size = Vector2(150.0, 0.0)
 		row.add_child(slot_label)
 		var option: OptionButton = OptionButton.new()
-		option.custom_minimum_size = Vector2(0.0, 44.0)
+		option.custom_minimum_size = Vector2(0.0, 26.0)
 		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		option.focus_mode = Control.FOCUS_NONE
 		var choices: Array = _run_start_gear_options(slot)
@@ -1747,7 +1785,7 @@ func _open_run_settings_dialog() -> void:
 	chance_slider.max_value = 3.0
 	chance_slider.step = 0.1
 	chance_slider.value = _run_weapon_drop_chance
-	chance_slider.custom_minimum_size = Vector2(0.0, 40.0)
+	chance_slider.custom_minimum_size = Vector2(0.0, 24.0)
 	chance_slider.value_changed.connect(func(value: float) -> void:
 		_run_weapon_drop_chance = value
 		chance_label.text = "Множитель шанса выпадения предметов: x%.1f" % value
@@ -1789,7 +1827,7 @@ func _open_hero_dialog() -> void:
 	overlay.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(420.0, 0.0)
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 14, GamePalette.STROKE, 1, 16, 16))
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(GamePalette.PANEL, 8, GamePalette.STROKE, 1, 10, 10))
 	center.add_child(panel)
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0.0, 420.0)
@@ -1798,7 +1836,7 @@ func _open_hero_dialog() -> void:
 	box.add_theme_constant_override("separation", 8)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(box)
-	box.add_child(UiKit.label("Герой", 18, GamePalette.TEXT, true))
+	box.add_child(UiKit.label("Герой", 15, GamePalette.TEXT, true))
 	var draft: Dictionary = HeroConfig.load_config()
 	# Лист тела
 	box.add_child(UiKit.label("Лист тела (res:// или user://)", 13, GamePalette.TEXT_MUTED, true))
@@ -1837,7 +1875,7 @@ func _open_hero_dialog() -> void:
 	# Масштаб спрайта
 	box.add_child(UiKit.label("Масштаб спрайта", 13, GamePalette.TEXT_MUTED, true))
 	var scale_slider: HSlider = HSlider.new()
-	scale_slider.min_value = 0.5; scale_slider.max_value = 4.0; scale_slider.step = 0.05; scale_slider.value = float(draft.get("sprite_scale", 1.0)); scale_slider.custom_minimum_size = Vector2(0.0, 40.0)
+	scale_slider.min_value = 0.5; scale_slider.max_value = 4.0; scale_slider.step = 0.05; scale_slider.value = float(draft.get("sprite_scale", 1.0)); scale_slider.custom_minimum_size = Vector2(0.0, 24.0)
 	box.add_child(scale_slider)
 	# Смещение спрайта
 	box.add_child(UiKit.label("Смещение спрайта (px)", 13, GamePalette.TEXT_MUTED, true))
@@ -1845,8 +1883,8 @@ func _open_hero_dialog() -> void:
 	var off_x: LineEdit = LineEdit.new(); off_x.text = str((draft.get("sprite_offset", [0, 0]) as Array)[0]); UiKit.input_height(off_x, 44); off_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; off_row.add_child(off_x)
 	var off_y: LineEdit = LineEdit.new(); off_y.text = str((draft.get("sprite_offset", [0, 0]) as Array)[1]); UiKit.input_height(off_y, 44); off_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; off_row.add_child(off_y)
 	# Сглаживание
-	var smooth_check: CheckButton = CheckButton.new(); smooth_check.text = "Сглаживание (linear)"; smooth_check.button_pressed = bool(draft.get("smoothing_linear", false)); smooth_check.custom_minimum_size = Vector2(0.0, 44.0); box.add_child(smooth_check)
-	var range_check: CheckButton = CheckButton.new(); range_check.text = "Масштабировать дальность атаки"; range_check.button_pressed = bool(draft.get("attack_range_scale", true)); range_check.custom_minimum_size = Vector2(0.0, 44.0); box.add_child(range_check)
+	var smooth_check: CheckButton = CheckButton.new(); smooth_check.text = "Сглаживание (linear)"; smooth_check.button_pressed = bool(draft.get("smoothing_linear", false)); smooth_check.custom_minimum_size = Vector2(0.0, 26.0); box.add_child(smooth_check)
+	var range_check: CheckButton = CheckButton.new(); range_check.text = "Масштабировать дальность атаки"; range_check.button_pressed = bool(draft.get("attack_range_scale", true)); range_check.custom_minimum_size = Vector2(0.0, 26.0); box.add_child(range_check)
 	# Цвета
 	box.add_child(UiKit.label("Цвета запасного героя", 13, GamePalette.TEXT_MUTED, true))
 	var colors: Dictionary = draft.get("fallback_colors", {})
