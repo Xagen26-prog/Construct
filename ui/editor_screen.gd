@@ -1891,6 +1891,29 @@ func _open_hero_dialog() -> void:
 			field_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			anim_row.add_child(field_edit)
 			edit_list.append(field_edit)
+		var sheet_line: HBoxContainer = HBoxContainer.new(); box.add_child(sheet_line)
+		var anim_path_edit: LineEdit = LineEdit.new()
+		anim_path_edit.text = str(anim_data.get("sheet", ""))
+		anim_path_edit.placeholder_text = "свой лист (пусто = общий лист)"
+		UiKit.input_height(anim_path_edit, 44)
+		anim_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sheet_line.add_child(anim_path_edit)
+		var anim_pick: Button = UiKit.button("Загрузить", false, 44)
+		anim_pick.pressed.connect(func() -> void:
+			var anim_fd: FileDialog = FileDialog.new()
+			anim_fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+			anim_fd.access = FileDialog.ACCESS_FILESYSTEM
+			anim_fd.filters = PackedStringArray(["*.png ; PNG", "*.jpg ; JPG", "*.webp ; WebP"])
+			anim_fd.file_selected.connect(func(path: String) -> void:
+				anim_path_edit.text = path
+				anim_fd.queue_free()
+			)
+			anim_fd.canceled.connect(func() -> void: anim_fd.queue_free())
+			add_child(anim_fd)
+			anim_fd.popup_centered(Vector2i(900, 600))
+		)
+		sheet_line.add_child(anim_pick)
+		edit_list.append(anim_path_edit)
 		anim_edits[anim_name] = edit_list
 	# Размер коллизии
 	box.add_child(UiKit.label("Размер коллизии (px)", 13, GamePalette.TEXT_MUTED, true))
@@ -2015,7 +2038,13 @@ func _open_hero_dialog() -> void:
 			if a is Dictionary and not str((a as Dictionary).get("name", "")).begins_with("attack_"):
 				var kept: Dictionary = (a as Dictionary).duplicate(true)
 				var kept_edits: Array = anim_edits.get(str(kept.get("name", "")), [])
-				if kept_edits.size() == 3:
+				if kept_edits.size() == 4:
+					var own_sheet: String = (kept_edits[3] as LineEdit).text.strip_edges()
+					if own_sheet != "":
+						kept["sheet"] = own_sheet
+					else:
+						kept.erase("sheet")
+				if kept_edits.size() >= 3:
 					kept["first"] = maxi(0, int((kept_edits[0] as LineEdit).text))
 					kept["count"] = maxi(1, int((kept_edits[1] as LineEdit).text))
 					kept["fps"] = clampf(float((kept_edits[2] as LineEdit).text), 1.0, 60.0)
