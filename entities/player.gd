@@ -1178,7 +1178,7 @@ func apply_hero_config(config: Dictionary) -> void:
 		elif size_val is Array and size_val.size() >= 2:
 			hero_collision_size = Vector2(float(size_val[0]), float(size_val[1]))
 	if config.has("sprite_scale"):
-		hero_sprite_scale = clampf(float(config.get("sprite_scale", 1.0)), 0.5, 4.0)
+		hero_sprite_scale = clampf(float(config.get("sprite_scale", 1.0)), 0.1, 4.0)
 	if config.has("sprite_offset"):
 		var off: Variant = config.get("sprite_offset")
 		if off is Vector2:

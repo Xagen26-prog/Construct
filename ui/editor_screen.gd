@@ -1923,7 +1923,7 @@ func _open_hero_dialog() -> void:
 	# Масштаб спрайта
 	box.add_child(UiKit.label("Масштаб спрайта", 13, GamePalette.TEXT_MUTED, true))
 	var scale_slider: HSlider = HSlider.new()
-	scale_slider.min_value = 0.5; scale_slider.max_value = 4.0; scale_slider.step = 0.05; scale_slider.value = float(draft.get("sprite_scale", 1.0)); scale_slider.custom_minimum_size = Vector2(0.0, 24.0)
+	scale_slider.min_value = 0.1; scale_slider.max_value = 4.0; scale_slider.step = 0.01; scale_slider.value = float(draft.get("sprite_scale", 1.0)); scale_slider.custom_minimum_size = Vector2(0.0, 24.0)
 	box.add_child(scale_slider)
 	# Смещение спрайта
 	box.add_child(UiKit.label("Смещение спрайта (px)", 13, GamePalette.TEXT_MUTED, true))

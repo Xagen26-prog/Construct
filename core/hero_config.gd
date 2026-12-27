@@ -80,7 +80,7 @@ static func validate(config: Variant) -> Dictionary:
 	if size_vec.y > float(GameConfig.CELL_SIZE * 2):
 		warnings.append("Герой может не пролезть в проходы")
 	# sprite scale
-	result["sprite_scale"] = clampf(float(result.get("sprite_scale", 1.0)), 0.5, 4.0)
+	result["sprite_scale"] = clampf(float(result.get("sprite_scale", 1.0)), 0.1, 4.0)
 	# sheet validation
 	var sheet: String = str(result.get("body_sheet", ""))
 	if sheet != "" and SpriteLoader.load_texture(sheet) == null:
