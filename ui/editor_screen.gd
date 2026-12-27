@@ -1867,6 +1867,31 @@ func _open_hero_dialog() -> void:
 	box.add_child(frame_row)
 	var frame_x: LineEdit = LineEdit.new(); frame_x.text = str((draft.get("frame_size", [96, 96]) as Array)[0]); UiKit.input_height(frame_x, 44); frame_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; frame_row.add_child(frame_x)
 	var frame_y: LineEdit = LineEdit.new(); frame_y.text = str((draft.get("frame_size", [96, 96]) as Array)[1]); UiKit.input_height(frame_y, 44); frame_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; frame_row.add_child(frame_y)
+	# Кадры анимаций листа: номер первого кадра (с 0, слева направо и сверху вниз), число кадров, fps
+	box.add_child(UiKit.label("Кадры анимаций: первый · кадров · fps (нумерация с 0 по строкам листа)", 13, GamePalette.TEXT_MUTED, true))
+	var anim_edits: Dictionary = {}
+	var anim_titles: Dictionary = {"idle": "Стойка", "run": "Бег", "jump": "Прыжок", "fall": "Падение", "dash": "Рывок", "hurt": "Урон", "death": "Смерть"}
+	for anim_name in ["idle", "run", "jump", "fall", "dash", "hurt", "death"]:
+		var anim_data: Dictionary = {}
+		for existing_anim in draft.get("animations", []):
+			if existing_anim is Dictionary and str((existing_anim as Dictionary).get("name", "")) == anim_name:
+				anim_data = existing_anim
+				break
+		if anim_data.is_empty():
+			continue
+		var anim_row: HBoxContainer = HBoxContainer.new(); box.add_child(anim_row)
+		var anim_label: Label = UiKit.label(str(anim_titles[anim_name]), 13, GamePalette.TEXT)
+		anim_label.custom_minimum_size = Vector2(90.0, 0.0)
+		anim_row.add_child(anim_label)
+		var edit_list: Array = []
+		for field in [["first", 0], ["count", 1], ["fps", 8]]:
+			var field_edit: LineEdit = LineEdit.new()
+			field_edit.text = str(int(round(float(anim_data.get(str(field[0]), field[1])))))
+			UiKit.input_height(field_edit, 44)
+			field_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			anim_row.add_child(field_edit)
+			edit_list.append(field_edit)
+		anim_edits[anim_name] = edit_list
 	# Размер коллизии
 	box.add_child(UiKit.label("Размер коллизии (px)", 13, GamePalette.TEXT_MUTED, true))
 	var col_row: HBoxContainer = HBoxContainer.new(); box.add_child(col_row)
@@ -1988,7 +2013,13 @@ func _open_hero_dialog() -> void:
 		var anims: Array = []
 		for a in draft.get("animations", []):
 			if a is Dictionary and not str((a as Dictionary).get("name", "")).begins_with("attack_"):
-				anims.append((a as Dictionary).duplicate(true))
+				var kept: Dictionary = (a as Dictionary).duplicate(true)
+				var kept_edits: Array = anim_edits.get(str(kept.get("name", "")), [])
+				if kept_edits.size() == 3:
+					kept["first"] = maxi(0, int((kept_edits[0] as LineEdit).text))
+					kept["count"] = maxi(1, int((kept_edits[1] as LineEdit).text))
+					kept["fps"] = clampf(float((kept_edits[2] as LineEdit).text), 1.0, 60.0)
+				anims.append(kept)
 		for type_id in WeaponDefs.TYPES:
 			var tid: String = str(type_id)
 			var path_edit: LineEdit = attack_sheet_edits.get(tid, null)
