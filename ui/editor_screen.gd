@@ -1949,9 +1949,10 @@ func _open_hero_dialog() -> void:
 		var edit: LineEdit = LineEdit.new(); edit.text = str(colors.get(key, "")); UiKit.input_height(edit, 44); edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(edit)
 		color_edits[key] = edit
 	# Анимации атаки по оружию: кнопки загрузки спрайтов.
-	box.add_child(UiKit.label("Анимации атаки по оружию: лист · кадров · fps (0 = по фазам удара)", 13, GamePalette.TEXT_MUTED, true))
+	box.add_child(UiKit.label("Анимации атаки по оружию: лист · кадров · fps · кадр выстрела/удара (0 = по умолчанию)", 13, GamePalette.TEXT_MUTED, true))
 	var attack_sheet_edits: Dictionary = {}
 	var attack_fps_edits: Dictionary = {}
+	var attack_release_edits: Dictionary = {}
 	var attack_frame_edits: Dictionary = {}
 	var existing_anims: Array = draft.get("animations", [])
 	var existing_by_name: Dictionary = {}
@@ -1991,6 +1992,17 @@ func _open_hero_dialog() -> void:
 		UiKit.input_height(fps_edit, 44)
 		row.add_child(fps_edit)
 		attack_fps_edits[str(type_id)] = fps_edit
+		var release_edit: LineEdit = LineEdit.new()
+		var prev_release: int = 0
+		if prev_anim is Dictionary:
+			prev_release = int(float((prev_anim as Dictionary).get("release_frame", 0)))
+		release_edit.text = str(prev_release)
+		release_edit.placeholder_text = "кадр"
+		release_edit.tooltip_text = "Номер кадра выстрела/удара (с 0). 0 = по умолчанию. Работает, если fps больше 0"
+		release_edit.custom_minimum_size = Vector2(56.0, 0.0)
+		UiKit.input_height(release_edit, 44)
+		row.add_child(release_edit)
+		attack_release_edits[str(type_id)] = release_edit
 		var pick_btn: Button = UiKit.button("Загрузить", false, 44)
 		pick_btn.pressed.connect(func() -> void:
 			var fd: FileDialog = FileDialog.new()
@@ -2084,7 +2096,11 @@ func _open_hero_dialog() -> void:
 			var play_fps: float = 0.0
 			if fps_field != null:
 				play_fps = clampf(float(fps_field.text), 0.0, 60.0)
-			anims.append({"name": "attack_" + tid, "sheet": sheet_path, "first": 0, "count": frame_count, "fps": 12.0, "play_fps": play_fps, "loop": false})
+			var release_field: LineEdit = attack_release_edits.get(tid, null)
+			var release_frame: int = 0
+			if release_field != null:
+				release_frame = maxi(0, int(release_field.text))
+			anims.append({"name": "attack_" + tid, "sheet": sheet_path, "first": 0, "count": frame_count, "fps": 12.0, "play_fps": play_fps, "release_frame": release_frame, "loop": false})
 		c["animations"] = anims
 		# Текстуры оружия
 		var parsed_wt: Variant = JSON.parse_string(wt_edit.text)

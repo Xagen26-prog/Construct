@@ -330,6 +330,14 @@ func has_weapon() -> bool:
 	return not _weapon_data.is_empty()
 
 
+func _own_attack_anim() -> Dictionary:
+	var anim_name: String = "attack_" + str(_weapon_data.get("type", "sword"))
+	for a in hero_config.get("animations", []):
+		if a is Dictionary and str((a as Dictionary).get("name", "")) == anim_name:
+			return a
+	return {}
+
+
 func _weapon_art_in_sheet() -> bool:
 	## Если для оружия загружен свой лист атаки (attack_<тип> с sheet), оружие уже нарисовано в кадрах:
 	## векторное оружие и спрайт оружия не рисуем.
@@ -786,6 +794,10 @@ func _update_attack(delta: float, want_attack: bool) -> void:
 	_attack_elapsed += delta
 	var windup: float = float(_weapon_data.get("windup", 0.1))
 	var active_time: float = float(_weapon_data.get("active_time", 0.1))
+	# Кадр выстрела/удара из листа атаки: момент удара = кадр / fps.
+	var own_attack: Dictionary = _own_attack_anim()
+	if not own_attack.is_empty() and float(own_attack.get("play_fps", 0.0)) > 0.0 and int(own_attack.get("release_frame", 0)) > 0:
+		windup = float(int(own_attack.get("release_frame", 0))) / float(own_attack.get("play_fps", 1.0))
 	var next_phase: int = AttackPhase.WINDUP
 	if _attack_elapsed >= windup + active_time:
 		next_phase = AttackPhase.RECOVERY
