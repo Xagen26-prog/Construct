@@ -810,6 +810,14 @@ func _start_attack() -> void:
 	attack_effect_spawn_count = 0
 	_attack_elapsed = 0.0
 	_attack_total = maxf(float(_weapon_data.get("total_time", 0.4)), 0.05)
+	# Лист атаки со своим fps проигрывается целиком: удар не обрывается на полуслове.
+	var own_anim_name: String = "attack_" + str(_weapon_data.get("type", "sword"))
+	for hero_anim in hero_config.get("animations", []):
+		if hero_anim is Dictionary and str((hero_anim as Dictionary).get("name", "")) == own_anim_name:
+			var own_fps: float = float((hero_anim as Dictionary).get("play_fps", 0.0))
+			if own_fps > 0.0:
+				_attack_total = maxf(_attack_total, float((hero_anim as Dictionary).get("count", 1)) / own_fps)
+			break
 	_attack_buffer_left = 0.0
 	_attack_cooldown_left = maxf(float(_weapon_data.get("cooldown", 0.3)), 0.05)
 	if equipment != null:
