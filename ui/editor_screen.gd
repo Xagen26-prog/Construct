@@ -1930,6 +1930,12 @@ func _open_hero_dialog() -> void:
 	var off_row: HBoxContainer = HBoxContainer.new(); box.add_child(off_row)
 	var off_x: LineEdit = LineEdit.new(); off_x.text = str((draft.get("sprite_offset", [0, 0]) as Array)[0]); UiKit.input_height(off_x, 44); off_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; off_row.add_child(off_x)
 	var off_y: LineEdit = LineEdit.new(); off_y.text = str((draft.get("sprite_offset", [0, 0]) as Array)[1]); UiKit.input_height(off_y, 44); off_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; off_row.add_child(off_y)
+	# Точка вылета стрелы
+	box.add_child(UiKit.label("Точка вылета стрелы X / Y (px от героя, 0 0 = по умолчанию)", 13, GamePalette.TEXT_MUTED, true))
+	var muz_row: HBoxContainer = HBoxContainer.new(); box.add_child(muz_row)
+	var muz_src: Array = draft.get("muzzle", [0, 0]) as Array
+	var muz_x: LineEdit = LineEdit.new(); muz_x.text = str(muz_src[0] if muz_src.size() > 0 else 0); UiKit.input_height(muz_x, 44); muz_x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; muz_row.add_child(muz_x)
+	var muz_y: LineEdit = LineEdit.new(); muz_y.text = str(muz_src[1] if muz_src.size() > 1 else 0); UiKit.input_height(muz_y, 44); muz_y.size_flags_horizontal = Control.SIZE_EXPAND_FILL; muz_row.add_child(muz_y)
 	# Сглаживание
 	var smooth_check: CheckButton = CheckButton.new(); smooth_check.text = "Сглаживание (linear)"; smooth_check.button_pressed = bool(draft.get("smoothing_linear", false)); smooth_check.custom_minimum_size = Vector2(0.0, 26.0); box.add_child(smooth_check)
 	var range_check: CheckButton = CheckButton.new(); range_check.text = "Масштабировать дальность атаки"; range_check.button_pressed = bool(draft.get("attack_range_scale", true)); range_check.custom_minimum_size = Vector2(0.0, 26.0); box.add_child(range_check)
@@ -2030,6 +2036,7 @@ func _open_hero_dialog() -> void:
 		c["collision_size"] = [float(col_x.text), float(col_y.text)]
 		c["sprite_scale"] = scale_slider.value
 		c["sprite_offset"] = [float(off_x.text), float(off_y.text)]
+		c["muzzle"] = [float(muz_x.text), float(muz_y.text)]
 		c["smoothing_linear"] = smooth_check.button_pressed
 		c["attack_range_scale"] = range_check.button_pressed
 		# Анимации: базовые из настроек + атаки по оружию из кнопок загрузки.

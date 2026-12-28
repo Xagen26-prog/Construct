@@ -66,6 +66,7 @@ var hero_collision_size: Vector2 = GameConfig.PLAYER_SIZE
 var hero_config: Dictionary = {}
 var hero_sprite_scale: float = 1.0
 var hero_sprite_offset: Vector2 = Vector2.ZERO
+var hero_muzzle: Vector2 = Vector2.ZERO  ## точка вылета стрелы относительно героя (px, x зеркалится по взгляду)
 var hero_smoothing_linear: bool = false
 
 var _input_enabled: bool = true
@@ -327,6 +328,20 @@ func get_weapon() -> Dictionary:
 
 func has_weapon() -> bool:
 	return not _weapon_data.is_empty()
+
+
+func _weapon_art_in_sheet() -> bool:
+	## Если для оружия загружен свой лист атаки (attack_<тип> с sheet), оружие уже нарисовано в кадрах:
+	## векторное оружие и спрайт оружия не рисуем.
+	if _weapon_data.is_empty() or body_sprite == null or body_sprite.sprite_frames == null:
+		return false
+	var anim_name: String = "attack_" + str(_weapon_data.get("type", "sword"))
+	if not body_sprite.sprite_frames.has_animation(anim_name):
+		return false
+	for a in hero_config.get("animations", []):
+		if a is Dictionary and str((a as Dictionary).get("name", "")) == anim_name and str((a as Dictionary).get("sheet", "")) != "":
+			return true
+	return false
 
 
 func get_active_slot() -> String:
@@ -823,6 +838,8 @@ func _enter_attack_phase(phase: int) -> void:
 				_arrow_shot_done = true
 				var dir: Vector2 = Vector2(float(facing), 0.0)
 				var spawn_pos: Vector2 = position + Vector2(18.0 * float(facing), -4.0)
+				if hero_muzzle != Vector2.ZERO:
+					spawn_pos = position + Vector2(hero_muzzle.x * float(facing), hero_muzzle.y)
 				_ctx_call("spawn_arrow", [spawn_pos, dir, _weapon_data.duplicate(true)])
 		else:
 			_prepare_melee_hitbox()
@@ -1185,6 +1202,12 @@ func apply_hero_config(config: Dictionary) -> void:
 			hero_sprite_offset = off
 		elif off is Array and off.size() >= 2:
 			hero_sprite_offset = Vector2(float(off[0]), float(off[1]))
+	if config.has("muzzle"):
+		var muz: Variant = config.get("muzzle")
+		if muz is Vector2:
+			hero_muzzle = muz
+		elif muz is Array and muz.size() >= 2:
+			hero_muzzle = Vector2(float(muz[0]), float(muz[1]))
 	if config.has("smoothing_linear"):
 		hero_smoothing_linear = bool(config.get("smoothing_linear", false))
 	# Обновляем коллизию.
@@ -1319,7 +1342,7 @@ func _sync_visuals() -> void:
 		visual.position = hero_sprite_offset
 		visual.scale = Vector2(hero_sprite_scale, hero_sprite_scale)
 	if weapon_sprite != null:
-		weapon_sprite.visible = has_weapon()
+		weapon_sprite.visible = has_weapon() and not _weapon_art_in_sheet()
 
 
 func _process(_delta: float) -> void:
@@ -1715,7 +1738,7 @@ func _draw_fallback(canvas: CanvasItem) -> void:
 			canvas.draw_rect(Rect2(-16, -4, 5, 9), skin)
 	# Векторное оружие рисуется только если нет текстуры оружия.
 	var weapon_texture_active: bool = weapon_sprite != null and weapon_sprite.visible and weapon_sprite.texture != null
-	if not weapon_texture_active:
+	if not weapon_texture_active and not _weapon_art_in_sheet():
 		_draw_weapon(get_attack_progress(), _attack_phase, canvas)
 
 
