@@ -1489,6 +1489,15 @@ func _sync_attack_animation_frame() -> void:
 	var total_frames: int = frames.get_frame_count(anim_name)
 	if total_frames <= 0:
 		return
+	# Свой fps для листа атаки: кадры идут по времени, а не по фазам удара.
+	var play_fps: float = 0.0
+	for hero_anim in hero_config.get("animations", []):
+		if hero_anim is Dictionary and str((hero_anim as Dictionary).get("name", "")) == anim_name:
+			play_fps = float((hero_anim as Dictionary).get("play_fps", 0.0))
+			break
+	if play_fps > 0.0:
+		body_sprite.frame = clampi(int(_attack_elapsed * play_fps), 0, total_frames - 1)
+		return
 	var pf: Array = _phase_frames_for_current(anim_name, total_frames)
 	var w_frames: int = int(pf[0])
 	var a_frames: int = int(pf[1])
